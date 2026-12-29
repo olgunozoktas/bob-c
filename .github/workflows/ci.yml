@@ -1,0 +1,77 @@
+name: Bob-C Cross-Platform CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  native-matrix:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux x86_64 (Clang AVX2 + Scalar)
+            os: ubuntu-24.04
+            cc: clang
+            cxx: clang++
+            preset: release
+          - name: Linux x86_64 (ASan + UBSan)
+            os: ubuntu-24.04
+            cc: clang
+            cxx: clang++
+            preset: sanitizer
+          - name: macOS Apple Silicon (ARM64 NEON)
+            os: macos-14
+            cc: clang
+            cxx: clang++
+            preset: release
+          - name: Windows x64 (MSVC)
+            os: windows-2022
+            preset: windows-msvc
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ninja (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build clang
+
+      - name: Install ninja (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja
+
+      - name: Configure & Build (POSIX)
+        if: runner.os != 'Windows'
+        env:
+          CC: ${{ matrix.cc }}
+          CXX: ${{ matrix.cxx }}
+        run: |
+          cmake -S . -B build/ci -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            ${{ matrix.preset == 'sanitizer' && '-DBOBC_ENABLE_ASAN=ON' || '' }}
+          cmake --build build/ci -j
+          ctest --test-dir build/ci --output-on-failure
+          ./build/ci/bobc doctor --json
+
+      - name: Configure & Build (Windows MSVC)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cmake -S . -B build/win -A x64
+          cmake --build build/win --config Release --parallel
+          ctest --test-dir build/win -C Release --output-on-failure
+          .\build\win\Release\bobc.exe doctor --json
+
+  wasm-freestanding:
+    name: Freestanding WASM (Scalar 0-v128 + SIMD128)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install clang & lld & binaryen
+        run: sudo apt-get update && sudo apt-get install -y clang lld binaryen
+      - name: Build & verify zero-v128 scalar WASM
+        run: bash tools/build_wasm.sh

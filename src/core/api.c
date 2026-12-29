@@ -495,16 +495,16 @@ void bobc_job_destroy(bobc_job_t *job) {
 }
 
 void bobc_job_cancel(bobc_job_t *job) {
-    if (job) __atomic_store_n(&job->canceled, 1, __ATOMIC_RELEASE);
+    if (job) BOBC_ATOMIC_STORE_I32(&job->canceled, 1);
 }
 
 bool bobc_job_is_canceled(const bobc_job_t *job) {
-    return job ? (__atomic_load_n(&job->canceled, __ATOMIC_ACQUIRE) != 0) : false;
+    return job ? (BOBC_ATOMIC_LOAD_I32((int *)&job->canceled) != 0) : false;
 }
 
 float bobc_job_progress(const bobc_job_t *job) {
     if (!job) return 0.0f;
-    uint32_t bits = __atomic_load_n(&job->progress_bits, __ATOMIC_RELAXED);
+    uint32_t bits = BOBC_ATOMIC_LOAD_U32((uint32_t *)&job->progress_bits);
     float f = 0.0f;
     memcpy(&f, &bits, sizeof(f));
     return f;

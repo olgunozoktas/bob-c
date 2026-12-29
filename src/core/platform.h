@@ -119,4 +119,17 @@ static inline double bobc_clamp(double x, double lo, double hi) {
     return x < lo ? lo : (x > hi ? hi : x);
 }
 
+#if defined(_MSC_VER)
+#include <intrin.h>
+#define BOBC_ATOMIC_STORE_U32(ptr, val) ((void)_InterlockedExchange((volatile long *)(ptr), (long)(val)))
+#define BOBC_ATOMIC_LOAD_U32(ptr)       ((uint32_t)_InterlockedOr((volatile long *)(ptr), 0))
+#define BOBC_ATOMIC_STORE_I32(ptr, val) ((void)_InterlockedExchange((volatile long *)(ptr), (long)(val)))
+#define BOBC_ATOMIC_LOAD_I32(ptr)       ((int)_InterlockedOr((volatile long *)(ptr), 0))
+#else
+#define BOBC_ATOMIC_STORE_U32(ptr, val) __atomic_store_n((ptr), (val), __ATOMIC_RELAXED)
+#define BOBC_ATOMIC_LOAD_U32(ptr)       __atomic_load_n((ptr), __ATOMIC_RELAXED)
+#define BOBC_ATOMIC_STORE_I32(ptr, val) __atomic_store_n((ptr), (val), __ATOMIC_RELEASE)
+#define BOBC_ATOMIC_LOAD_I32(ptr)       __atomic_load_n((ptr), __ATOMIC_ACQUIRE)
+#endif
+
 #endif /* BOBC_PLATFORM_H */

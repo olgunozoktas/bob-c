@@ -778,7 +778,7 @@ bobc_status_t bobc_render_pathtrace_rgba8(
             if (job) {
                 float pf = (float)(tid + 1u) / (float)total;
                 uint32_t bits = 0; memcpy(&bits, &pf, sizeof(bits));
-                __atomic_store_n(&job->progress_bits, bits, __ATOMIC_RELAXED);
+                BOBC_ATOMIC_STORE_U32(&job->progress_bits, bits);
                 if (job->cb && !job->cb(job->cb_user, pf, "pathtrace")) bobc_job_cancel(job);
             }
         }

@@ -308,7 +308,7 @@ bobc_status_t bobc_render_draft_rgba8(
             if (job) {
                 float p = (float)(q + 1) * 0.25f;
                 uint32_t bits = 0; memcpy(&bits, &p, sizeof(bits));
-                __atomic_store_n(&job->progress_bits, bits, __ATOMIC_RELAXED);
+                BOBC_ATOMIC_STORE_U32(&job->progress_bits, bits);
             }
         }
         /* Draw 1px crisp divider cross */
@@ -328,7 +328,7 @@ bobc_status_t bobc_render_draft_rgba8(
         if (job) {
             float p = 1.0f;
             uint32_t bits = 0; memcpy(&bits, &p, sizeof(bits));
-            __atomic_store_n(&job->progress_bits, bits, __ATOMIC_RELAXED);
+            BOBC_ATOMIC_STORE_U32(&job->progress_bits, bits);
         }
     }
 
