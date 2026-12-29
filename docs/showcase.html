@@ -63,6 +63,7 @@
       <a href="#benchmarks">Benchmark Charts</a>
       <a href="#agents">AI Agent APIs</a>
       <a href="#engines">Game Engines</a>
+      <a href="viewer3d.html" class="btn">60 FPS 3D Viewer</a>
       <a href="index.html" class="btn primary">Launch Live 3D Studio &rarr;</a>
     </div>
   </div>
@@ -74,9 +75,9 @@
     <h1>Fast, Watertight, Agent-First 3D CAD &amp; Game Asset Engine</h1>
     <p>A single <strong>730 KB</strong> native binary and <strong>330 KB</strong> freestanding WebAssembly engine for procedural 3D architecture, game props, exact CSG booleans, PBR CPU path tracing, 15+ export formats, and sub-millisecond AI agent control.</p>
     <div class="cta-row">
-      <a href="index.html" class="btn primary">Open Interactive WASM 3D Studio</a>
+      <a href="viewer3d.html" class="btn primary">Open 60 FPS 3D WebGL Viewer</a>
+      <a href="index.html" class="btn">Open Interactive WASM 3D Studio</a>
       <a href="https://github.com/olgunozoktas/bob-c" class="btn">View Source on GitHub</a>
-      <a href="#benchmarks" class="btn">Explore Benchmark Charts</a>
     </div>
     <div class="kpi-grid">
       <div class="kpi"><div class="val">1.26x / 2.36x</div><div class="lbl">Cold Static CLI vs Bob v1.3.3 &amp; Sculta v0.6.0</div></div>
@@ -104,9 +105,9 @@
           </div>
           <p style="margin:0;font-size:13px;color:var(--muted)">Two-story cantilevered concrete &amp; glass villa with glowing turquoise pool, cedar louvers, timber pergola, outdoor loungers, wall sconces, and sculpted trees.</p>
           <div class="toggle-row">
-            <button class="active" onclick="swapImg('villa','assets/modern_villa_pbr.jpg',this)">PBR Path Trace</button>
-            <button onclick="swapImg('villa','assets/modern_villa_quad.jpg',this)">4-View Quad</button>
-            <a href="index.html?sample=villa" class="btn" style="padding:4px 10px;font-size:12px;margin-left:auto">Open in 3D Studio &rarr;</a>
+            <button class="active" onclick="swapImg('villa','assets/modern_villa_pbr.jpg',this)">PBR</button>
+            <button onclick="swapImg('villa','assets/modern_villa_quad.jpg',this)">Quad</button>
+            <a href="viewer3d.html?model=villa" class="btn" style="padding:4px 10px;font-size:12px;margin-left:auto">3D WebGL &rarr;</a>
           </div>
         </div>
       </article>
@@ -122,9 +123,9 @@
           </div>
           <p style="margin:0;font-size:13px;color:var(--muted)">Hollow standing-seam metal A-frame shell with warm amber glazed gable, glulam mullions, stone fireplace chimney, glowing deck firepit, and Nordic pines.</p>
           <div class="toggle-row">
-            <button class="active" onclick="swapImg('cabin','assets/aframe_cabin_pbr.jpg',this)">PBR Path Trace</button>
-            <button onclick="swapImg('cabin','assets/aframe_cabin_quad.jpg',this)">4-View Quad</button>
-            <a href="index.html?sample=cabin" class="btn" style="padding:4px 10px;font-size:12px;margin-left:auto">Open in 3D Studio &rarr;</a>
+            <button class="active" onclick="swapImg('cabin','assets/aframe_cabin_pbr.jpg',this)">PBR</button>
+            <button onclick="swapImg('cabin','assets/aframe_cabin_quad.jpg',this)">Quad</button>
+            <a href="viewer3d.html?model=cabin" class="btn" style="padding:4px 10px;font-size:12px;margin-left:auto">3D WebGL &rarr;</a>
           </div>
         </div>
       </article>
@@ -140,9 +141,9 @@
           </div>
           <p style="margin:0;font-size:13px;color:var(--muted)">Modular low-poly farm environment: red gambrel barn with X-doors &amp; cupola, galvanized grain silo, 4-blade windmill, tractor with headlights, hay bales, pumpkins &amp; fence.</p>
           <div class="toggle-row">
-            <button class="active" onclick="swapImg('farm','assets/farm_game_pack_pbr.jpg',this)">PBR Path Trace</button>
-            <button onclick="swapImg('farm','assets/farm_game_pack_quad.jpg',this)">4-View Quad</button>
-            <a href="index.html?sample=farm" class="btn" style="padding:4px 10px;font-size:12px;margin-left:auto">Open in 3D Studio &rarr;</a>
+            <button class="active" onclick="swapImg('farm','assets/farm_game_pack_pbr.jpg',this)">PBR</button>
+            <button onclick="swapImg('farm','assets/farm_game_pack_quad.jpg',this)">Quad</button>
+            <a href="viewer3d.html?model=farm" class="btn" style="padding:4px 10px;font-size:12px;margin-left:auto">3D WebGL &rarr;</a>
           </div>
         </div>
       </article>
@@ -156,6 +157,7 @@
     <p class="sub">Deterministically generated from raw benchmark JSON against pinned <strong>Bob v1.3.3</strong> (<code>Bndrwe/bob</code>) and <strong>Sculta v0.6.0</strong> (<code>wrong-nebula/sculta</code>). Cold CLI is compared strictly apples-to-apples against Cold CLI.</p>
     <div class="chart-stack">
       <div class="chart-box"><img src="assets/bench_speed_geomean.svg" alt="Bob-C Modeling Speedup and plate_160cuts Benchmark Chart"></div>
+      <div class="chart-box"><img src="assets/bench_realworld_scenes.svg" alt="Real-World 3D Scenes Benchmark: Modern Villa, A-Frame Cabin &amp; Farm Game Pack"></div>
       <div class="chart-box"><img src="assets/bench_agent_channels.svg" alt="AI Agent Control Channel Latency and Throughput Chart"></div>
       <div class="chart-box"><img src="assets/bench_footprint.svg" alt="Binary Size, Freestanding WASM and Peak RAM Footprint Chart"></div>
     </div>

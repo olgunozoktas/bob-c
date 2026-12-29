@@ -1,0 +1,58 @@
+# Portable Farm Game 3D Asset Pack (100% compatible with Bob-C, Bob v1.3.3 & Sculta v0.6.0)
+meadow = box(22.0, 18.0, 0.24, at=(0, 0, -0.12)) | mat("pine", color=(0.30, 0.56, 0.22), roughness=0.88)
+dirt_path = box(2.8, 12.0, 0.04, at=(0.4, -2.5, 0.02)) | mat("clay", color=(0.56, 0.42, 0.28), roughness=0.92)
+
+soil_1 = box(5.6, 0.55, 0.14, at=(5.6, -2.40, 0.07)) | mat("clay")
+soil_2 = box(5.6, 0.55, 0.14, at=(5.6, -3.35, 0.07)) | mat("clay")
+soil_3 = box(5.6, 0.55, 0.14, at=(5.6, -4.30, 0.07)) | mat("clay")
+wheat_1 = box(5.2, 0.22, 0.58, at=(5.6, -5.25, 0.38)) | mat("oak")
+wheat_2 = box(5.2, 0.22, 0.58, at=(5.6, -6.20, 0.38)) | mat("oak")
+
+p1 = sphere(0.28, segs=16, rings=10, at=(3.6, -2.40, 0.26)) | mat("plastic", color=(0.94, 0.44, 0.06), roughness=0.52)
+p2 = sphere(0.28, segs=16, rings=10, at=(4.65, -2.40, 0.26)) | mat("plastic", color=(0.94, 0.44, 0.06), roughness=0.52)
+p3 = sphere(0.28, segs=16, rings=10, at=(5.70, -2.40, 0.26)) | mat("plastic", color=(0.94, 0.44, 0.06), roughness=0.52)
+p4 = sphere(0.28, segs=16, rings=10, at=(3.6, -3.35, 0.26)) | mat("plastic", color=(0.94, 0.44, 0.06), roughness=0.52)
+p5 = sphere(0.28, segs=16, rings=10, at=(4.65, -3.35, 0.26)) | mat("plastic", color=(0.94, 0.44, 0.06), roughness=0.52)
+p6 = sphere(0.28, segs=16, rings=10, at=(5.70, -3.35, 0.26)) | mat("plastic", color=(0.94, 0.44, 0.06), roughness=0.52)
+
+barn_base = box(6.8, 8.2, 0.28, at=(-4.2, 2.2, 0.14)) | mat("stone")
+barn_walls = (
+    box(6.4, 7.8, 3.6, at=(-4.2, 2.2, 2.08))
+    | cut(box(2.4, 0.8, 2.55, at=(-4.2, -1.7, 1.56)))
+    | cut(box(1.1, 0.8, 1.05, at=(-4.2, -1.7, 3.33)))
+) | mat("plastic", color=(0.72, 0.14, 0.12), roughness=0.66)
+
+barn_roof_l = box(3.8, 8.6, 0.26, at=(-5.7, 2.2, 5.15)) | rot(0, 34, 0) | mat("steel")
+barn_roof_r = box(3.8, 8.6, 0.26, at=(-2.7, 2.2, 5.15)) | rot(0, -34, 0) | mat("steel")
+barn_cupola = box(1.1, 1.1, 0.85, at=(-4.2, 2.2, 6.45)) | mat("ceramic")
+barn_door = box(2.2, 0.16, 2.42, at=(-4.2, -1.72, 1.56)) | mat("plastic", color=(0.66, 0.12, 0.10), roughness=0.65)
+
+silo_body = cyl(1.65, 6.8, segs=24, at=(-8.9, 3.2, 3.40)) | mat("aluminum")
+silo_dome = (
+    sphere(1.68, segs=24, rings=12, at=(-8.9, 3.2, 6.75))
+    | intersect(box(4.0, 4.0, 2.5, at=(-8.9, 3.2, 7.95)))
+) | mat("aluminum")
+silo_band1 = torus(1.66, 0.055, segs=24, rings=8, at=(-8.9, 3.2, 2.0)) | mat("steel")
+silo_band2 = torus(1.66, 0.055, segs=24, rings=8, at=(-8.9, 3.2, 4.2)) | mat("steel")
+
+wm_tower = cone(1.35, 0.62, 6.2, segs=8, at=(5.8, 3.8, 3.10)) | mat("oak")
+wm_cap = cone(0.76, 0.05, 0.95, segs=8, at=(5.8, 3.8, 6.65)) | mat("plastic")
+wm_hub = cyl(0.24, 0.75, segs=16) | rot(90, 0, 0) | move(5.8, 2.95, 5.75) | mat("steel")
+wm_b1 = box(0.46, 0.07, 2.55, at=(0, 0, 1.42)) | rot(0, 25, 0) | move(5.8, 2.58, 5.75) | mat("ceramic")
+wm_b2 = box(0.46, 0.07, 2.55, at=(0, 0, 1.42)) | rot(0, 115, 0) | move(5.8, 2.58, 5.75) | mat("ceramic")
+wm_b3 = box(0.46, 0.07, 2.55, at=(0, 0, 1.42)) | rot(0, 205, 0) | move(5.8, 2.58, 5.75) | mat("ceramic")
+wm_b4 = box(0.46, 0.07, 2.55, at=(0, 0, 1.42)) | rot(0, 295, 0) | move(5.8, 2.58, 5.75) | mat("ceramic")
+
+tractor_hood = box(1.15, 2.25, 0.78, at=(0.2, -3.65, 0.92)) | mat("plastic", color=(0.14, 0.54, 0.22), roughness=0.34)
+tractor_cab = box(1.22, 0.95, 0.65, at=(0.2, -2.95, 1.55)) | mat("plastic", color=(0.14, 0.54, 0.22), roughness=0.34)
+tractor_roof = box(1.32, 1.05, 0.12, at=(0.2, -2.95, 2.52)) | mat("ceramic")
+tire_rl = cyl(0.68, 0.42, segs=20) | rot(0, 90, 0) | move(-0.58, -3.02, 0.68) | mat("rubber")
+tire_rr = cyl(0.68, 0.42, segs=20) | rot(0, 90, 0) | move( 0.98, -3.02, 0.68) | mat("rubber")
+tire_fl = cyl(0.42, 0.30, segs=18) | rot(0, 90, 0) | move(-0.48, -4.58, 0.42) | mat("rubber")
+tire_fr = cyl(0.42, 0.30, segs=18) | rot(0, 90, 0) | move( 0.88, -4.58, 0.42) | mat("rubber")
+
+hay_1 = cyl(0.55, 0.92, segs=18) | rot(0, 90, 0) | move(-4.8, -5.0, 0.55) | mat("oak")
+hay_2 = cyl(0.55, 0.92, segs=18) | rot(0, 90, 18) | move(-6.0, -5.3, 0.55) | mat("oak")
+hay_3 = cyl(0.55, 0.92, segs=18) | rot(0, 90, -10) | move(-5.3, -5.1, 1.48) | mat("oak")
+fence_l = box(6.4, 0.08, 0.12, at=(-6.25, -7.4, 0.82)) | mat("oak")
+fence_r = box(6.4, 0.08, 0.12, at=( 5.75, -7.4, 0.82)) | mat("oak")

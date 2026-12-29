@@ -1,0 +1,74 @@
+# Portable Modern Villa (100% compatible with Bob-C, Bob v1.3.3 & Sculta v0.6.0)
+w = 10.0
+d = 7.2
+h1 = 3.1
+h2 = 2.9
+wall = 0.28
+
+lawn = box(18.0, 14.5, 0.20, at=(0.5, -1.2, -0.10)) | mat("pine", color=(0.24, 0.44, 0.20), roughness=0.88)
+_pool_cut = box(6.6, 3.0, 1.4, at=(2.6, -4.6, 0.10))
+terrace = box(14.0, 10.8, 0.36, at=(0.5, -1.5, 0.18)) | cut(_pool_cut) | mat("stone")
+pool_water = box(6.48, 2.88, 0.24, at=(2.6, -4.6, 0.16)) | mat("glass", color=(0.08, 0.72, 0.88), roughness=0.04)
+
+step0 = box(2.2, 0.52, 0.14, at=(-2.8, -5.80, 0.07)) | mat("marble")
+step1 = box(2.2, 0.52, 0.14, at=(-2.8, -6.48, 0.07)) | mat("marble")
+step2 = box(2.2, 0.52, 0.14, at=(-2.8, -7.16, 0.07)) | mat("marble")
+
+_gf_outer = box(w, d, h1, at=(0, 0.6, 0.36 + h1 / 2))
+_gf_inner = box(w - 2 * wall, d - 2 * wall, h1 - 0.16, at=(0, 0.6, 0.36 + h1 / 2))
+ground_walls = (
+    _gf_outer
+    | cut(_gf_inner)
+    | cut(box(3.4, 1.2, 2.35, at=(-2.4, -3.0, 0.36 + 1.32)))
+    | cut(box(3.8, 1.2, 2.45, at=(2.2, -3.0, 0.36 + 1.32)))
+    | cut(box(1.2, 3.4, 2.35, at=(5.0, 0.6, 0.36 + 1.32)))
+    | cut(box(1.2, 2.2, 1.50, at=(-5.0, 0.8, 0.36 + 1.65)))
+    | cut(box(4.6, 1.2, 2.10, at=(0.4, 4.2, 0.36 + 1.35)))
+) | mat("ceramic", color=(0.93, 0.91, 0.87), roughness=0.62)
+
+glass_gf_1 = box(3.38, 0.04, 2.30, at=(-2.4, -2.96, 0.36 + 1.32)) | mat("glass", color=(0.70, 0.86, 0.94), roughness=0.06)
+glass_gf_2 = box(3.78, 0.04, 2.40, at=(2.2, -2.96, 0.36 + 1.32)) | mat("glass", color=(0.70, 0.86, 0.94), roughness=0.06)
+glass_gf_3 = box(0.04, 3.38, 2.30, at=(4.96, 0.6, 0.36 + 1.32)) | mat("glass", color=(0.70, 0.86, 0.94), roughness=0.06)
+wood_accent = box(1.35, 0.14, h1 - 0.06, at=(-0.15, -3.02, 0.36 + h1 / 2)) | mat("walnut")
+front_door = box(1.15, 0.10, 2.35, at=(-3.35, -2.98, 0.36 + 1.18)) | mat("oak")
+door_handle = cyl(0.025, 1.10, at=(-2.92, -3.06, 0.36 + 1.25)) | mat("brass")
+
+z_slab = 0.36 + h1
+mid_slab = box(w + 1.4, d + 2.0, 0.34, at=(0.2, 0.1, z_slab + 0.17)) | mat("stone", color=(0.82, 0.81, 0.78), roughness=0.55)
+z_f2 = z_slab + 0.34
+balcony_glass_f = box(6.4, 0.04, 1.05, at=(2.5, -4.42, z_f2 + 0.54)) | mat("glass", color=(0.74, 0.88, 0.96), roughness=0.05)
+balcony_glass_s = box(0.04, 2.2, 1.05, at=(5.70, -3.32, z_f2 + 0.54)) | mat("glass", color=(0.74, 0.88, 0.96), roughness=0.05)
+balcony_rail_f = box(6.44, 0.07, 0.05, at=(2.5, -4.42, z_f2 + 1.08)) | mat("steel", color=(0.14, 0.15, 0.17), roughness=0.30)
+
+_uf_outer = box(8.8, 6.2, h2, at=(-0.8, 0.8, z_f2 + h2 / 2))
+_uf_inner = box(8.8 - 2 * wall, 6.2 - 2 * wall, h2 - 0.16, at=(-0.8, 0.8, z_f2 + h2 / 2))
+upper_walls = (
+    _uf_outer
+    | cut(_uf_inner)
+    | cut(box(5.4, 1.2, 2.15, at=(-0.8, -2.3, z_f2 + 1.28)))
+    | cut(box(1.2, 3.0, 2.15, at=(3.6, 0.8, z_f2 + 1.28)))
+    | cut(box(1.2, 2.4, 1.35, at=(-5.2, 0.8, z_f2 + 1.55)))
+) | mat("ceramic", color=(0.95, 0.94, 0.91), roughness=0.58)
+
+glass_uf_1 = box(5.32, 0.04, 2.10, at=(-0.8, -2.26, z_f2 + 1.28)) | mat("glass", color=(0.68, 0.84, 0.94), roughness=0.06)
+glass_uf_2 = box(0.04, 2.92, 2.10, at=(3.56, 0.8, z_f2 + 1.28)) | mat("glass", color=(0.68, 0.84, 0.94), roughness=0.06)
+
+z_roof = z_f2 + h2
+roof_slab = box(10.6, 8.0, 0.36, at=(-0.7, 0.7, z_roof + 0.18)) | mat("steel", color=(0.18, 0.19, 0.22), roughness=0.38)
+roof_soffit = box(10.2, 7.6, 0.06, at=(-0.7, 0.7, z_roof - 0.03)) | mat("oak")
+solar_row = box(6.8, 2.5, 0.06, at=(-0.7, 0.9, z_roof + 0.48)) | mat("steel", color=(0.06, 0.12, 0.28), roughness=0.18)
+
+pergola_p1 = box(0.16, 0.16, h1, at=(5.65, -2.85, 0.36 + h1 / 2)) | mat("steel")
+pergola_p2 = box(0.16, 0.16, h1, at=(5.65, -5.85, 0.36 + h1 / 2)) | mat("steel")
+pergola_p3 = box(0.16, 0.16, h1, at=(1.25, -5.85, 0.36 + h1 / 2)) | mat("steel")
+pergola_b1 = box(4.65, 0.18, 0.20, at=(3.45, -5.85, z_slab - 0.10)) | mat("steel")
+pergola_b2 = box(0.18, 3.20, 0.20, at=(5.65, -4.35, z_slab - 0.10)) | mat("steel")
+pergola_slat = box(4.40, 2.40, 0.12, at=(3.45, -4.45, z_slab - 0.04)) | mat("oak")
+
+sunbed_1 = box(0.75, 1.85, 0.26, at=(-1.1, -4.7, 0.49)) | mat("walnut")
+sunbed_2 = box(0.75, 1.85, 0.26, at=(0.1, -4.7, 0.49)) | mat("walnut")
+
+trunk_1 = cyl(0.16, 2.2, at=(-6.8, -3.5, 1.1)) | mat("walnut")
+trunk_2 = cyl(0.15, 2.0, at=(7.0, 2.6, 1.0)) | mat("walnut")
+canopy_1 = icosphere(1.25, subdiv=2, at=(-6.8, -3.5, 2.75)) | mat("pine", color=(0.18, 0.40, 0.17), roughness=0.85)
+canopy_2 = icosphere(1.15, subdiv=2, at=(7.0, 2.6, 2.55)) | mat("pine", color=(0.18, 0.40, 0.17), roughness=0.85)

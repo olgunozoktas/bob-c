@@ -1,0 +1,33 @@
+# Portable Nordic A-Frame Cabin (100% compatible with Bob-C, Bob v1.3.3 & Sculta v0.6.0)
+span = 7.6
+length = 9.4
+roof_h = 6.2
+
+ground_snow = box(16.0, 16.0, 0.25, at=(0, 0, -0.125)) | mat("ceramic", color=(0.90, 0.93, 0.97), roughness=0.84)
+timber_deck = box(span + 2.4, length + 3.6, 0.34, at=(0, -0.6, 0.17)) | mat("oak")
+step1 = box(3.4, 0.42, 0.12, at=(0, -7.25, 0.26)) | mat("oak")
+step2 = box(3.4, 0.42, 0.12, at=(0, -7.67, 0.16)) | mat("oak")
+
+# Sloped A-Frame roof panels via rotated boxes
+roof_l = box(0.32, length + 1.2, 7.6, at=(-2.15, 0, 3.65)) | rot(0, 31, 0) | mat("steel", color=(0.13, 0.15, 0.19), roughness=0.34)
+roof_r = box(0.32, length + 1.2, 7.6, at=( 2.15, 0, 3.65)) | rot(0, -31, 0) | mat("steel", color=(0.13, 0.15, 0.19), roughness=0.34)
+cabin_floor = box(span - 0.5, length - 0.4, 0.16, at=(0, 0, 0.42)) | mat("walnut")
+
+# Glazed front wall & mullions
+gable_glass = box(6.2, 0.08, 4.8, at=(0, -length / 2 + 0.14, 2.85)) | mat("glass", color=(1.0, 0.80, 0.48), roughness=0.08)
+mullion_h = box(6.4, 0.22, 0.22, at=(0, -length / 2 + 0.08, 3.19)) | mat("walnut")
+mullion_v = box(0.18, 0.22, 5.4, at=(0, -length / 2 + 0.08, 3.10)) | mat("walnut")
+back_wall = box(6.2, 0.26, 4.8, at=(0, length / 2 - 0.10, 2.85)) | mat("walnut")
+
+chimney = box(1.15, 1.15, roof_h + 1.15, at=(2.35, 1.4, 0.34 + (roof_h + 1.15) / 2)) | mat("stone", color=(0.45, 0.44, 0.43), roughness=0.80)
+chimney_cap = box(1.32, 1.32, 0.14, at=(2.35, 1.4, 0.34 + roof_h + 1.22)) | mat("steel")
+
+firepit_ring = (cyl(0.65, 0.38, at=(0, -5.8, 0.53)) | cut(cyl(0.46, 0.50, at=(0, -5.8, 0.62)))) | mat("stone")
+fire_glow = sphere(0.32, segs=16, rings=10, at=(0, -5.8, 0.56)) | mat("glass", color=(1.0, 0.48, 0.10), roughness=0.2)
+
+pine_t1 = cyl(0.18, 1.8, at=(-5.8, -2.0, 0.9)) | mat("walnut")
+pine_f1 = cone(1.5, 0.1, 2.4, at=(-5.8, -2.0, 2.7)) | add(cone(1.1, 0.05, 2.1, at=(-5.8, -2.0, 4.0))) | mat("pine")
+pine_t2 = cyl(0.18, 1.8, at=(5.8, -1.5, 0.9)) | mat("walnut")
+pine_f2 = cone(1.4, 0.1, 2.3, at=(5.8, -1.5, 2.6)) | add(cone(1.0, 0.05, 2.0, at=(5.8, -1.5, 3.9))) | mat("pine")
+pine_t3 = cyl(0.20, 2.0, at=(6.1, 3.8, 1.0)) | mat("walnut")
+pine_f3 = cone(1.6, 0.1, 2.6, at=(6.1, 3.8, 2.9)) | add(cone(1.2, 0.05, 2.2, at=(6.1, 3.8, 4.3))) | mat("pine")

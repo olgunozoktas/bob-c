@@ -199,6 +199,45 @@ def chart_footprint(bench: dict) -> str:
     )
 
 
+def chart_realworld_scenes(rw: dict) -> str:
+    scenes = rw["scenes"]
+    w, h = 860, 410
+    x0, bw = 240, 390
+    labels = [
+        ("modern_villa", "Modern Villa (2-Story + Pool + Pergola)"),
+        ("aframe_cabin", "Nordic A-Frame Cabin (Roof + Firepit + Pines)"),
+        ("farm_game_pack", "Farm Game Pack (Barn + Silo + Windmill + Tractor)"),
+    ]
+    engines = [
+        ("bobc_static", "Bob-C Static (musl)", "url(#g_emerald)"),
+        ("bob_v133",    "Bob v1.3.3 (musl)",   "url(#g_amber)"),
+        ("sculta_v060", "Sculta v0.6.0 (musl)","url(#g_rose)"),
+    ]
+    max_ms = max(scenes[sk][ek]["p50_ms"] for sk, _ in labels for ek, _, _ in engines) * 1.05
+    parts = []
+    y = 88
+    for sk, stitle in labels:
+        parts.append(f'<text x="28" y="{y}" fill="#38bdf8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="700">{stitle}</text>')
+        y += 14
+        for ek, elabel, fill in engines:
+            d = scenes[sk][ek]
+            bar_w = max(8.0, (d["p50_ms"] / max_ms) * bw)
+            note = f'{d["p50_ms"]:.2f} ms P50  |  {d["peak_rss_mib"]:.2f} MiB RAM'
+            parts.append(f'<text x="28" y="{y + 14}" fill="#e2e8f0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="600">{elabel}</text>')
+            parts.append(f'<rect x="{x0}" y="{y}" width="{bw}" height="18" rx="5" fill="#1e293b"/>')
+            parts.append(f'<rect x="{x0}" y="{y}" width="{bar_w:.1f}" height="18" rx="5" fill="{fill}"/>')
+            parts.append(f'<text x="{x0 + bar_w + 10:.1f}" y="{y + 14}" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11.5" font-weight="600">{note}</text>')
+            y += 24
+        y += 18
+
+    return svg_wrap(
+        w, h,
+        "Real-World 3D Scenes: Bob-C vs Bob v1.3.3 vs Sculta v0.6.0 (Speed &amp; Peak RAM)",
+        "20 paired Cold CLI trials on identical portable .pipe scenes + exact posix_spawn/wait4(2) child Peak RSS (Lower is Better)",
+        "\n  ".join(parts),
+    )
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     bench = json.loads((RES / "benchmark_results.json").read_text())
@@ -207,7 +246,11 @@ def main() -> None:
     (OUT / "bench_speed_geomean.svg").write_text(chart_speed_geomean(bench))
     (OUT / "bench_agent_channels.svg").write_text(chart_agent_channels(ag))
     (OUT / "bench_footprint.svg").write_text(chart_footprint(bench))
-    print("[generate_charts] Wrote 3 SVG charts to docs/assets/")
+    rw_path = RES / "realworld_scenes_results.json"
+    if rw_path.is_file():
+        rw = json.loads(rw_path.read_text())
+        (OUT / "bench_realworld_scenes.svg").write_text(chart_realworld_scenes(rw))
+    print("[generate_charts] Wrote SVG charts to docs/assets/")
 
 
 if __name__ == "__main__":

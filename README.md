@@ -5,9 +5,10 @@
 [![Live Docs & Charts](https://img.shields.io/badge/Docs%20%26%20Charts-GitHub%20Pages-10b981.svg)](https://olgunozoktas.github.io/bob-c/showcase.html)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-> **Live Public Site & Interactive Browser 3D Studio (Zero Node.js):**
+> **Live Public Site, 60 FPS 3D WebGL Viewer & Browser Studio (Zero Node.js):**
+> - **[60 FPS Interactive 3D WebGL Viewer](https://olgunozoktas.github.io/bob-c/viewer3d.html)** (orbit Modern Villa, A-Frame Cabin & Farm Game Pack live in 3D!)
 > - **[Public Docs, 3D Gallery & Benchmark Charts](https://olgunozoktas.github.io/bob-c/showcase.html)**
-> - **[Interactive Freestanding WASM 3D Studio](https://olgunozoktas.github.io/bob-c/)** (edit `.pipe` code, orbit 3D models & export GLB/STL/OBJ/STEP locally in your browser!)
+> - **[Interactive Freestanding WASM 3D Studio](https://olgunozoktas.github.io/bob-c/)** (edit `.pipe` code & export GLB/STL/OBJ/STEP locally in your browser!)
 
 **Bob-C** is a portable, zero-dependency **ISO C23** procedural 3D modeling, exact CSG boolean, CAD drafting, game-asset export, and PBR CPU path-tracing engine that ships as:
 - A single **730 KB** static musl CLI (`bobc`) / **615 KB** glibc CLI with **4 ultra-fast AI-agent control channels**: sandboxed **12-tool MCP** (incl. single-turn `batch`), zero-boilerplate **Shell NDJSON** (`bobc batch --root DIR`), **Warm Loopback HTTP REST API + Live Preview** (`bobc serve`), and sub-ms **Static CLI**,
@@ -25,7 +26,7 @@ All 3 scenes below are written in pure `.pipe` code, evaluated in **2–8 ms** w
 | [Modern Mediterranean Villa](examples/modern_villa.pipe) (`28/28 WT`, `2.45 ms`) | [Nordic A-Frame Cabin](examples/aframe_cabin.pipe) (`14/14 WT`, `2.11 ms`) | [Farm Game 3D Asset Pack](examples/farm_game_pack.pipe) (`30/30 WT`, `8.51 ms`) |
 | :---: | :---: | :---: |
 | ![Modern Villa PBR](docs/assets/modern_villa_pbr.jpg) | ![A-Frame Cabin PBR](docs/assets/aframe_cabin_pbr.jpg) | ![Farm Game Pack PBR](docs/assets/farm_game_pack_pbr.jpg) |
-| Pool, pergola, glass balcony, solar roof & trees ([Open in 3D Studio](https://olgunozoktas.github.io/bob-c/?sample=villa)) | Hollow A-frame shell, stone chimney & firepit ([Open in 3D Studio](https://olgunozoktas.github.io/bob-c/?sample=cabin)) | Red barn, silo, windmill, tractor, pumpkins & fence ([Open in 3D Studio](https://olgunozoktas.github.io/bob-c/?sample=farm)) |
+| Pool, pergola, glass balcony, solar roof & trees ([3D Viewer](https://olgunozoktas.github.io/bob-c/viewer3d.html?model=villa) · [Studio](https://olgunozoktas.github.io/bob-c/?sample=villa)) | Hollow A-frame shell, stone chimney & firepit ([3D Viewer](https://olgunozoktas.github.io/bob-c/viewer3d.html?model=cabin) · [Studio](https://olgunozoktas.github.io/bob-c/?sample=cabin)) | Red barn, silo, windmill, tractor, pumpkins & fence ([3D Viewer](https://olgunozoktas.github.io/bob-c/viewer3d.html?model=farm) · [Studio](https://olgunozoktas.github.io/bob-c/?sample=farm)) |
 
 ---
 
@@ -34,6 +35,8 @@ All 3 scenes below are written in pure `.pipe` code, evaluated in **2–8 ms** w
 Generated deterministically via [`bench/generate_charts.py`](bench/generate_charts.py) from raw 20-trial paired benchmark JSON against pinned **Bob v1.3.3** (`Bndrwe/bob`) and **Sculta v0.6.0** (`wrong-nebula/sculta`) — full report in [`bench/BENCHMARK_REPORT.md`](bench/BENCHMARK_REPORT.md):
 
 ![Bob-C Modeling Performance vs Bob v1.3.3 and Sculta v0.6.0](docs/assets/bench_speed_geomean.svg)
+
+![Real-World 3D Scenes Benchmark: Modern Villa, A-Frame Cabin & Farm Game Pack](docs/assets/bench_realworld_scenes.svg)
 
 ![AI Agent Control Channel Latency and Throughput](docs/assets/bench_agent_channels.svg)
 

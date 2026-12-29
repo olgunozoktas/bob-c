@@ -1,0 +1,96 @@
+{
+  "trials": 20,
+  "warmup": 3,
+  "scenes": {
+    "modern_villa": {
+      "bobc_static": {
+        "ok": true,
+        "p50_ms": 3.296,
+        "p95_ms": 4.027,
+        "peak_rss_kb": 1736,
+        "peak_rss_mib": 1.7
+      },
+      "bobc_avx2": {
+        "ok": true,
+        "p50_ms": 4.211,
+        "p95_ms": 4.506,
+        "peak_rss_kb": 3340,
+        "peak_rss_mib": 3.26
+      },
+      "bob_v133": {
+        "ok": true,
+        "p50_ms": 3.243,
+        "p95_ms": 3.627,
+        "peak_rss_kb": 1740,
+        "peak_rss_mib": 1.7
+      },
+      "sculta_v060": {
+        "ok": true,
+        "p50_ms": 5.936,
+        "p95_ms": 6.412,
+        "peak_rss_kb": 4924,
+        "peak_rss_mib": 4.81
+      }
+    },
+    "aframe_cabin": {
+      "bobc_static": {
+        "ok": true,
+        "p50_ms": 3.835,
+        "p95_ms": 4.02,
+        "peak_rss_kb": 1352,
+        "peak_rss_mib": 1.32
+      },
+      "bobc_avx2": {
+        "ok": true,
+        "p50_ms": 5.079,
+        "p95_ms": 5.426,
+        "peak_rss_kb": 3316,
+        "peak_rss_mib": 3.24
+      },
+      "bob_v133": {
+        "ok": true,
+        "p50_ms": 4.303,
+        "p95_ms": 4.593,
+        "peak_rss_kb": 1484,
+        "peak_rss_mib": 1.45
+      },
+      "sculta_v060": {
+        "ok": true,
+        "p50_ms": 7.588,
+        "p95_ms": 8.389,
+        "peak_rss_kb": 5044,
+        "peak_rss_mib": 4.93
+      }
+    },
+    "farm_game_pack": {
+      "bobc_static": {
+        "ok": true,
+        "p50_ms": 3.461,
+        "p95_ms": 3.884,
+        "peak_rss_kb": 1864,
+        "peak_rss_mib": 1.82
+      },
+      "bobc_avx2": {
+        "ok": true,
+        "p50_ms": 4.251,
+        "p95_ms": 4.926,
+        "peak_rss_kb": 3244,
+        "peak_rss_mib": 3.17
+      },
+      "bob_v133": {
+        "ok": true,
+        "p50_ms": 3.667,
+        "p95_ms": 4.049,
+        "peak_rss_kb": 1996,
+        "peak_rss_mib": 1.95
+      },
+      "sculta_v060": {
+        "ok": true,
+        "p50_ms": 5.584,
+        "p95_ms": 6.097,
+        "peak_rss_kb": 5112,
+        "peak_rss_mib": 4.99
+      }
+    }
+  }
+}
