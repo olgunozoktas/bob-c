@@ -11,6 +11,7 @@ import os
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 BENCH_JSON = os.path.join(ROOT, "bench", "results", "benchmark_results.json")
 WEB_JSON = os.path.join(ROOT, "bench", "results", "web_wasm_results.json")
+AGENT_JSON = os.path.join(ROOT, "bench", "results", "agent_api_results.json")
 OUT_MD = os.path.join(ROOT, "bench", "BENCHMARK_REPORT.md")
 
 
@@ -167,6 +168,30 @@ def main():
         )
     lines.append("")
 
+    if os.path.isfile(AGENT_JSON):
+        ag = json.load(open(AGENT_JSON))
+        ch = ag.get("channels", {})
+        lines.append("## 6. AI Agent Control Channel Latency & Throughput (5-Step CAD Loop, 20 Trials)\n")
+        lines.append(f"Workload: `{ag.get('workload', '')}`.\n")
+        lines.append("| Control Channel | P50 (5-step loop) | P95 | Per-Op P50 | Throughput | Speedup vs Cold CLI | Best For |")
+        lines.append("| --- | ---: | ---: | ---: | ---: | ---: | --- |")
+        ch_meta = [
+            ("cold_static_cli", "Cold Static CLI (5 spawns)", "One-off CI scripts & stateless shell"),
+            ("mcp_5_calls", "Persistent MCP stdio (5 sequential calls)", "Standard MCP hosts (Claude/Cursor/IDE)"),
+            ("http_rest_api", "Warm Loopback HTTP REST (`bobc serve`)", "Agents + live browser preview + Godot/Defold/cURL"),
+            ("shell_ndjson_batch", "Shell NDJSON (`bobc batch --root`)", "Zero-boilerplate fast CLI agents & pipes"),
+            ("mcp_batch_1_call", "MCP `batch` tool (1 JSON-RPC round-trip)", "Single-turn multi-step LLM workflows"),
+            ("libbobc_ctypes_ffi", "Direct `libbobc.so` C ABI (`ctypes` FFI, eval+bounds)", "Blender / Unity / Unreal / Python zero-IPC"),
+        ]
+        for key, label, best_for in ch_meta:
+            if key in ch:
+                c = ch[key]
+                lines.append(
+                    f"| **{label}** | **{c['p50_ms']:.3f} ms** | {c['p95_ms']:.3f} ms | {c['per_op_p50_ms']:.3f} ms | "
+                    f"**{c['ops_per_sec']:.0f} ops/s** | **{c['speedup_vs_cold_cli']:.2f}x** | {best_for} |"
+                )
+        lines.append("")
+
     sculta_cli_ratio = sz["sculta_v060"] / sz["bobc_static"]
     wasm_ratio = (3000.0 * 1024.0) / sz["bobc_wasm_simd128"]
     tee_st = tasks["pipe_tee"]["bobc_static"]["p50_ms"]
@@ -174,7 +199,8 @@ def main():
     static_bob_losses = [f"`{n}`" for n, r in sorted(tasks.items()) if r["bobc_static"]["p50_ms"] >= r["bob_avx2"]["p50_ms"]]
     winners_str = ", ".join(static_bob_winners)
     losses_str = ", ".join(static_bob_losses) if static_bob_losses else "none"
-    lines.append("## 6. Honest Remaining Trade-offs & Strengths\n")
+    sec_num = 7 if os.path.isfile(AGENT_JSON) else 6
+    lines.append(f"## {sec_num}. Honest Remaining Trade-offs & Strengths\n")
     lines.append("- **Where Bob-C Now Leads Both Bob v1.3.3 & Sculta v0.6.0**:")
     lines.append("  - **100% watertight parity**: **32/32 (100%)** watertight & exact genus match across Bob's 32-task suite + **42/42 (100%, 601/601 parts)** official Bob v1.3.3 examples evaluate cleanly and 100% watertight.")
     rss_claim = (
@@ -188,7 +214,7 @@ def main():
     p160_rss_sc = p160["sculta"]["peak_rss_kb"] / max(p160["bobc_static"]["peak_rss_kb"], 1.0)
     fixture_wins = [f"`{fn}`" for fn in ("animated_rig", "bracket_4hole", "instanced_scene", "outline_400pts", "plate_160cuts") if d["fixtures"][fn]["bobc_static"]["p50_ms"] < d["fixtures"][fn]["bob_avx2"]["p50_ms"]]
     lines.append(f"  - **Massive multi-hole & extended fixture wins**: `plate_160cuts` in **{p160['bobc_static']['p50_ms']:.2f} ms** static (**{p160_st_vs_bob:.2f}x vs Bob, {p160_st_vs_sc:.2f}x vs Sculta**, **{mib_from_kb(p160['bobc_static']['peak_rss_kb'])}** peak RAM — {p160_rss_bob:.1f}x–{p160_rss_sc:.1f}x lower than Bob/Sculta) / **{p160['bobc_avx2']['p50_ms']:.2f} ms** AVX2 (**{p160_vs_bob:.2f}x vs Bob, {p160_vs_sc:.2f}x vs Sculta**, {mib_from_kb(p160['bobc_avx2']['peak_rss_kb'])} RAM); Static CLI also beats Bob on {', '.join(fixture_wins)}.")
-    lines.append(f"  - **Unmatched Agent-First CAD platform**: single **{kb(sz['bobc_avx2'])}** glibc / **{kb(sz['bobc_static'])}** static binary with embedded dual-framing **11-tool MCP server** (`spec`, `eval` + semantic diff, `tx`, `inspect` + COM/overhang/4-view `visibility`, `measure`, `verify` DFM + `require_visible` gate, `bom` mass properties, `render` + 2x SSAA `aa` + **inline base64 PNG**, `export`, `sweep` bisection solver, `live_preview`) + CLI `verify`/`bom`/`diff`/`sweep`/`doctor` + `--aa`/`--visibility`/`--variant`/`--out-dir` + built-in loopback `bobc serve` hot-reload studio.")
+    lines.append(f"  - **Ultra-Fast Multi-Channel AI Agent Platform**: single **{kb(sz['bobc_avx2'])}** glibc / **{kb(sz['bobc_static'])}** static binary + shared `libbobc` FFI with **12-tool sandboxed MCP** (including single-turn `batch`), **Shell NDJSON `bobc batch --root`**, **Warm Loopback HTTP REST API** (`POST /api/eval`, `POST /api/verify`, `GET /api/bom`), and CLI `verify`/`bom`/`diff`/`sweep`/`convert`/`doctor`.")
     lines.append(f"  - **Tiny freestanding WASM**: **{kb(sz['bobc_wasm_simd128'])}** SIMD128 / **{kb(sz['bobc_wasm_scalar'])}** scalar (zero Node.js, **~{wasm_ratio:.0f}x smaller than Sculta**, **0 `v128` instructions** in scalar WASM, **{w['wasm_direct_bench']['simd128']['eval_p50_ms']:.1f} ms** eval, **{w['wasm_direct_bench']['simd128']['draft_640x360_p50_ms']:.1f} ms** 640x360 draft in Chromium).")
     lines.append("- **Where Upstream Still Has an Edge (Honest Accounting)**:")
     max_gap_pct = max(

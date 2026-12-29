@@ -614,7 +614,8 @@ static void emit_tools_list(str_sink_t *resp, const jval_t *idv) {
         "{\"name\":\"export\",\"description\":\"Export current scene to GLB/glTF/STL/OBJ/3MF/STEP/USDZ/USDA/PLY/OFF/AMF/DAE/X3D/WRL/SVG\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"out\":{\"type\":\"string\"},\"format\":{\"type\":\"string\"},\"callouts\":{\"type\":\"boolean\"},\"fit\":{\"type\":\"string\"},\"merge\":{\"type\":\"boolean\"}}}},"
         "{\"name\":\"sweep\",\"description\":\"Parametric design-space sweep OR binary-search target-volume solver over any script parameter\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"param\":{\"type\":\"string\"},\"min\":{\"type\":\"number\"},\"max\":{\"type\":\"number\"},\"steps\":{\"type\":\"integer\"},\"target_volume\":{\"type\":\"number\"},\"part\":{\"type\":\"string\"},\"apply\":{\"type\":\"boolean\"}},\"required\":[\"param\",\"min\",\"max\"]}},"
         "{\"name\":\"bom\",\"description\":\"Engineering Bill of Materials & Mass Properties (per-part volume, material density, mass_g, center of mass, overhang_pct, assembly totals)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"unit\":{\"type\":\"string\"},\"density_g_cm3\":{\"type\":\"number\"}}}},"
-        "{\"name\":\"live_preview\",\"description\":\"Offline loopback WASM studio & `bobc serve` hot-reload preview info\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}"
+        "{\"name\":\"live_preview\",\"description\":\"Offline loopback WASM studio & `bobc serve` hot-reload preview info\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+        "{\"name\":\"batch\",\"description\":\"Execute multiple tool calls sequentially in ONE single in-process round-trip with shared warm LRU cache (5-10x fewer agent turns!)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"calls\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"tool\":{\"type\":\"string\"},\"args\":{\"type\":\"object\"}},\"required\":[\"tool\"]}},\"stop_on_error\":{\"type\":\"boolean\"}},\"required\":[\"calls\"]}}"
         "]}}");
 }
 
@@ -697,96 +698,46 @@ static bool mcp_resolve_path(const char *root_real, const char *raw, bool for_wr
 #endif
 }
 
-int bobc_mcp_run_stdio_opts(const char *root_dir, size_t max_mem_mb) {
-    char root_real[PATH_MAX];
+static bool mcp_init_root(const char *root_dir, char root_real[PATH_MAX]) {
     root_real[0] = '\0';
-    if (root_dir && root_dir[0]) {
+    if (!root_dir || !root_dir[0]) return true;
 #ifdef _WIN32
-        if (!_fullpath(root_real, root_dir, sizeof(root_real))) {
-            fprintf(stderr, "error: invalid --root directory '%s'\n", root_dir);
-            return 1;
-        }
-        DWORD rattr = GetFileAttributesA(root_real);
-        if (rattr == INVALID_FILE_ATTRIBUTES || !(rattr & FILE_ATTRIBUTE_DIRECTORY)) {
-            fprintf(stderr, "error: --root '%s' is not a directory\n", root_dir);
-            return 1;
-        }
+    if (!_fullpath(root_real, root_dir, PATH_MAX)) {
+        fprintf(stderr, "error: invalid --root directory '%s'\n", root_dir);
+        return false;
+    }
+    DWORD rattr = GetFileAttributesA(root_real);
+    if (rattr == INVALID_FILE_ATTRIBUTES || !(rattr & FILE_ATTRIBUTE_DIRECTORY)) {
+        fprintf(stderr, "error: --root '%s' is not a directory\n", root_dir);
+        return false;
+    }
 #else
-        if (!realpath(root_dir, root_real)) {
-            fprintf(stderr, "error: invalid --root directory '%s'\n", root_dir);
-            return 1;
-        }
-        struct stat rst;
-        if (stat(root_real, &rst) != 0 || !S_ISDIR(rst.st_mode)) {
-            fprintf(stderr, "error: --root '%s' is not a directory\n", root_dir);
-            return 1;
-        }
+    if (!realpath(root_dir, root_real)) {
+        fprintf(stderr, "error: invalid --root directory '%s'\n", root_dir);
+        return false;
+    }
+    struct stat rst;
+    if (stat(root_real, &rst) != 0 || !S_ISDIR(rst.st_mode)) {
+        fprintf(stderr, "error: --root '%s' is not a directory\n", root_dir);
+        return false;
+    }
 #endif
-    }
-    bobc_budget_t budget = bobc_budget_default();
-    if (max_mem_mb > 0u) {
-        size_t bytes = max_mem_mb * 1024u * 1024u;
-        budget.max_memory_bytes = bytes;
-        if (budget.max_cache_bytes > bytes / 4u) budget.max_cache_bytes = bytes / 4u;
-    }
-    bobc_ctx_t *ctx = bobc_ctx_create(NULL, &budget);
-    bobc_doc_t *doc = bobc_doc_create(ctx);
-    if (!ctx || !doc) { bobc_doc_destroy(doc); bobc_ctx_destroy(ctx); return 1; }
+    return true;
+}
 
-    scene_snap_t prev_snap;
-    memset(&prev_snap, 0, sizeof(prev_snap));
+static bool mcp_exec_tool(
+    bobc_ctx_t *ctx, bobc_doc_t *doc, scene_snap_t *prev_snap_ptr,
+    const char *root_real, const char *tool_raw, const jval_t *args,
+    str_sink_t *out_ptr, str_sink_t *img_b64_ptr, int depth)
+{
+    const char *tname = tool_raw ? tool_raw : "";
+    if (strncmp(tname, "bobc_", 5) == 0) tname += 5;
+    bool is_err = false;
+    str_sink_t out = { NULL, 0, 0 };
+    str_sink_t img_b64 = { NULL, 0, 0 };
+    scene_snap_t prev_snap = *prev_snap_ptr;
 
-    for (;;) {
-        bool used_cl = false;
-        char *msg = read_mcp_message(&used_cl);
-        if (!msg) break;
-
-        jval_t *req = json_parse(msg);
-        free(msg);
-        if (!req || req->type != J_OBJ) {
-            str_sink_t errp = { NULL, 0, 0 };
-            sink_puts(&errp, "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"Parse error\"}}");
-            emit_frame(&errp, used_cl);
-            free(errp.buf);
-            jval_free(req);
-            continue;
-        }
-
-        const jval_t *idv = j_get(req, "id");
-        const char *method = j_str(j_get(req, "method"));
-        const jval_t *params = j_get(req, "params");
-        if (!method) { jval_free(req); continue; }
-
-        str_sink_t resp = { NULL, 0, 0 };
-
-        if (strcmp(method, "initialize") == 0) {
-            sink_puts(&resp, "{\"jsonrpc\":\"2.0\",\"id\":");
-            format_json_id(idv, &resp);
-            sink_printf(&resp, ",\"result\":{\"protocolVersion\":\"2025-06-18\","
-                "\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"bobc-mcp\",\"version\":\"%s\"}}}",
-                BOBC_VERSION_STRING);
-            emit_frame(&resp, used_cl);
-        } else if (strcmp(method, "notifications/initialized") == 0) {
-            /* Notification — no response required */
-        } else if (strcmp(method, "ping") == 0) {
-            sink_puts(&resp, "{\"jsonrpc\":\"2.0\",\"id\":");
-            format_json_id(idv, &resp);
-            sink_puts(&resp, ",\"result\":{}}");
-            emit_frame(&resp, used_cl);
-        } else if (strcmp(method, "tools/list") == 0) {
-            emit_tools_list(&resp, idv);
-            emit_frame(&resp, used_cl);
-        } else if (strcmp(method, "tools/call") == 0) {
-            const char *tool_raw = j_str(j_get(params, "name"));
-            const jval_t *args = j_get(params, "arguments");
-            const char *tname = tool_raw ? tool_raw : "";
-            if (strncmp(tname, "bobc_", 5) == 0) tname += 5;
-
-            bool is_err = false;
-            str_sink_t out = { NULL, 0, 0 };
-            str_sink_t img_b64 = { NULL, 0, 0 };
-
-            if (strcmp(tname, "spec") == 0) {
+    if (strcmp(tname, "spec") == 0) {
                 const char *topic = j_str(j_get(args, "topic"));
                 const char *sp = bobc_spec_text((topic && topic[0]) ? topic : NULL);
                 sink_puts(&out, sp);
@@ -1564,10 +1515,134 @@ int bobc_mcp_run_stdio_opts(const char *root_dir, size_t max_mem_mb) {
                 }
             } else if (strcmp(tname, "live_preview") == 0) {
                 sink_puts(&out, "{\"ok\":true,\"url\":\"http://127.0.0.1:8080/\",\"studio\":\"docs/index.html\",\"offline_wasm\":true}");
+            } else if (strcmp(tname, "batch") == 0) {
+                const jval_t *calls = j_get(args, "calls");
+                bool stop_on_err = j_bool(j_get(args, "stop_on_error"), true);
+                if (depth >= 1) {
+                    is_err = true;
+                    sink_puts(&out, "nested batch calls are disallowed");
+                } else if (!calls || calls->type != J_ARR || calls->count == 0) {
+                    is_err = true;
+                    sink_puts(&out, "batch requires non-empty `calls` array");
+                } else {
+                    str_sink_t results = { NULL, 0, 0 };
+                    size_t executed = 0;
+                    double t0_all = BOBC_NOW_MS();
+                    for (size_t ci = 0; ci < calls->count; ++ci) {
+                        const jval_t *item = calls->items[ci];
+                        const char *ctool = j_str(j_get(item, "tool"));
+                        if (!ctool) ctool = j_str(j_get(item, "name"));
+                        if (!ctool) ctool = j_str(j_get(item, "cmd"));
+                        const jval_t *cargs = j_get(item, "args");
+                        if (!cargs) cargs = j_get(item, "arguments");
+                        if (!cargs) cargs = item;
+                        str_sink_t sub_out = { NULL, 0, 0 };
+                        str_sink_t sub_img = { NULL, 0, 0 };
+                        double ts0 = BOBC_NOW_MS();
+                        bool sub_err = mcp_exec_tool(ctx, doc, &prev_snap, root_real, ctool, cargs, &sub_out, &sub_img, depth + 1);
+                        double ts_ms = BOBC_NOW_MS() - ts0;
+                        executed++;
+                        if (ci > 0) sink_puts(&results, ",");
+                        sink_puts(&results, "{\"tool\":");
+                        sink_json_str(&results, ctool ? ctool : "");
+                        sink_printf(&results, ",\"ok\":%s,\"elapsed_ms\":%.3f,\"output\":", sub_err ? "false" : "true", ts_ms);
+                        const char *sbuf = sub_out.buf ? sub_out.buf : "";
+                        if (sbuf[0] == '{' || sbuf[0] == '[') sink_puts(&results, sbuf);
+                        else sink_json_str(&results, sbuf);
+                        sink_puts(&results, "}");
+                        free(sub_out.buf);
+                        if (sub_img.buf && sub_img.len > 0) {
+                            free(img_b64.buf);
+                            img_b64 = sub_img;
+                        } else {
+                            free(sub_img.buf);
+                        }
+                        if (sub_err) {
+                            is_err = true;
+                            if (stop_on_err) break;
+                        }
+                    }
+                    double tot_ms = BOBC_NOW_MS() - t0_all;
+                    sink_printf(&out, "{\"ok\":%s,\"executed\":%zu,\"total\":%zu,\"elapsed_ms\":%.3f,\"results\":[",
+                                is_err ? "false" : "true", executed, calls->count, tot_ms);
+                    if (results.buf) sink_puts(&out, results.buf);
+                    sink_puts(&out, "]}");
+                    free(results.buf);
+                }
             } else {
                 is_err = true;
                 sink_printf(&out, "unknown tool '%s'", tname);
             }
+
+    *prev_snap_ptr = prev_snap;
+    *out_ptr = out;
+    *img_b64_ptr = img_b64;
+    return is_err;
+}
+
+int bobc_mcp_run_stdio_opts(const char *root_dir, size_t max_mem_mb) {
+    char root_real[PATH_MAX];
+    if (!mcp_init_root(root_dir, root_real)) return 1;
+
+    bobc_budget_t budget = bobc_budget_default();
+    if (max_mem_mb > 0u) {
+        size_t bytes = max_mem_mb * 1024u * 1024u;
+        budget.max_memory_bytes = bytes;
+        if (budget.max_cache_bytes > bytes / 4u) budget.max_cache_bytes = bytes / 4u;
+    }
+    bobc_ctx_t *ctx = bobc_ctx_create(NULL, &budget);
+    bobc_doc_t *doc = bobc_doc_create(ctx);
+    if (!ctx || !doc) { bobc_doc_destroy(doc); bobc_ctx_destroy(ctx); return 1; }
+
+    scene_snap_t prev_snap;
+    memset(&prev_snap, 0, sizeof(prev_snap));
+
+    for (;;) {
+        bool used_cl = false;
+        char *msg = read_mcp_message(&used_cl);
+        if (!msg) break;
+
+        jval_t *req = json_parse(msg);
+        free(msg);
+        if (!req || req->type != J_OBJ) {
+            str_sink_t errp = { NULL, 0, 0 };
+            sink_puts(&errp, "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"Parse error\"}}");
+            emit_frame(&errp, used_cl);
+            free(errp.buf);
+            jval_free(req);
+            continue;
+        }
+
+        const jval_t *idv = j_get(req, "id");
+        const char *method = j_str(j_get(req, "method"));
+        const jval_t *params = j_get(req, "params");
+        if (!method) { jval_free(req); continue; }
+
+        str_sink_t resp = { NULL, 0, 0 };
+
+        if (strcmp(method, "initialize") == 0) {
+            sink_puts(&resp, "{\"jsonrpc\":\"2.0\",\"id\":");
+            format_json_id(idv, &resp);
+            sink_printf(&resp, ",\"result\":{\"protocolVersion\":\"2025-06-18\","
+                "\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"bobc-mcp\",\"version\":\"%s\"}}}",
+                BOBC_VERSION_STRING);
+            emit_frame(&resp, used_cl);
+        } else if (strcmp(method, "notifications/initialized") == 0) {
+            /* Notification — no response required */
+        } else if (strcmp(method, "ping") == 0) {
+            sink_puts(&resp, "{\"jsonrpc\":\"2.0\",\"id\":");
+            format_json_id(idv, &resp);
+            sink_puts(&resp, ",\"result\":{}}");
+            emit_frame(&resp, used_cl);
+        } else if (strcmp(method, "tools/list") == 0) {
+            emit_tools_list(&resp, idv);
+            emit_frame(&resp, used_cl);
+        } else if (strcmp(method, "tools/call") == 0) {
+            const char *tool_raw = j_str(j_get(params, "name"));
+            const jval_t *args = j_get(params, "arguments");
+            str_sink_t out = { NULL, 0, 0 };
+            str_sink_t img_b64 = { NULL, 0, 0 };
+            bool is_err = mcp_exec_tool(ctx, doc, &prev_snap, root_real, tool_raw, args, &out, &img_b64, 0);
 
             sink_puts(&resp, "{\"jsonrpc\":\"2.0\",\"id\":");
             format_json_id(idv, &resp);
@@ -1603,4 +1678,76 @@ int bobc_mcp_run_stdio_opts(const char *root_dir, size_t max_mem_mb) {
 
 int bobc_mcp_run_stdio(void) {
     return bobc_mcp_run_stdio_opts(NULL, 0u);
+}
+
+/* Ultra-fast zero-boilerplate Shell NDJSON batch runner (`bobc batch [--root DIR] [--max-mem MB]`)
+ * Input line: {"cmd":"eval","script":"..."} or {"tool":"verify","args":{...}}
+ * Output line: {"ok":true,"cmd":"eval","elapsed_ms":0.42,"result":...} */
+int bobc_batch_run_stdio_opts(const char *root_dir, size_t max_mem_mb) {
+    char root_real[PATH_MAX];
+    if (!mcp_init_root(root_dir, root_real)) return 1;
+
+    bobc_budget_t budget = bobc_budget_default();
+    if (max_mem_mb > 0u) {
+        size_t bytes = max_mem_mb * 1024u * 1024u;
+        budget.max_memory_bytes = bytes;
+        if (budget.max_cache_bytes > bytes / 4u) budget.max_cache_bytes = bytes / 4u;
+    }
+    bobc_ctx_t *ctx = bobc_ctx_create(NULL, &budget);
+    bobc_doc_t *doc = bobc_doc_create(ctx);
+    if (!ctx || !doc) { bobc_doc_destroy(doc); bobc_ctx_destroy(ctx); return 1; }
+
+    scene_snap_t prev_snap;
+    memset(&prev_snap, 0, sizeof(prev_snap));
+
+    for (;;) {
+        bool used_cl = false;
+        char *msg = read_mcp_message(&used_cl);
+        if (!msg) break;
+        jval_t *req = json_parse(msg);
+        free(msg);
+        if (!req || req->type != J_OBJ) {
+            printf("{\"ok\":false,\"error\":\"invalid JSON line\"}\n");
+            fflush(stdout);
+            jval_free(req);
+            continue;
+        }
+        const char *cmd = j_str(j_get(req, "cmd"));
+        if (!cmd) cmd = j_str(j_get(req, "tool"));
+        if (!cmd) cmd = j_str(j_get(req, "name"));
+        const jval_t *args = j_get(req, "args");
+        if (!args) args = j_get(req, "arguments");
+        if (!args) args = req;
+
+        str_sink_t out = { NULL, 0, 0 };
+        str_sink_t img_b64 = { NULL, 0, 0 };
+        double t0 = BOBC_NOW_MS();
+        bool is_err = mcp_exec_tool(ctx, doc, &prev_snap, root_real, cmd, args, &out, &img_b64, 0);
+        double elapsed_ms = BOBC_NOW_MS() - t0;
+
+        str_sink_t line = { NULL, 0, 0 };
+        sink_printf(&line, "{\"ok\":%s,\"cmd\":", is_err ? "false" : "true");
+        sink_json_str(&line, cmd ? cmd : "");
+        sink_printf(&line, ",\"elapsed_ms\":%.3f,\"result\":", elapsed_ms);
+        const char *sbuf = out.buf ? out.buf : "";
+        if (sbuf[0] == '{' || sbuf[0] == '[') sink_puts(&line, sbuf);
+        else sink_json_str(&line, sbuf);
+        if (img_b64.buf && img_b64.len > 0) {
+            sink_puts(&line, ",\"image_png_base64\":\"");
+            sink_write(&line, (const uint8_t *)img_b64.buf, img_b64.len);
+            sink_puts(&line, "\"");
+        }
+        sink_puts(&line, "}\n");
+        if (line.buf) fwrite(line.buf, 1, line.len, stdout);
+        fflush(stdout);
+        free(line.buf);
+        free(out.buf);
+        free(img_b64.buf);
+        jval_free(req);
+    }
+
+    snap_free(&prev_snap);
+    bobc_doc_destroy(doc);
+    bobc_ctx_destroy(ctx);
+    return 0;
 }

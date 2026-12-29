@@ -19,6 +19,18 @@ extern "C" {
 #define BOBC_ABI_PATCH 0u
 #define BOBC_VERSION_STRING "1.0.0"
 
+#ifndef BOBC_API
+#  if defined(_WIN32) && defined(BOBC_BUILD_SHARED)
+#    define BOBC_API __declspec(dllexport)
+#  elif defined(_WIN32) && defined(BOBC_USE_SHARED)
+#    define BOBC_API __declspec(dllimport)
+#  elif (defined(__GNUC__) || defined(__clang__)) && !defined(__wasm__)
+#    define BOBC_API __attribute__((visibility("default")))
+#  else
+#    define BOBC_API
+#  endif
+#endif
+
 typedef enum bobc_status {
     BOBC_OK = 0,
     BOBC_ERR_INVALID_ARG = 1,
@@ -273,69 +285,69 @@ typedef bool (*bobc_progress_fn)(void *user_data, float fraction, const char *st
  * Context, Budget & Lifecycle
  * ========================================================================= */
 
-bobc_budget_t bobc_budget_default(void);
-bobc_eval_opts_t bobc_eval_opts_default(void);
-bobc_render_opts_t bobc_render_opts_default(void);
-bobc_export_opts_t bobc_export_opts_default(void);
+BOBC_API bobc_budget_t bobc_budget_default(void);
+BOBC_API bobc_eval_opts_t bobc_eval_opts_default(void);
+BOBC_API bobc_render_opts_t bobc_render_opts_default(void);
+BOBC_API bobc_export_opts_t bobc_export_opts_default(void);
 
-bobc_ctx_t *bobc_ctx_create(const bobc_allocator_t *alloc, const bobc_budget_t *budget);
-void bobc_ctx_destroy(bobc_ctx_t *ctx);
-void bobc_ctx_set_asset_loader(bobc_ctx_t *ctx, const bobc_asset_loader_t *loader);
-bobc_status_t bobc_ctx_get_stats(const bobc_ctx_t *ctx, bobc_stats_t *out_stats);
-bobc_simd_tier_t bobc_detect_simd(void);
-const char *bobc_simd_name(bobc_simd_tier_t tier);
-const char *bobc_status_str(bobc_status_t st);
-double bobc_unit_to_meters(bobc_unit_t u);
-const char *bobc_unit_name(bobc_unit_t u);
+BOBC_API bobc_ctx_t *bobc_ctx_create(const bobc_allocator_t *alloc, const bobc_budget_t *budget);
+BOBC_API void bobc_ctx_destroy(bobc_ctx_t *ctx);
+BOBC_API void bobc_ctx_set_asset_loader(bobc_ctx_t *ctx, const bobc_asset_loader_t *loader);
+BOBC_API bobc_status_t bobc_ctx_get_stats(const bobc_ctx_t *ctx, bobc_stats_t *out_stats);
+BOBC_API bobc_simd_tier_t bobc_detect_simd(void);
+BOBC_API const char *bobc_simd_name(bobc_simd_tier_t tier);
+BOBC_API const char *bobc_status_str(bobc_status_t st);
+BOBC_API double bobc_unit_to_meters(bobc_unit_t u);
+BOBC_API const char *bobc_unit_name(bobc_unit_t u);
 
 /* =========================================================================
  * Document, Revisioned Edits, Checkpoints & Incremental Evaluation
  * ========================================================================= */
 
-bobc_doc_t *bobc_doc_create(bobc_ctx_t *ctx);
-void bobc_doc_destroy(bobc_doc_t *doc);
+BOBC_API bobc_doc_t *bobc_doc_create(bobc_ctx_t *ctx);
+BOBC_API void bobc_doc_destroy(bobc_doc_t *doc);
 
 /* Load or replace full .pipe source; increments revision */
-bobc_status_t bobc_doc_set_source(bobc_doc_t *doc, const char *source, size_t len);
+BOBC_API bobc_status_t bobc_doc_set_source(bobc_doc_t *doc, const char *source, size_t len);
 /* Apply a single targeted [old_text -> new_text] edit (must match exactly once) */
-bobc_status_t bobc_doc_apply_edit(bobc_doc_t *doc, const char *old_text, const char *new_text);
+BOBC_API bobc_status_t bobc_doc_apply_edit(bobc_doc_t *doc, const char *old_text, const char *new_text);
 /* Override a top-level variable assignment (e.g. --set r=0.5) */
-bobc_status_t bobc_doc_set_override(bobc_doc_t *doc, const char *name, const char *expr);
-void bobc_doc_clear_overrides(bobc_doc_t *doc);
+BOBC_API bobc_status_t bobc_doc_set_override(bobc_doc_t *doc, const char *name, const char *expr);
+BOBC_API void bobc_doc_clear_overrides(bobc_doc_t *doc);
 
-uint64_t bobc_doc_revision(const bobc_doc_t *doc);
-uint64_t bobc_doc_valid_revision(const bobc_doc_t *doc);
+BOBC_API uint64_t bobc_doc_revision(const bobc_doc_t *doc);
+BOBC_API uint64_t bobc_doc_valid_revision(const bobc_doc_t *doc);
 
 /* Copy-on-write checkpoints (Sculta-inspired O(1) snapshot/rollback) */
-bobc_status_t bobc_doc_checkpoint(bobc_doc_t *doc, const char *tag);
-bobc_status_t bobc_doc_rollback(bobc_doc_t *doc, const char *tag); /* NULL = undo last */
+BOBC_API bobc_status_t bobc_doc_checkpoint(bobc_doc_t *doc, const char *tag);
+BOBC_API bobc_status_t bobc_doc_rollback(bobc_doc_t *doc, const char *tag); /* NULL = undo last */
 
 /* Evaluate document transactionally. On failure, previous committed scene stays intact! */
-bobc_status_t bobc_doc_eval(bobc_doc_t *doc, const bobc_eval_opts_t *opts, bobc_job_t *job);
+BOBC_API bobc_status_t bobc_doc_eval(bobc_doc_t *doc, const bobc_eval_opts_t *opts, bobc_job_t *job);
 
 /* Access last committed immutable scene (valid until next eval commit or doc_destroy) */
-const bobc_scene_t *bobc_doc_scene(const bobc_doc_t *doc);
+BOBC_API const bobc_scene_t *bobc_doc_scene(const bobc_doc_t *doc);
 
 /* Diagnostics from the most recent eval attempt */
-size_t bobc_doc_diag_count(const bobc_doc_t *doc);
-const bobc_diag_t *bobc_doc_diag_at(const bobc_doc_t *doc, size_t idx);
+BOBC_API size_t bobc_doc_diag_count(const bobc_doc_t *doc);
+BOBC_API const bobc_diag_t *bobc_doc_diag_at(const bobc_doc_t *doc, size_t idx);
 
 /* =========================================================================
  * Scene Inspection & Queries
  * ========================================================================= */
 
-size_t bobc_scene_part_count(const bobc_scene_t *scene);
-bobc_status_t bobc_scene_part_report(const bobc_scene_t *scene, size_t idx, bobc_part_report_t *out);
-bobc_status_t bobc_scene_find_part(const bobc_scene_t *scene, const char *name, size_t *out_idx);
-size_t bobc_scene_last_part_index(const bobc_scene_t *scene);
-bobc_unit_t bobc_scene_unit(const bobc_scene_t *scene);
-double bobc_scene_eval_ms(const bobc_scene_t *scene);
-size_t bobc_scene_warning_count(const bobc_scene_t *scene);
-const char *bobc_scene_warning_at(const bobc_scene_t *scene, size_t idx);
-size_t bobc_scene_log_count(const bobc_scene_t *scene);
-const char *bobc_scene_log_at(const bobc_scene_t *scene, size_t idx);
-bobc_status_t bobc_scene_bounds(const bobc_scene_t *scene, double out_min[3], double out_max[3]);
-bobc_status_t bobc_scene_default_camera(const bobc_scene_t *scene, bobc_camera_t *out_cam);
+BOBC_API size_t bobc_scene_part_count(const bobc_scene_t *scene);
+BOBC_API bobc_status_t bobc_scene_part_report(const bobc_scene_t *scene, size_t idx, bobc_part_report_t *out);
+BOBC_API bobc_status_t bobc_scene_find_part(const bobc_scene_t *scene, const char *name, size_t *out_idx);
+BOBC_API size_t bobc_scene_last_part_index(const bobc_scene_t *scene);
+BOBC_API bobc_unit_t bobc_scene_unit(const bobc_scene_t *scene);
+BOBC_API double bobc_scene_eval_ms(const bobc_scene_t *scene);
+BOBC_API size_t bobc_scene_warning_count(const bobc_scene_t *scene);
+BOBC_API const char *bobc_scene_warning_at(const bobc_scene_t *scene, size_t idx);
+BOBC_API size_t bobc_scene_log_count(const bobc_scene_t *scene);
+BOBC_API const char *bobc_scene_log_at(const bobc_scene_t *scene, size_t idx);
+BOBC_API bobc_status_t bobc_scene_bounds(const bobc_scene_t *scene, double out_min[3], double out_max[3]);
+BOBC_API bobc_status_t bobc_scene_default_camera(const bobc_scene_t *scene, bobc_camera_t *out_cam);
 
 /* Borrowed read-only mesh view (zero-copy preview access) */
 typedef struct bobc_mesh_view {
@@ -354,21 +366,21 @@ typedef struct bobc_mesh_view {
     float roughness;
 } bobc_mesh_view_t;
 
-bobc_status_t bobc_scene_part_mesh_view(const bobc_scene_t *scene, size_t idx, bobc_mesh_view_t *out);
+BOBC_API bobc_status_t bobc_scene_part_mesh_view(const bobc_scene_t *scene, size_t idx, bobc_mesh_view_t *out);
 
 /* =========================================================================
  * Cancellable Jobs & Progressive Rendering
  * ========================================================================= */
 
-bobc_job_t *bobc_job_create(bobc_ctx_t *ctx, uint64_t expected_revision);
-void bobc_job_destroy(bobc_job_t *job);
-void bobc_job_cancel(bobc_job_t *job);
-bool bobc_job_is_canceled(const bobc_job_t *job);
-float bobc_job_progress(const bobc_job_t *job);
-void bobc_job_set_progress_cb(bobc_job_t *job, bobc_progress_fn cb, void *user_data);
+BOBC_API bobc_job_t *bobc_job_create(bobc_ctx_t *ctx, uint64_t expected_revision);
+BOBC_API void bobc_job_destroy(bobc_job_t *job);
+BOBC_API void bobc_job_cancel(bobc_job_t *job);
+BOBC_API bool bobc_job_is_canceled(const bobc_job_t *job);
+BOBC_API float bobc_job_progress(const bobc_job_t *job);
+BOBC_API void bobc_job_set_progress_cb(bobc_job_t *job, bobc_progress_fn cb, void *user_data);
 
 /* Render full frame into caller-owned RGBA8 buffer (width * height * 4 bytes) */
-bobc_status_t bobc_render_rgba8(
+BOBC_API bobc_status_t bobc_render_rgba8(
     bobc_ctx_t *ctx,
     const bobc_scene_t *scene,
     const bobc_render_opts_t *opts,
@@ -376,7 +388,7 @@ bobc_status_t bobc_render_rgba8(
     uint8_t *out_rgba8);
 
 /* Resumable tile rendering (ideal for non-blocking WASM Web Workers!) */
-bobc_status_t bobc_render_tile_rgba8(
+BOBC_API bobc_status_t bobc_render_tile_rgba8(
     bobc_ctx_t *ctx,
     const bobc_scene_t *scene,
     const bobc_render_opts_t *opts,
@@ -393,13 +405,13 @@ bobc_status_t bobc_render_tile_rgba8(
  * Export, Import & Format Codecs
  * ========================================================================= */
 
-bobc_status_t bobc_scene_export(
+BOBC_API bobc_status_t bobc_scene_export(
     bobc_ctx_t *ctx,
     const bobc_scene_t *scene,
     const bobc_export_opts_t *opts,
     bobc_writer_t *writer);
 
-bobc_status_t bobc_scene_render_to_writer(
+BOBC_API bobc_status_t bobc_scene_render_to_writer(
     bobc_ctx_t *ctx,
     const bobc_scene_t *scene,
     const bobc_render_opts_t *ropts,
@@ -408,7 +420,7 @@ bobc_status_t bobc_scene_render_to_writer(
     bobc_writer_t *writer);
 
 /* Inspect an external mesh buffer (GLB, glTF, STL, OBJ, 3MF, PLY, OFF) */
-bobc_status_t bobc_inspect_bytes(
+BOBC_API bobc_status_t bobc_inspect_bytes(
     bobc_ctx_t *ctx,
     const uint8_t *data,
     size_t len,
@@ -416,7 +428,7 @@ bobc_status_t bobc_inspect_bytes(
     bobc_part_report_t *out_report);
 
 /* Serialize scene report as compact Bob-compatible JSON or text */
-bobc_status_t bobc_scene_format_report(
+BOBC_API bobc_status_t bobc_scene_format_report(
     const bobc_scene_t *scene,
     bool json,
     bool full,
@@ -424,8 +436,8 @@ bobc_status_t bobc_scene_format_report(
     bobc_writer_t *writer);
 
 /* Language spec & GBNF grammar (zero allocations, static strings) */
-const char *bobc_spec_text(const char *topic);
-const char *bobc_gbnf_grammar(void);
+BOBC_API const char *bobc_spec_text(const char *topic);
+BOBC_API const char *bobc_gbnf_grammar(void);
 
 #ifdef __cplusplus
 }

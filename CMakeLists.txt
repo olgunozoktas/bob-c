@@ -16,6 +16,7 @@ option(BOBC_ENABLE_EXAMPLES "Build downstream C/C++ examples" ON)
 option(BOBC_ENABLE_ASAN "Enable AddressSanitizer + UBSan" OFF)
 option(BOBC_ENABLE_TSAN "Enable ThreadSanitizer" OFF)
 option(BOBC_STATIC_MUSL "Build fully static musl executable (sub-1ms CLI startup)" OFF)
+option(BOBC_BUILD_SHARED "Build libbobc shared library (.so/.dylib/.dll) for FFI/game engines" ON)
 
 if(BOBC_ENABLE_EXAMPLES AND NOT BOBC_STATIC_MUSL)
     enable_language(CXX)
@@ -93,6 +94,39 @@ endif()
 if(BOBC_STATIC_MUSL)
     target_compile_definitions(bobc PUBLIC BOBC_STATIC_MUSL=1)
     target_link_options(bobc PUBLIC -static)
+endif()
+
+# Shared library for direct FFI (Blender ctypes, Unity DllImport, Godot GDExtension, Unreal, Defold)
+if(BOBC_BUILD_SHARED AND NOT BOBC_STATIC_MUSL AND NOT BOBC_ENABLE_ASAN AND NOT BOBC_ENABLE_TSAN)
+    add_library(bobc_shared SHARED ${BOBC_CORE_SOURCES})
+    set_target_properties(bobc_shared PROPERTIES OUTPUT_NAME "bobc" POSITION_INDEPENDENT_CODE ON)
+    if(WIN32)
+        set_target_properties(bobc_shared PROPERTIES ARCHIVE_OUTPUT_NAME "bobc_shared")
+    endif()
+    target_compile_definitions(bobc_shared PRIVATE BOBC_BUILD_SHARED=1)
+    target_include_directories(bobc_shared
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:include>
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src
+    )
+    if(NOT MSVC)
+        target_compile_options(bobc_shared PRIVATE
+            -Wall -Wextra -Wshadow -Wconversion -Wno-sign-conversion -Wno-unused-parameter -fvisibility=hidden
+        )
+    endif()
+    if(BOBC_FORCE_SCALAR)
+        target_compile_definitions(bobc_shared PRIVATE BOBC_FORCE_SCALAR=1)
+    endif()
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64" AND NOT BOBC_FORCE_SCALAR)
+        target_sources(bobc_shared PRIVATE src/core/simd_avx2.c)
+        target_compile_definitions(bobc_shared PRIVATE BOBC_HAS_AVX2_TU=1)
+    endif()
+    target_link_libraries(bobc_shared PUBLIC Threads::Threads)
+    if(UNIX)
+        target_link_libraries(bobc_shared PUBLIC m)
+    endif()
 endif()
 
 # Native CLI + embedded Node-free stdio MCP server

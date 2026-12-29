@@ -5,8 +5,8 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 **Bob-C** is a portable, zero-dependency **ISO C23** procedural 3D modeling, exact CSG boolean, CAD drafting, game-asset export, and PBR CPU path-tracing engine that ships as:
-- A single **710 KB** static musl CLI (`bobc`) / **598 KB** glibc CLI with **built-in sandboxed 11-tool MCP server** (`bobc mcp --root DIR`) and **zero-dependency loopback studio** (`bobc serve`),
-- An embeddable **C23 / C++20 static library** (`libbobc.a` + `include/bobc/bobc.h`),
+- A single **730 KB** static musl CLI (`bobc`) / **615 KB** glibc CLI with **4 ultra-fast AI-agent control channels**: sandboxed **12-tool MCP** (incl. single-turn `batch`), zero-boilerplate **Shell NDJSON** (`bobc batch --root DIR`), **Warm Loopback HTTP REST API + Live Preview** (`bobc serve`), and sub-ms **Static CLI**,
+- An embeddable **C23 / C++20 static & shared library** (`libbobc.a` + `libbobc.so` / `libbobc.dylib` / `bobc.dll` + `include/bobc/bobc.h`) with zero-IPC bridges for **Blender, Unity, Unreal Engine, Godot 4, and Defold**,
 - **Freestanding WebAssembly** (`docs/bobc_simd128.wasm` **330 KB** & `docs/bobc_scalar.wasm` **335 KB** with verified **0 `v128` SIMD instructions** and **zero Node.js / npm / bundlers**).
 
 Runs natively across **Linux (x86_64/ARM64)**, **macOS (Apple Silicon NEON + Intel)**, **Windows (MSVC/MinGW Win32 threads & AVX2)**, and **any modern browser**.
@@ -15,23 +15,37 @@ Runs natively across **Linux (x86_64/ARM64)**, **macOS (Apple Silicon NEON + Int
 
 ## Highlights & Verified Benchmarks
 
+### 1. Modeling Engine vs Bob v1.3.3 & Sculta v0.6.0
 Head-to-head on **20 balanced paired trials** against pinned **Bob v1.3.3** (`Bndrwe/bob`) and **Sculta v0.6.0** (`wrong-nebula/sculta`) — full methodology and raw data in [`bench/BENCHMARK_REPORT.md`](bench/BENCHMARK_REPORT.md):
 
 | Metric | Bob-C Static (musl) | Bob-C In-Process (`libbobc`) | Bob v1.3.3 (musl) | Sculta v0.6.0 (musl) |
 | --- | ---: | ---: | ---: | ---: |
-| **Native Binary Size** (incl. MCP + `serve`) | **710 KB** | `libbobc.a` | 1,220 KB (no MCP) | 7,418 KB CLI + 7,166 KB MCP |
+| **Native Binary Size** (incl. MCP + `batch` + `serve`) | **730 KB** | `libbobc.a` / `.so` | 1,220 KB (no MCP) | 7,418 KB CLI + 7,166 KB MCP |
 | **Freestanding WASM Size** (zero Node.js) | **330 KB** SIMD128 / **335 KB** scalar | — | N/A | ~3,000 KB (wasm-pack) |
 | **32-Task Watertight & Exact Genus** | **32/32 (100%)** | **32/32 (100%)** | 32/32 (100%) | 32/32 (100%) |
 | **42 Official Bob v1.3.3 Examples** | **42/42 (601/601 parts WT)** | **42/42 (100%)** | 42/42 | Partial |
-| **32-Task Geomean Speed** | **1.256x vs Bob / 2.340x vs Sculta (32/32 sweep)** | **4.741x vs Bob / 8.830x vs Sculta (32/32 sweep)** | 1.000x (ref) | 0.537x vs Bob |
-| **`plate_160cuts` (160 holes, g=160)** | **11.99 ms** (**3.52 MiB** RAM) | — | 44.57 ms (8.70 MiB) | 110.39 ms (12.53 MiB) |
-| **Peak RSS on `pipe_tee`** | **2.14 MiB** | — | 2.57 MiB | 6.07 MiB |
+| **32-Task Geomean Speed** | **1.260x vs Bob (25/32 wins) / 2.362x vs Sculta (32/32 sweep)** | **3.819x vs Bob / 7.158x vs Sculta (32/32 sweep)** | 1.000x (ref) | 0.533x vs Bob |
+| **`plate_160cuts` (160 holes, g=160)** | **11.73 ms** (**3.45 MiB** RAM) | **11.37 ms** (AVX2) | 44.23 ms (8.70 MiB) | 109.98 ms (12.55 MiB) |
+| **Peak RSS on `pipe_tee`** | **2.07 MiB** | — | 2.70 MiB | 5.89 MiB |
+
+### 2. AI Agent Control Channel Latency & Throughput (5-Step CAD Loop)
+Because standard turn-by-turn MCP adds round-trip overhead, Bob-C ships **four faster, sandboxed agent control channels** (measured across 20 trials on a 5-step `eval(v1) -> eval(v2) -> verify(no_overlap) -> bom(mm) -> inspect/visibility` loop via [`bench/bench_agent_api.py`](bench/bench_agent_api.py)):
+
+| Control Channel | P50 (5-step loop) | P95 | Per-Op P50 | Throughput | Speedup vs Cold CLI | Best For |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| **Cold Static CLI (5 spawns)** | **9.685 ms** | 11.782 ms | 1.937 ms | **516 ops/s** | **1.00x** | One-off CI & stateless shell |
+| **Persistent MCP stdio (5 sequential calls)** | **3.724 ms** | 3.939 ms | 0.745 ms | **1,343 ops/s** | **2.60x** | Standard MCP hosts |
+| **Warm Loopback HTTP REST (`bobc serve`)** | **3.515 ms** | 4.061 ms | 0.703 ms | **1,422 ops/s** | **2.75x** | Agents + live browser UI + Godot/Defold/cURL |
+| **Shell NDJSON (`bobc batch --root`)** | **2.525 ms** | 3.141 ms | 0.505 ms | **1,980 ops/s** | **3.84x** | Fast shell agents (zero JSON-RPC boilerplate) |
+| **MCP `batch` tool (1 JSON-RPC round-trip)** | **2.195 ms** | 2.290 ms | 0.439 ms | **2,278 ops/s** | **4.41x** | Single-turn multi-step LLM workflows |
+| **Direct `libbobc.so` C ABI (`ctypes` FFI, eval+bounds)** | **0.368 ms** | 0.413 ms | 0.074 ms | **13,582 ops/s** | **26.31x** | Blender / Unity / Unreal / Python zero-IPC |
 
 ---
 
 ## Built for Games, Videos, Industrial CAD & AI Agents
 
 ### Game-Engine & Video Ready (Blender, Unity, Unreal Engine 5, Godot 4, Defold, Three.js)
+- **Zero-IPC Shared Library & Engine Bridges**: `libbobc.so` / `libbobc.dylib` / `bobc.dll` with ready-to-use integrations in [`examples/blender_bridge.py`](examples/blender_bridge.py) (Blender `ctypes`), [`examples/unity_bobc.cs`](examples/unity_bobc.cs) (Unity C# `DllImport`), [`examples/godot_bobc.gd`](examples/godot_bobc.gd) (Godot 4 GDScript live HTTP), and [`examples/defold_bobc.lua`](examples/defold_bobc.lua) (Defold Lua + LOD export).
 - **Optimized glTF 2.0 / GLB & OBJ**: Crease-angle smooth vertex normals, hash-deduplicated `(pos, normal, uv)` vertex sharing, automatic `TEXCOORD_0` UVs (authored `unwrap()` or triplanar projection), **automatic 16-bit `UNSIGNED_SHORT` indices** (`<= 65,534` verts), full PBR `metallicFactor` / `roughnessFactor` / `emissiveFactor` / `alphaMode: "BLEND"`, and OBJ `v/vt/vn`.
 - **Automatic Multi-LOD Chains**: `--lod 0.5,0.25` generates `_LOD1`, `_LOD2` decimated assets automatically alongside every export (`bobc eval` & `bobc convert`).
 - **360° Turntable Video & Compositing**: `--turntable --frames 36 --fps 24 --fast --aa -o spin.gif` (or `.y4m` video) + `--transparent` RGBA compositing (in both Draft and PBR path tracer) + built-in skeletons, walk/run/wave cycles, and GIF89a/Y4M encoders (zero FFmpeg/ImageMagick).
@@ -42,9 +56,10 @@ Head-to-head on **20 balanced paired trials** against pinned **Bob v1.3.3** (`Bn
 - **Exact CSG & Topology**: Skewed-coordinate `RayGrid`, per-operand vertex-reuse `vmap`, overlap-clipped BVH, exact 2D `face_region` cutter, Jordan-Brouwer Union-Find, O(N) 2D axial through-prism cutter, `slice(z)` -> 2D sketch, `split_parts()` component decomposition, exact-90° rotation fast path, and `bobc convert IN -o a.glb,b.step,c.3mf --repair --center --lod 0.5`.
 - **15+ Export Codecs**: GLB, glTF, STL (bin/ascii), OBJ, 3MF, STEP AP214, USDA, USDZ, PLY, OFF, AMF, DAE, X3D, WRL, and 3-view orthographic SVG with `--callouts` and ISO `--fit H7/g6` tolerances.
 
-### Agent-First Sandboxed MCP Server (`bobc mcp`)
-- **Zero Node.js**, single binary, recursive-descent JSON parser, dual framing (newline JSON-RPC 2.0 & `Content-Length`), and canonical **`--root <DIR>` filesystem sandbox** + **`--max-mem <MB>`** budget enforcement.
-- **11 MCP Tools**: `spec` (incl. formal GBNF grammar), `eval` (incremental patch + semantic diff), `tx` (O(1) checkpoint/rollback), `inspect` (watertight, genus, wall, bores, COM, overhang %, single & 4-view `view="all"` visibility audit), `measure` (clearance/overlap matrix, Z-slice), `verify` (DFM + `require_visible` gate with repair hints), `bom` (material densities, mass_g, assembly COM), `render` (draft/wire/section/pbr, 2x SSAA `aa`, `transparent`, inline base64 PNG `image` block), `export`, `sweep` (bisection target-volume solver), `live_preview`.
+### Ultra-Fast Sandboxed AI Agent Interfaces
+- **Shell NDJSON (`bobc batch --root DIR --max-mem MB`)**: Keeps one warm process + LRU cache alive; reads 1 JSON command per line (`{"cmd":"eval","script":"..."}`, `verify`, `bom`, `inspect`, `export`, `render`, `sweep`) and replies with 1 JSONL line containing `elapsed_ms` — **3.84x faster than cold CLI** with zero JSON-RPC framing overhead and strict canonical `--root` path sandboxing.
+- **12-Tool Sandboxed MCP (`bobc mcp --root DIR --max-mem MB`)**: Zero Node.js, dual framing (newline JSON-RPC 2.0 & `Content-Length`), exposes `spec`, `eval`, `tx`, `inspect`, `measure`, `verify`, `bom`, `render` (2x SSAA + inline base64 PNG), `export`, `sweep`, `live_preview`, and **`batch`** (executes multi-step pipelines in **ONE** round-trip, **4.41x faster than cold CLI**).
+- **Warm Loopback HTTP REST API (`bobc serve model.pipe --port 8765`)**: `POST /api/eval` (raw `.pipe` body, zero JSON escaping), `POST /api/verify?no_overlap=1&require_visible=1`, `GET /api/bom?unit=mm`, `GET /api/model.glb`, `GET /api/render.png` — updates the live browser viewport simultaneously.
 
 ---
 
@@ -53,25 +68,35 @@ Head-to-head on **20 balanced paired trials** against pinned **Bob v1.3.3** (`Bn
 ### Build & Verify (Linux / macOS / Windows via CMake)
 
 ```bash
-# Release (AVX2+FMA on x86_64, NEON on Apple Silicon/ARM64, scalar fallback everywhere)
+# Release (AVX2+FMA on x86_64, NEON on Apple Silicon/ARM64, scalar fallback everywhere) + libbobc shared lib
 cmake --preset release && cmake --build --preset release -j
 ctest --preset release --output-on-failure
 
-# Portable static musl CLI (Linux, ~710 KB single file with 256 KiB slab arena)
+# Portable static musl CLI (Linux, ~730 KB single file with 256 KiB slab arena)
 cmake --preset release-static && cmake --build --preset release-static -j
 
 # Freestanding WebAssembly (zero Node.js / npm)
 bash tools/build_wasm.sh
 
-# Full verification gate (unit + stress + MCP + WASM 0-v128 + TLC + CBMC + ASan/UBSan + TSan + reproducibility)
+# Full verification gate (unit + stress + MCP/batch/REST/FFI + WASM 0-v128 + TLC + CBMC + ASan/UBSan + TSan + reproducibility)
 bash tools/verify.sh all
 ```
 
-### Example CLI Commands
+### Example CLI & Agent Commands
 
 ```bash
 # Self-diagnostics
 ./build/release/bobc doctor --json
+
+# Ultra-fast persistent Shell NDJSON agent pipeline (sandboxed to ./workspace)
+printf '{"cmd":"eval","script":"p = box(2,2,0.5) | cut(cyl(0.3,1)) | mat(\\"aluminum\\")"}\n{"cmd":"verify","no_overlap":true}\n{"cmd":"export","out":"part.glb"}\n' \
+  | ./build/release/bobc batch --root ./workspace --max-mem 256
+
+# Warm loopback HTTP REST API + Live Preview (curl or any agent/game engine)
+./build/release/bobc serve model.pipe --port 8765
+curl -s -X POST http://127.0.0.1:8765/api/eval --data-binary @model.pipe
+curl -s -X POST "http://127.0.0.1:8765/api/verify?no_overlap=1&require_visible=1"
+curl -s "http://127.0.0.1:8765/api/bom?unit=mm"
 
 # Game-ready GLB + automatic Unity/Unreal/Godot/Blender LOD1 & LOD2
 ./build/release/bobc eval model.pipe -o hero.glb --lod 0.5,0.25
@@ -79,17 +104,8 @@ bash tools/verify.sh all
 # 360-degree anti-aliased turntable GIF / Y4M video
 ./build/release/bobc render model.pipe --fast --aa --turntable --frames 36 --fps 24 -o spin.gif
 
-# Multi-target mesh repair & conversion
-./build/release/bobc convert raw.stl -o clean.glb,clean.step,clean.obj --repair --center --lod 0.5 --json
-
-# Machine-verifiable DFM + 4-view visibility gate
-./build/release/bobc verify model.pipe --min-wall 0.05 --no-overlap --require-visible --json
-
-# Sandboxed Agent-First MCP server
+# Sandboxed 12-tool Agent-First MCP server (incl. single-turn `batch`)
 ./build/release/bobc mcp --root ./workspace --max-mem 256
-
-# Local zero-dependency hot-reload studio
-./build/release/bobc serve model.pipe --port 8080
 ```
 
 ---
@@ -110,9 +126,9 @@ python3 -m http.server 8088 --directory docs --bind 127.0.0.1
 
 ## Verification & Documentation
 
-- **[`REFERENCE.md`](REFERENCE.md)** — Full CLI, C23/C++20 API, `.pipe` language, and MCP manual.
+- **[`REFERENCE.md`](REFERENCE.md)** — Full CLI, C23/C++20 API, `.pipe` language, Shell NDJSON, HTTP REST, and MCP manual.
 - **[`FEATURE_PARITY.md`](FEATURE_PARITY.md)** — Feature-by-feature comparison vs Bob v1.3.3 and Sculta v0.6.0.
-- **[`bench/BENCHMARK_REPORT.md`](bench/BENCHMARK_REPORT.md)** — Complete 32-task, 7-fixture, in-process, and Chromium WASM benchmark report.
+- **[`bench/BENCHMARK_REPORT.md`](bench/BENCHMARK_REPORT.md)** — Complete 32-task, 7-fixture, 6-channel AI Agent API, in-process, and Chromium WASM benchmark report.
 - **[`formal/README.md`](formal/README.md)** — Formal verification matrix: TLA+/TLC (`1573` states, `0` errors), CBMC (`0/231` failed), Clang ASan/UBSan & TSan (all PASS), plus honest toolchain-blocked status for AnTT / AnTT-Polyglot.
 - **[`dist/SHA256SUMS.txt`](dist/SHA256SUMS.txt)** & **[`dist/bobc.sbom.cdx.json`](dist/bobc.sbom.cdx.json)** — Reproducible artifact checksums and CycloneDX SBOM.
 

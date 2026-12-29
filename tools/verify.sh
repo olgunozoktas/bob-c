@@ -115,7 +115,7 @@ with tempfile.TemporaryDirectory() as td:
         assert "error" not in r, f"MCP RPC error: {r}"
         if "result" in r and "isError" in r["result"]:
             assert not r["result"]["isError"], f"MCP tool isError=true: {r}"
-    assert len(resps[1]["result"]["tools"]) == 11, "expected 11 MCP tools"
+    assert len(resps[1]["result"]["tools"]) == 12, "expected 12 MCP tools"
     inspect_obj = json.loads(resps[7]["result"]["content"][0]["text"])
     vol = inspect_obj["parts"][0]["volume"]
     assert 0.85 < vol < 1.0, f"rollback failed: expected vol ~0.937, got {vol}"
@@ -149,7 +149,7 @@ with tempfile.TemporaryDirectory() as td:
 
     # Verify Agent-First CLI subcommands: doctor, verify, bom, diff, sweep, --aa
     doc_json = json.loads(subprocess.check_output([bobc, "doctor", "--json"], text=True))
-    assert doc_json["ok"] is True and doc_json["mcp_tools"] == 11 and doc_json["zero_node"] is True and doc_json["build"] == "dynamic-glibc", doc_json
+    assert doc_json["ok"] is True and doc_json["mcp_tools"] == 12 and doc_json["batch_ndjson"] is True and doc_json["http_rest_api"] is True and doc_json["zero_node"] is True and doc_json["build"] == "dynamic-glibc", doc_json
     st_bin_doc = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(bobc))), "build", "release-static", "bobc")
     if os.path.isfile(st_bin_doc):
         sdoc_json = json.loads(subprocess.check_output([st_bin_doc, "doctor", "--json"], text=True))
@@ -263,7 +263,27 @@ with tempfile.TemporaryDirectory() as td:
                 assert r.read()[:4] == b"glTF"
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/drawing.svg", timeout=5) as r:
                 assert b"<svg" in r.read()
-            # Reject malformed HTTP & POST
+            # Wave 8 Warm Loopback HTTP REST API (POST /api/eval, POST /api/verify, GET /api/bom)
+            req_ev = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/eval",
+                data=b'plate = box(2,2,0.5) | cut(cyl(0.3,1)) | mat("aluminum")\n',
+                method="POST",
+            )
+            with urllib.request.urlopen(req_ev, timeout=5) as r:
+                ev_j = json.loads(r.read().decode())
+                assert ev_j["ok"] is True and "plate" in ev_j["parts"], ev_j
+            req_vf = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/verify?no_overlap=1&require_visible=1",
+                data=b"",
+                method="POST",
+            )
+            with urllib.request.urlopen(req_vf, timeout=5) as r:
+                vf_j = json.loads(r.read().decode())
+                assert vf_j["ok"] is True and vf_j["watertight"] is True and vf_j["overlaps"] == 0 and vf_j["occluded"] == 0, vf_j
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/bom?unit=cm", timeout=5) as r:
+                bom_h = json.loads(r.read().decode())
+                assert bom_h["ok"] is True and bom_h["unit"] == "cm" and bom_h["total_mass_g"] > 1.0, bom_h
+            # Reject malformed HTTP & POST to non-POST endpoint
             with _sock.create_connection(("127.0.0.1", port), timeout=2) as s_bad:
                 s_bad.sendall(b"GARBAGE\r\n\r\n")
                 assert b"400 Bad Request" in s_bad.recv(256)
@@ -274,7 +294,53 @@ with tempfile.TemporaryDirectory() as td:
             srv.send_signal(signal.SIGTERM)
             rc_srv = srv.wait(timeout=2)
             assert rc_srv == 0, f"bobc serve ({bpath}) did not exit cleanly on SIGTERM (rc={rc_srv})"
-    print(f"[verify:mcp] PASS: 11 MCP tools + dual framing + inline PNG + BOM + CLI verify/bom/diff/sweep/serve (glibc+musl SIGTERM, mass={bom_obj['total_mass_g']:.2f}g, solve r={sw_obj['solved_value']:.4f})")
+
+    # Wave 8 MCP `batch` single-turn pipeline + nested batch rejection
+    b_reqs = [
+        {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"batch","arguments":{
+            "stop_on_error": True,
+            "calls": [
+                {"tool":"eval","args":{"script":"p = box(2,2,0.5) | cut(cyl(0.3,1)) | mat(\"steel\")"}},
+                {"tool":"verify","args":{"no_overlap":True,"require_visible":True}},
+                {"tool":"bom","args":{"unit":"mm"}},
+                {"tool":"export","args":{"out":"batched.glb"}}
+            ]
+        }}},
+        {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"batch","arguments":{
+            "calls": [{"tool":"batch","args":{"calls":[]}}]
+        }}}
+    ]
+    pb = subprocess.run([bobc, "mcp", "--root", sb_dir], input="\n".join(json.dumps(r) for r in b_reqs) + "\n", capture_output=True, text=True, timeout=15)
+    assert pb.returncode == 0, pb.stderr
+    b_res = {json.loads(l)["id"]: json.loads(l)["result"] for l in pb.stdout.strip().splitlines() if l.strip()}
+    assert not b_res[1]["isError"], b_res[1]
+    b1_obj = json.loads(b_res[1]["content"][0]["text"])
+    assert b1_obj["ok"] is True and b1_obj["executed"] == 4 and os.path.isfile(os.path.join(sb_dir, "batched.glb")), b1_obj
+    assert b_res[2]["isError"] is True, "nested MCP batch must be rejected"
+
+    # Wave 8 Shell NDJSON `bobc batch --root` runner + sandbox enforcement
+    nd_lines = [
+        json.dumps({"cmd":"eval","script":"k = box(1,1,1) | mat(\"aluminum\")"}),
+        json.dumps({"cmd":"verify","no_overlap":True}),
+        json.dumps({"cmd":"bom","unit":"cm"}),
+        json.dumps({"cmd":"export","out":"ndjson_ok.glb"}),
+        json.dumps({"cmd":"export","out":"/tmp/ndjson_escape.glb"}),
+    ]
+    pnd = subprocess.run([bobc, "batch", "--root", sb_dir, "--max-mem", "128"], input="\n".join(nd_lines) + "\n", capture_output=True, text=True, timeout=15)
+    assert pnd.returncode == 0, pnd.stderr
+    nd_out = [json.loads(l) for l in pnd.stdout.strip().splitlines() if l.strip()]
+    assert len(nd_out) == 5 and all(nd_out[i]["ok"] is True for i in range(4)), nd_out
+    assert os.path.isfile(os.path.join(sb_dir, "ndjson_ok.glb"))
+    assert nd_out[4]["ok"] is False, "bobc batch --root MUST reject out-of-root escape"
+
+    # Wave 8 shared library libbobc.so ctypes bridge smoke test (Blender/Python zero-IPC)
+    root_repo = os.path.dirname(os.path.dirname(os.path.dirname(bobc)))
+    lib_so = os.path.join(root_repo, "build", "release", "libbobc.so")
+    if os.path.isfile(lib_so):
+        ffi_out = subprocess.check_output([sys.executable, os.path.join(root_repo, "examples", "blender_bridge.py")], text=True)
+        assert "part[0]:" in ffi_out and "part[1]:" in ffi_out, ffi_out
+
+    print(f"[verify:mcp] PASS: 12 MCP tools (incl. batch) + Shell NDJSON batch + Warm HTTP REST API + libbobc FFI + dual framing + inline PNG + BOM + CLI verify/bom/diff/sweep/serve (glibc+musl SIGTERM, mass={bom_obj['total_mass_g']:.2f}g, solve r={sw_obj['solved_value']:.4f})")
 PY
 }
 

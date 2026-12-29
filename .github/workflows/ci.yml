@@ -25,7 +25,7 @@ jobs:
             cxx: clang++
             preset: sanitizer
           - name: macOS Apple Silicon (ARM64 NEON)
-            os: macos-14
+            os: macos-15
             cc: clang
             cxx: clang++
             preset: release
@@ -61,10 +61,15 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           cmake -S . -B build/win -A x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build/win --config Release --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ctest --test-dir build/win -C Release --output-on-failure
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           .\build\win\Release\bobc.exe doctor --json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   wasm-freestanding:
     name: Freestanding WASM (Scalar 0-v128 + SIMD128)

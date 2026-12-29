@@ -1,0 +1,67 @@
+{
+  "workload": "5-step parametric CAD loop: eval(v1) -> eval(v2) -> verify(no_overlap) -> bom(mm) -> inspect/visibility",
+  "warmup": 3,
+  "iters": 20,
+  "channels": {
+    "cold_static_cli": {
+      "iters": 20,
+      "ops_per_iter": 5,
+      "p50_ms": 9.6847,
+      "p95_ms": 11.7821,
+      "mean_ms": 9.8853,
+      "per_op_p50_ms": 1.9369,
+      "ops_per_sec": 516.3,
+      "speedup_vs_cold_cli": 1.0
+    },
+    "mcp_5_calls": {
+      "iters": 20,
+      "ops_per_iter": 5,
+      "p50_ms": 3.7241,
+      "p95_ms": 3.9392,
+      "mean_ms": 3.6034,
+      "per_op_p50_ms": 0.7448,
+      "ops_per_sec": 1342.6,
+      "speedup_vs_cold_cli": 2.6
+    },
+    "mcp_batch_1_call": {
+      "iters": 20,
+      "ops_per_iter": 5,
+      "p50_ms": 2.1952,
+      "p95_ms": 2.2897,
+      "mean_ms": 2.1709,
+      "per_op_p50_ms": 0.439,
+      "ops_per_sec": 2277.7,
+      "speedup_vs_cold_cli": 4.41
+    },
+    "shell_ndjson_batch": {
+      "iters": 20,
+      "ops_per_iter": 5,
+      "p50_ms": 2.525,
+      "p95_ms": 3.1414,
+      "mean_ms": 2.616,
+      "per_op_p50_ms": 0.505,
+      "ops_per_sec": 1980.2,
+      "speedup_vs_cold_cli": 3.84
+    },
+    "http_rest_api": {
+      "iters": 20,
+      "ops_per_iter": 5,
+      "p50_ms": 3.5155,
+      "p95_ms": 4.0612,
+      "mean_ms": 3.5577,
+      "per_op_p50_ms": 0.7031,
+      "ops_per_sec": 1422.3,
+      "speedup_vs_cold_cli": 2.75
+    },
+    "libbobc_ctypes_ffi": {
+      "iters": 20,
+      "ops_per_iter": 5,
+      "p50_ms": 0.3681,
+      "p95_ms": 0.4135,
+      "mean_ms": 0.369,
+      "per_op_p50_ms": 0.0736,
+      "ops_per_sec": 13581.6,
+      "speedup_vs_cold_cli": 26.31
+    }
+  }
+}

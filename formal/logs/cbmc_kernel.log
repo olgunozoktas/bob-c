@@ -31,22 +31,22 @@ Unwinding loop cbmc_sink_write.0 iteration 17 file /home/antigravity/bob-c/forma
 Unwinding loop cbmc_sink_write.0 iteration 18 file /home/antigravity/bob-c/formal/cbmc/verify_kernel.c line 29 function cbmc_sink_write thread 0
 Unwinding loop cbmc_sink_write.0 iteration 19 file /home/antigravity/bob-c/formal/cbmc/verify_kernel.c line 29 function cbmc_sink_write thread 0
 Unwinding loop cbmc_sink_write.0 iteration 20 file /home/antigravity/bob-c/formal/cbmc/verify_kernel.c line 29 function cbmc_sink_write thread 0
-Runtime Symex: 0.0839799s
+Runtime Symex: 0.0900295s
 size of program expression: 1117 steps
 simple slicing removed 26 assignments
 Generated 978 VCC(s), 43 remaining after simplification
-Runtime Postprocess Equation: 0.000187738s
+Runtime Postprocess Equation: 0.000184691s
 Passing problem to propositional reduction
 converting SSA
-Runtime Convert SSA: 0.0175022s
+Runtime Convert SSA: 0.0158336s
 Running propositional reduction
 Post-processing
-Runtime Post-process: 5.238e-06s
+Runtime Post-process: 5.855e-06s
 Solving with MiniSAT 2.2.1 with simplifier
 16488 variables, 20571 clauses
 SAT checker: instance is UNSATISFIABLE
-Runtime Solver: 0.148009s
-Runtime decision procedure: 0.165811s
+Runtime Solver: 0.138117s
+Runtime decision procedure: 0.154471s
 
 ** Results:
 /home/antigravity/bob-c/formal/cbmc/verify_kernel.c function bobc_writer_write_all

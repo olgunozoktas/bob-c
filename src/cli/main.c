@@ -10,13 +10,15 @@
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <arpa/inet.h>
 #include <unistd.h>
 #endif
 
-/* Built-in Node-free stdio MCP server entry (src/mcp/mcp_server.c) */
+/* Built-in Node-free stdio MCP server & fast NDJSON batch runner (src/mcp/mcp_server.c) */
 int bobc_mcp_run_stdio(void);
 int bobc_mcp_run_stdio_opts(const char *root_dir, size_t max_mem_mb);
+int bobc_batch_run_stdio_opts(const char *root_dir, size_t max_mem_mb);
 
 #define CLI_MAX_BUF_BYTES (128u * 1024u * 1024u)
 
@@ -556,56 +558,272 @@ static int run_serve_loopback(bobc_ctx_t *ctx, const char *script_path, int port
         tv.tv_sec = 5; tv.tv_usec = 0;
         setsockopt(cfd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
         setsockopt(cfd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+#ifdef TCP_NODELAY
+        int nodelay = 1;
+        setsockopt(cfd, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
+#endif
 
-        char req[4096];
-        ssize_t n = read(cfd, req, sizeof(req) - 1);
-        if (n <= 0) { close(cfd); continue; }
-        req[n] = '\0';
+        /* Read HTTP headers up to \r\n\r\n (max 16 KiB) */
+        char req_hdr[16384];
+        size_t h_read = 0;
+        char *hdr_end = NULL;
+        while (h_read + 1u < sizeof(req_hdr)) {
+            ssize_t nr = read(cfd, req_hdr + h_read, sizeof(req_hdr) - 1u - h_read);
+            if (nr <= 0) break;
+            h_read += (size_t)nr;
+            req_hdr[h_read] = '\0';
+            hdr_end = strstr(req_hdr, "\r\n\r\n");
+            if (hdr_end) break;
+        }
+        if (h_read == 0) { close(cfd); continue; }
 
         char method[16] = "", target[512] = "";
-        if (sscanf(req, "%15s %511s", method, target) != 2 || target[0] != '/') {
+        if (sscanf(req_hdr, "%15s %511s", method, target) != 2 || target[0] != '/') {
             serve_send_http(cfd, 400, "Bad Request", "text/plain", "bad request", 11);
             close(cfd);
             continue;
-        }
-        if (strcmp(method, "GET") != 0 && strcmp(method, "HEAD") != 0) {
-            serve_send_http(cfd, 405, "Method Not Allowed", "text/plain", "method not allowed", 18);
-            close(cfd);
-            continue;
-        }
-
-        /* Hot-reload check using mtime + nsec + size + content hash */
-        struct stat st_buf;
-        if (stat(script_path, &st_buf) == 0 &&
-            (st_buf.st_mtime != last_mtime || serve_stat_nsec(&st_buf) != last_nsec || st_buf.st_size != last_size)) {
-            last_mtime = st_buf.st_mtime;
-            last_nsec = serve_stat_nsec(&st_buf);
-            last_size = st_buf.st_size;
-            size_t slen = 0;
-            char *src = read_all_file(script_path, &slen);
-            if (src) {
-                uint64_t h = bobc_fnv1a64(src, slen);
-                if (h != last_hash) {
-                    last_hash = h;
-                    bobc_doc_set_source(doc, src, slen);
-                    bobc_status_t st = bobc_doc_eval(doc, &eopts, NULL);
-                    if (st == BOBC_OK) { rev++; stale = false; last_err[0] = '\0'; }
-                    else {
-                        stale = true;
-                        const bobc_diag_t *dg = bobc_doc_diag_count(doc) ? bobc_doc_diag_at(doc, 0) : NULL;
-                        snprintf(last_err, sizeof(last_err), "%s", dg ? dg->message : bobc_status_str(st));
-                    }
-                }
-                free(src);
-            }
         }
 
         char *query = strchr(target, '?');
         if (query) { *query = '\0'; query++; }
 
+        bool is_get_head = (strcmp(method, "GET") == 0 || strcmp(method, "HEAD") == 0);
+        bool is_post_api = (strcmp(method, "POST") == 0 &&
+                            (strcmp(target, "/api/eval") == 0 || strcmp(target, "/api/verify") == 0));
+        if (!is_get_head && !is_post_api) {
+            serve_send_http(cfd, 405, "Method Not Allowed", "text/plain", "method not allowed", 18);
+            close(cfd);
+            continue;
+        }
+
+        /* For POST endpoints, read exact Content-Length body up to 2 MiB */
+        char *post_body = NULL;
+        size_t post_len = 0;
+        if (is_post_api) {
+            const size_t max_body = 2u * 1024u * 1024u;
+            size_t clen = 0;
+            bool has_cl = false;
+            if (hdr_end) {
+                for (char *p = req_hdr; p < hdr_end; ) {
+                    char *eol = strstr(p, "\r\n");
+                    if (!eol || eol > hdr_end) eol = hdr_end;
+                    if ((size_t)(eol - p) >= 15u) {
+                        const char *cl_k = "content-length:";
+                        bool match = true;
+                        for (int k = 0; k < 15; ++k) {
+                            if (tolower((unsigned char)p[k]) != cl_k[k]) { match = false; break; }
+                        }
+                        if (match) {
+                            char *val = p + 15;
+                            while (val < eol && (*val == ' ' || *val == '\t')) val++;
+                            char *endp = NULL;
+                            unsigned long long parsed = strtoull(val, &endp, 10);
+                            if (endp == val || parsed > (unsigned long long)max_body) {
+                                serve_send_http(cfd, 413, "Payload Too Large", "text/plain", "payload too large", 17);
+                                close(cfd);
+                                goto serve_next_conn;
+                            }
+                            clen = (size_t)parsed;
+                            has_cl = true;
+                            break;
+                        }
+                    }
+                    p = (eol < hdr_end) ? (eol + 2) : hdr_end;
+                }
+            }
+            if (has_cl && clen > 0) {
+                post_body = (char *)malloc(clen + 1u);
+                if (!post_body) {
+                    serve_send_http(cfd, 500, "Internal Server Error", "text/plain", "out of memory", 13);
+                    close(cfd);
+                    continue;
+                }
+                size_t hdr_bytes = (size_t)((hdr_end + 4) - req_hdr);
+                size_t already = (h_read > hdr_bytes) ? (h_read - hdr_bytes) : 0u;
+                if (already > clen) already = clen;
+                if (already > 0) memcpy(post_body, hdr_end + 4, already);
+                post_len = already;
+                while (post_len < clen) {
+                    ssize_t nr = read(cfd, post_body + post_len, clen - post_len);
+                    if (nr <= 0) break;
+                    post_len += (size_t)nr;
+                }
+                post_body[post_len] = '\0';
+            }
+        }
+
+        /* Hot-reload check using mtime + nsec + size + content hash (skip overwriting live POST) */
+        if (!is_post_api) {
+            struct stat st_buf;
+            if (stat(script_path, &st_buf) == 0 &&
+                (st_buf.st_mtime != last_mtime || serve_stat_nsec(&st_buf) != last_nsec || st_buf.st_size != last_size)) {
+                last_mtime = st_buf.st_mtime;
+                last_nsec = serve_stat_nsec(&st_buf);
+                last_size = st_buf.st_size;
+                size_t slen = 0;
+                char *src = read_all_file(script_path, &slen);
+                if (src) {
+                    uint64_t h = bobc_fnv1a64(src, slen);
+                    if (h != last_hash) {
+                        last_hash = h;
+                        bobc_doc_set_source(doc, src, slen);
+                        bobc_status_t st = bobc_doc_eval(doc, &eopts, NULL);
+                        if (st == BOBC_OK) { rev++; stale = false; last_err[0] = '\0'; }
+                        else {
+                            stale = true;
+                            const bobc_diag_t *dg = bobc_doc_diag_count(doc) ? bobc_doc_diag_at(doc, 0) : NULL;
+                            snprintf(last_err, sizeof(last_err), "%s", dg ? dg->message : bobc_status_str(st));
+                        }
+                    }
+                    free(src);
+                }
+            }
+        }
+
         const bobc_scene_t *sc = bobc_doc_scene(doc);
 
-        if (strcmp(target, "/") == 0 || strcmp(target, "/index.html") == 0) {
+        if (strcmp(target, "/api/eval") == 0) {
+            if (!post_body || post_len == 0) {
+                serve_send_http(cfd, 400, "Bad Request", "application/json",
+                                "{\"ok\":false,\"error\":\"empty script body\"}", 39);
+            } else {
+                uint64_t h = bobc_fnv1a64(post_body, post_len);
+                last_hash = h;
+                bobc_doc_set_source(doc, post_body, post_len);
+                bobc_status_t st = bobc_doc_eval(doc, &eopts, NULL);
+                if (st == BOBC_OK) {
+                    rev++; stale = false; last_err[0] = '\0';
+                    sc = bobc_doc_scene(doc);
+                    cli_mem_buf_t js = { NULL, 0, 0, false };
+                    bobc_writer_t wr = { &js, mem_writer_fn, 0, 0 };
+                    if (sc && bobc_scene_format_report(sc, true, false, false, &wr) == BOBC_OK && !js.oom && js.buf) {
+                        serve_send_http(cfd, 200, "OK", "application/json", js.buf, js.len);
+                    } else {
+                        serve_send_http(cfd, 500, "Internal Server Error", "application/json",
+                                        "{\"ok\":false,\"error\":\"format failed\"}", 35);
+                    }
+                    free(js.buf);
+                } else {
+                    stale = true;
+                    const bobc_diag_t *dg = bobc_doc_diag_count(doc) ? bobc_doc_diag_at(doc, 0) : NULL;
+                    snprintf(last_err, sizeof(last_err), "%s", dg ? dg->message : bobc_status_str(st));
+                    cli_mem_buf_t js = { NULL, 0, 0, false };
+                    mem_puts(&js, "{\"ok\":false,\"error\":");
+                    mem_json_str(&js, last_err);
+                    mem_puts(&js, "}");
+                    serve_send_http(cfd, 400, "Bad Request", "application/json",
+                                    js.buf ? (const char *)js.buf : "{\"ok\":false}", js.buf ? js.len : 12);
+                    free(js.buf);
+                }
+            }
+        } else if (strcmp(target, "/api/verify") == 0) {
+            if (post_body && post_len > 0) {
+                bobc_doc_set_source(doc, post_body, post_len);
+                bobc_status_t st = bobc_doc_eval(doc, &eopts, NULL);
+                if (st != BOBC_OK) {
+                    const bobc_diag_t *dg = bobc_doc_diag_count(doc) ? bobc_doc_diag_at(doc, 0) : NULL;
+                    cli_mem_buf_t js = { NULL, 0, 0, false };
+                    mem_puts(&js, "{\"ok\":false,\"error\":");
+                    mem_json_str(&js, dg ? dg->message : bobc_status_str(st));
+                    mem_puts(&js, "}");
+                    serve_send_http(cfd, 400, "Bad Request", "application/json",
+                                    js.buf ? (const char *)js.buf : "{\"ok\":false}", js.buf ? js.len : 12);
+                    free(js.buf);
+                    free(post_body);
+                    close(cfd);
+                    continue;
+                }
+                rev++; stale = false; last_err[0] = '\0';
+                sc = bobc_doc_scene(doc);
+            }
+            if (!sc) {
+                serve_send_http(cfd, 503, "Service Unavailable", "application/json",
+                                "{\"ok\":false,\"error\":\"no valid scene\"}", 36);
+            } else {
+                bool chk_overlap = (!query || !strstr(query, "no_overlap=0"));
+                bool chk_visible = (query && strstr(query, "require_visible=1") != NULL);
+                bool all_wt = true;
+                size_t overlaps = 0, occluded = 0;
+                for (size_t i = 0; i < sc->part_count; ++i) {
+                    if (!sc->parts[i].report.watertight) all_wt = false;
+                }
+                if (chk_overlap) {
+                    for (size_t i = 0; i < sc->part_count; ++i) {
+                        for (size_t j = i + 1; j < sc->part_count; ++j) {
+                            if (sc->parts[i].mesh && sc->parts[j].mesh &&
+                                bobc_query_clearance(sc->parts[i].mesh, sc->parts[j].mesh) < -1e-6) {
+                                overlaps++;
+                            }
+                        }
+                    }
+                }
+                bool vis_oom = false;
+                if (chk_visible && sc->part_count > 0) {
+                    bobc_part_visibility_t *vis = (bobc_part_visibility_t *)calloc(sc->part_count, sizeof(bobc_part_visibility_t));
+                    if (!vis) {
+                        vis_oom = true;
+                    } else {
+                        if (bobc_scene_visibility(ctx, sc, BOBC_VIEW_ISO, 160u, 120u, vis) == BOBC_OK) {
+                            for (size_t i = 0; i < sc->part_count; ++i) {
+                                if (vis[i].pixels == 0u) occluded++;
+                            }
+                        } else {
+                            vis_oom = true;
+                        }
+                        free(vis);
+                    }
+                }
+                bool ok = all_wt && (!chk_overlap || overlaps == 0u) && (!chk_visible || (!vis_oom && occluded == 0u));
+                char buf[256];
+                int nbuf = snprintf(buf, sizeof(buf),
+                    "{\"ok\":%s,\"parts\":%zu,\"watertight\":%s,\"overlaps\":%zu,\"occluded\":%zu,\"eval_ms\":%.3f}",
+                    ok ? "true" : "false", sc->part_count, all_wt ? "true" : "false",
+                    overlaps, occluded, sc->eval_ms);
+                serve_send_http(cfd, ok ? 200 : 422, ok ? "OK" : "Unprocessable Entity",
+                                "application/json", buf, (size_t)(nbuf > 0 ? nbuf : 0));
+            }
+        } else if (strcmp(target, "/api/bom") == 0) {
+            if (!sc) {
+                serve_send_http(cfd, 503, "Service Unavailable", "application/json",
+                                "{\"ok\":false,\"error\":\"no valid scene\"}", 36);
+            } else {
+                bobc_unit_t u = sc->unit;
+                if (query) {
+                    if (strstr(query, "unit=mm")) u = BOBC_UNIT_MM;
+                    else if (strstr(query, "unit=cm")) u = BOBC_UNIT_CM;
+                    else if (strstr(query, "unit=m")) u = BOBC_UNIT_M;
+                    else if (strstr(query, "unit=in")) u = BOBC_UNIT_IN;
+                    else if (strstr(query, "unit=ft")) u = BOBC_UNIT_FT;
+                }
+                const char *uname = "m";
+                double u2cm = unit_to_cm_info(u, &uname);
+                double u2cm3 = u2cm * u2cm * u2cm;
+                cli_mem_buf_t js = { NULL, 0, 0, false };
+                char tmp[256];
+                snprintf(tmp, sizeof(tmp), "{\"ok\":true,\"unit\":\"%s\",\"parts\":[", uname);
+                mem_puts(&js, tmp);
+                double total_mass_g = 0.0, total_vol = 0.0;
+                for (size_t i = 0; i < sc->part_count; ++i) {
+                    const bobc_scene_part_t *pt = &sc->parts[i];
+                    const bobc_part_report_t *r = &pt->report;
+                    double dens = pt->mesh ? bobc_material_density_g_cm3(&pt->mesh->mat) : 1.24;
+                    double mg = r->volume * u2cm3 * dens;
+                    total_mass_g += mg;
+                    total_vol += r->volume;
+                    if (i > 0) mem_puts(&js, ",");
+                    mem_puts(&js, "{\"name\":");
+                    mem_json_str(&js, pt->name);
+                    snprintf(tmp, sizeof(tmp), ",\"tris\":%u,\"watertight\":%s,\"volume\":%.6f,\"area\":%.6f,\"density_g_cm3\":%.3f,\"mass_g\":%.3f}",
+                             r->tris, r->watertight ? "true" : "false", r->volume, r->surface_area, dens, mg);
+                    mem_puts(&js, tmp);
+                }
+                snprintf(tmp, sizeof(tmp), "],\"total_volume\":%.6f,\"total_mass_g\":%.3f}", total_vol, total_mass_g);
+                mem_puts(&js, tmp);
+                if (js.oom || !js.buf) serve_send_http(cfd, 500, "Internal Server Error", "text/plain", "out of memory", 13);
+                else serve_send_http(cfd, 200, "OK", "application/json", js.buf, js.len);
+                free(js.buf);
+            }
+        } else if (strcmp(target, "/") == 0 || strcmp(target, "/index.html") == 0) {
             serve_send_http(cfd, 200, "OK", "text/html; charset=utf-8", SERVE_HTML_PAGE, sizeof(SERVE_HTML_PAGE) - 1);
         } else if (strcmp(target, "/api/state") == 0) {
             cli_mem_buf_t js = { NULL, 0, 0, false };
@@ -691,7 +909,10 @@ static int run_serve_loopback(bobc_ctx_t *ctx, const char *script_path, int port
         } else {
             serve_send_http(cfd, 404, "Not Found", "text/plain", "not found", 9);
         }
+        free(post_body);
         close(cfd);
+    serve_next_conn:
+        ;
     }
 
     close(sfd);
@@ -720,10 +941,10 @@ int main(int argc, char **argv) {
         const char *libc_mode = "dynamic-glibc";
 #endif
         if (opt_json) {
-            printf("{\"ok\":true,\"version\":\"%s\",\"abi\":\"%d.%d\",\"simd\":\"%s\",\"build\":\"%s\",\"ptr_bits\":%u,\"mcp_tools\":11,\"export_formats\":15,\"zero_node\":true}\n",
+            printf("{\"ok\":true,\"version\":\"%s\",\"abi\":\"%d.%d\",\"simd\":\"%s\",\"build\":\"%s\",\"ptr_bits\":%u,\"mcp_tools\":12,\"batch_ndjson\":true,\"http_rest_api\":true,\"export_formats\":15,\"zero_node\":true}\n",
                    BOBC_VERSION_STRING, BOBC_ABI_MAJOR, BOBC_ABI_MINOR, simd, libc_mode, (unsigned)(sizeof(void *) * 8u));
         } else {
-            printf("bobc %s | ABI v%d.%d | SIMD: %s | Build: %s (%u-bit) | MCP: 11 tools | Codecs: 15+ | Zero Node.js: yes\n",
+            printf("bobc %s | ABI v%d.%d | SIMD: %s | Build: %s (%u-bit) | MCP: 12 tools | Batch NDJSON + HTTP REST API | Codecs: 15+ | Zero Node.js: yes\n",
                    BOBC_VERSION_STRING, BOBC_ABI_MAJOR, BOBC_ABI_MINOR, simd, libc_mode, (unsigned)(sizeof(void *) * 8u));
         }
         return 0;
@@ -748,7 +969,7 @@ int main(int argc, char **argv) {
         printf("%s", bobc_spec_text(argc >= 3 ? argv[2] : NULL));
         return 0;
     }
-    if (strcmp(cmd, "mcp") == 0) {
+    if (strcmp(cmd, "mcp") == 0 || strcmp(cmd, "batch") == 0) {
         const char *root_dir = NULL;
         size_t max_mem_mb = 0u;
         for (int i = 2; i < argc; ++i) {
@@ -758,6 +979,7 @@ int main(int argc, char **argv) {
                 if (mb > 0) max_mem_mb = (size_t)mb;
             }
         }
+        if (strcmp(cmd, "batch") == 0) return bobc_batch_run_stdio_opts(root_dir, max_mem_mb);
         return bobc_mcp_run_stdio_opts(root_dir, max_mem_mb);
     }
 

@@ -71,22 +71,28 @@ static const char SPEC_CLI[] =
 "  bobc lint [--critique] [--json] [file|-]\n"
 "  bobc inspect [--json] FILE.(glb|gltf|stl|obj|3mf|ply|off)\n"
 "  bobc convert IN [-o OUT1[,OUT2...]] [OUT...] [--repair] [--scale S] [--center] [--lod 0.5,0.25] [--json]\n"
-"  bobc doctor [--json] (native runtime diagnostics: ABI, SIMD tier, build mode, MCP tools, export codecs)\n"
-"  bobc mcp [--root DIR] [--max-mem MB] (Node-free sandboxed dual-framing stdio MCP server with 11 Agent-First tools)\n"
+"  bobc serve FILE [--port 8765] [--view quad] (live hot-reload browser UI + warm loopback HTTP REST API: POST /api/eval, POST /api/verify, GET /api/bom)\n"
+"  bobc batch [--root DIR] [--max-mem MB] (ultra-fast persistent Shell NDJSON runner: 1 JSON command per line, zero JSON-RPC boilerplate, warm LRU cache)\n"
+"  bobc doctor [--json] (native runtime diagnostics: ABI, SIMD tier, build mode, MCP tools, batch/REST APIs, export codecs)\n"
+"  bobc mcp [--root DIR] [--max-mem MB] (Node-free sandboxed dual-framing stdio MCP server with 12 Agent-First tools including single-turn `batch`)\n"
 "  bobc spec [topic] (topics: materials, scene, anim, rig, sculta, agent, cli, all, gbnf)\n";
 
 static const char SPEC_AGENT[] =
-"Agent-First CAD Workflow (`bobc mcp` & CLI):\n"
+"Agent-First CAD Workflow (4 Ultra-Fast Control Channels):\n"
+"  - Channel A (Fastest IPC — Shell NDJSON): `bobc batch --root ./project --max-mem 256` reads 1 JSON line per op (`{\"cmd\":\"eval\",\"script\":\"...\"}`, `verify`, `bom`, `export`, `render`, `sweep`) in one warm process with zero JSON-RPC boilerplate.\n"
+"  - Channel B (Single-Turn MCP): `bobc mcp --root ./project --max-mem 256` exposes 12 tools including `batch(calls=[...], stop_on_error=true)` to execute an entire eval->verify->bom->export pipeline in ONE MCP round-trip.\n"
+"  - Channel C (Warm Loopback HTTP REST + Live Preview): `bobc serve model.pipe --port 8765` accepts raw `.pipe` scripts via `POST /api/eval`, `POST /api/verify?no_overlap=1&require_visible=1`, `GET /api/bom?unit=mm`, `GET /api/model.glb`, updating the browser preview simultaneously.\n"
+"  - Channel D (Zero-IPC Shared Library FFI): Link or ctypes/P/Invoke `libbobc.so` / `libbobc.dylib` / `bobc.dll` directly (see `examples/blender_bridge.py`, `examples/unity_bobc.cs`, `examples/godot_bobc.gd`, `examples/defold_bobc.lua`).\n"
+"  Workflow:\n"
 "  1. Discover grammar/ops: `spec` (topic=\"gbnf\" for constrained decoding, or \"materials\"/\"scene\"/\"sculta\"/\"agent\").\n"
-"  2. Run safely sandboxed: `bobc mcp --root ./project --max-mem 256` enforces canonical path containment on all file reads/writes.\n"
-"  3. Checkpoint before risky edits: `tx(action=\"checkpoint\", tag=\"v1\")`; undo/rollback in O(1) if needed.\n"
-"  4. Iterate cheaply: `eval(old_text=..., new_text=..., set={...})` returns semantic diff (dVol, dTris) & preserves last valid scene on error.\n"
-"  5. Verify DFM contract: `verify(require_watertight=true, min_wall=0.05, max_size=[1,1,1], no_overlap=true, require_visible=true, max_overhang_pct=20)` -> checks + repair hints.\n"
-"  6. Spatial metrology & kinematics: `measure(part_a=..., part_b=...)`, `measure(all_pairs=true)`, `swing_clear(...)`, `slide_clear(...)`.\n"
-"  7. Engineering BOM & mass: `bom(unit=\"mm\", density_g_cm3=...)` -> per-part mass_g, volume_cm3, surface_area_cm2, assembly COM.\n"
-"  8. Parametric optimization: `sweep(param=\"r\", min=0.2, max=0.8, target_volume=1.5, apply=true)` solves exact parameter by bisection.\n"
-"  9. Multimodal vision & visibility: `inspect(visibility=true, view=\"all\"|\"iso\")` reports per-part visible pixel % across 4 views (zero vision tokens); `render(view=\"quad\", mode=\"draft\", aa=true, transparent=true, inline_image=true)` returns crisp 2x SSAA inline MCP base64 PNG.\n"
-"  10. Game/video/CAD delivery: GLB exports shared vertices, smooth crease normals, TEXCOORD_0 UVs, 16-bit indices, PBR emissive/blend for Blender/Unity/Unreal/Godot/Defold; `--lod 0.5,0.25` emits LOD chains; `--turntable` renders 360-deg GIF/Y4M.\n";
+"  2. Checkpoint before risky edits: `tx(action=\"checkpoint\", tag=\"v1\")`; undo/rollback in O(1) if needed.\n"
+"  3. Iterate cheaply: `eval(old_text=..., new_text=..., set={...})` returns semantic diff (dVol, dTris) & preserves last valid scene on error.\n"
+"  4. Verify DFM contract: `verify(require_watertight=true, min_wall=0.05, max_size=[1,1,1], no_overlap=true, require_visible=true, max_overhang_pct=20)` -> checks + repair hints.\n"
+"  5. Spatial metrology & kinematics: `measure(part_a=..., part_b=...)`, `measure(all_pairs=true)`, `swing_clear(...)`, `slide_clear(...)`.\n"
+"  6. Engineering BOM & mass: `bom(unit=\"mm\", density_g_cm3=...)` -> per-part mass_g, volume_cm3, surface_area_cm2, assembly COM.\n"
+"  7. Parametric optimization: `sweep(param=\"r\", min=0.2, max=0.8, target_volume=1.5, apply=true)` solves exact parameter by bisection.\n"
+"  8. Multimodal vision & visibility: `inspect(visibility=true, view=\"all\"|\"iso\")` reports per-part visible pixel % across 4 views (zero vision tokens); `render(view=\"quad\", mode=\"draft\", aa=true, transparent=true, inline_image=true)` returns crisp 2x SSAA inline MCP base64 PNG.\n"
+"  9. Game/video/CAD delivery: GLB exports shared vertices, smooth crease normals, TEXCOORD_0 UVs, 16-bit indices, PBR emissive/blend for Blender/Unity/Unreal/Godot/Defold; `--lod 0.5,0.25` emits LOD chains; `--turntable` renders 360-deg GIF/Y4M.\n";
 
 static const char GBNF_GRAMMAR[] =
 "# Bob-C / Sculta-Pipe Formal GBNF Grammar (for constrained LLM decoding)\n"

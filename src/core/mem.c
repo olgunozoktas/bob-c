@@ -312,7 +312,7 @@ void bobc_cache_put(bobc_ctx_t *ctx, uint64_t key, bobc_mesh_t *mesh) {
     while (ctx->cache_bytes + sz > ctx->budget.max_cache_bytes && ctx->cache_tail) {
         cache_evict_tail(ctx);
     }
-    bobc_cache_entry_t *e = (bobc_cache_entry_t *)ctx->alloc.alloc(ctx->alloc.user_data, sizeof(*e), alignof(bobc_cache_entry_t));
+    bobc_cache_entry_t *e = (bobc_cache_entry_t *)ctx->alloc.alloc(ctx->alloc.user_data, sizeof(*e), _Alignof(bobc_cache_entry_t));
     if (!e) return;
     e->key = key;
     e->mesh = bobc_mesh_retain(mesh);
@@ -337,7 +337,7 @@ bobc_ctx_t *bobc_ctx_create(const bobc_allocator_t *alloc, const bobc_budget_t *
         a.realloc_fn = default_realloc;
         a.free_fn = default_free;
     }
-    bobc_ctx_t *ctx = (bobc_ctx_t *)a.alloc(a.user_data, sizeof(bobc_ctx_t), alignof(bobc_ctx_t));
+    bobc_ctx_t *ctx = (bobc_ctx_t *)a.alloc(a.user_data, sizeof(bobc_ctx_t), _Alignof(bobc_ctx_t));
     if (!ctx) return NULL;
     memset(ctx, 0, sizeof(*ctx));
     ctx->alloc = a;

@@ -13,12 +13,12 @@
 
 | Metric | Bob-C Static (musl) | Bob-C AVX2 (glibc) | Bob-C Scalar (glibc) | Bob v1.3.3 (musl AVX2) | Sculta v0.6.0 (musl) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Native Binary Size (incl. embedded MCP & `serve`) | **678 KB** | **570 KB** | **557 KB** | 1220 KB (no MCP) | 7418 KB CLI + 7166 KB MCP |
-| Freestanding WASM Size (zero Node.js) | — | **313 KB** (SIMD128) | **318 KB** (0 `v128`) | N/A | ~3000 KB (wasm-pack) |
+| Native Binary Size (incl. embedded MCP & `serve`) | **730 KB** | **615 KB** | **602 KB** | 1220 KB (no MCP) | 7418 KB CLI + 7166 KB MCP |
+| Freestanding WASM Size (zero Node.js) | — | **330 KB** (SIMD128) | **335 KB** (0 `v128`) | N/A | ~3000 KB (wasm-pack) |
 | **32-Task Watertight & Exact Genus Match** | **32/32 (100%)** | **32/32 (100%)** | **32/32 (100%)** | 32/32 (100%) | 32/32 (100%) |
-| **32-Task Geomean (Cold CLI vs Cold CLI)** | **1.256x vs Bob / 2.340x vs Sculta (32/32 wins vs Sculta)** | **0.787x vs Bob / 1.466x vs Sculta** | 0.852x vs Bob no-AVX | 1.000x (ref) | 0.537x vs Bob |
-| **`plate_160cuts` Cold CLI P50 (160 holes, g=160)** | **11.99 ms** (3.52 MiB) | **12.61 ms** (4.97 MiB) | **10.99 ms** | 44.57 ms (8.70 MiB) | 110.39 ms (12.53 MiB) |
-| Peak RSS on `pipe_tee` (`wait4` probe) | **2.14 MiB** | 3.71 MiB | 3.81 MiB | 2.57 MiB | 6.07 MiB |
+| **32-Task Geomean (Cold CLI vs Cold CLI)** | **1.260x vs Bob / 2.362x vs Sculta (32/32 wins vs Sculta)** | **0.779x vs Bob / 1.461x vs Sculta** | 0.841x vs Bob no-AVX | 1.000x (ref) | 0.533x vs Bob |
+| **`plate_160cuts` Cold CLI P50 (160 holes, g=160)** | **11.73 ms** (3.45 MiB) | **11.37 ms** (4.92 MiB) | **10.43 ms** | 44.23 ms (8.70 MiB) | 109.98 ms (12.55 MiB) |
+| Peak RSS on `pipe_tee` (`wait4` probe) | **2.07 MiB** | 3.76 MiB | 3.96 MiB | 2.70 MiB | 5.89 MiB |
 
 ## 3. In-Process `libbobc` Library, Interactive Render & WebAssembly Metrics
 
@@ -26,73 +26,86 @@
 
 | Workload | Bob-C AVX2 | Bob-C Scalar | Bob-C WASM (Chromium) |
 | --- | ---: | ---: | ---: |
-| **In-Process `libbobc` 32-Task Geomean** | **4.741x vs Bob (32/32 wins) / 8.830x vs Sculta (32/32 wins)** | — | — |
-| Warm incremental edit vs cold rebuild | **0.38 ms** vs 2.57 ms (**6.83x**) | **0.40 ms** vs 2.79 ms (**6.98x**) | **3.9 ms** SIMD128 / **2.4 ms** scalar |
-| Cached 49,932-tri draft orbit (`640x360` P50/P95) | 21.63 / 22.93 ms | 22.09 / 30.81 ms | **17.4 ms** (bracket) |
-| Cached 49,932-tri draft orbit (`1280x720` P50/P95) | 42.41 / 47.05 ms | 42.59 / 57.39 ms | — |
-| 8-Wide AVX2 PBR Path Trace (`320x180 @ 16 spp`, 4T + denoise) | **164.1 ms** | 213.8 ms | Progressive tile worker |
-| 8-Wide AVX2 PBR Path Trace (`640x360 @ 32 spp`, 4T + denoise) | **1319.0 ms** (**1.06x** vs scalar) | 1396.4 ms | Progressive tile worker |
-| Cancellation stop latency (per-scanline atomic poll) | **7.89 ms** | **5.42 ms** | 60.6 ms (real DOM cancel) |
-| Browser cold page + WASM init + first render | N/A | N/A | **224.0 ms** (Peak: 1.0 MiB, 0 errors) |
+| **In-Process `libbobc` 32-Task Geomean** | **3.819x vs Bob (32/32 wins) / 7.158x vs Sculta (32/32 wins)** | — | — |
+| Warm incremental edit vs cold rebuild | **0.43 ms** vs 2.72 ms (**6.33x**) | **0.43 ms** vs 2.61 ms (**6.01x**) | **2.7 ms** SIMD128 / **1.5 ms** scalar |
+| Cached 49,932-tri draft orbit (`640x360` P50/P95) | 23.70 / 26.14 ms | 21.23 / 31.36 ms | **15.4 ms** (bracket) |
+| Cached 49,932-tri draft orbit (`1280x720` P50/P95) | 48.64 / 51.28 ms | 42.90 / 51.02 ms | — |
+| 8-Wide AVX2 PBR Path Trace (`320x180 @ 16 spp`, 4T + denoise) | **206.3 ms** | 196.6 ms | Progressive tile worker |
+| 8-Wide AVX2 PBR Path Trace (`640x360 @ 32 spp`, 4T + denoise) | **1273.7 ms** (**1.15x** vs scalar) | 1461.0 ms | Progressive tile worker |
+| Cancellation stop latency (per-scanline atomic poll) | **4.44 ms** | **7.63 ms** | 66.5 ms (real DOM cancel) |
+| Browser cold page + WASM init + first render | N/A | N/A | **203.6 ms** (Peak: 1.0 MiB, 0 errors) |
 
 ## 4. Extended Fixtures (Cold CLI vs Cold CLI)
 
 | Fixture | WT | Bob-C Static (musl) | Bob-C AVX2 (glibc) | Bob v1.3.3 (musl) | Sculta v0.6.0 (musl) | Notes |
 | --- | :---: | ---: | ---: | ---: | ---: | --- |
-| `animated_rig` | ok | **0.91 ms** (1.3M) | 2.54 ms (2.9M) | 2.56 ms (1.8M) | unsupported | **Bob-C static 2.81x faster than Bob** (lower RAM); Sculta lacks rigging |
-| `bracket_4hole` | ok | **1.52 ms** (1.4M) | 2.84 ms (3.1M) | 2.96 ms (1.4M) | 5.33 ms (4.8M) | **Bob-C static beats BOTH Bob (1.95x) and Sculta (3.51x)** with lowest RAM; WT=ok g=4 |
-| `instanced_scene` | ok | **5.30 ms** (1.9M) | 6.31 ms (3.7M) | 7.75 ms (3.1M) | unsupported | WT=ok multi-instance scene; Sculta lacks Bob-style `inst` |
-| `outline_400pts` | ok | **2.93 ms** (1.6M) | 3.73 ms (3.3M) | 3.07 ms (2.1M) | 8.48 ms (3.5M) | WT=ok (`F=1596`); **Bob-C static 2.89x faster than Sculta** via O(N) spatial-grid ear-clipper |
-| `plate_160cuts` | ok | **11.99 ms** (3.5M) | 12.61 ms (5.0M) | 44.57 ms (8.7M) | 110.39 ms (12.5M) | **WT=ok g=160**; **Static 3.72x vs Bob / 9.21x vs Sculta** (3.5M RSS); **AVX2 3.53x / 8.75x** (5.0M RSS) |
-| `textured_product` | ok | **11.84 ms** (2.0M) | 12.96 ms (3.7M) | 10.44 ms (1.9M) | 17.32 ms (5.4M) | Watertight procedural PBR material scene |
-| `tiny_primitive` | ok | **1.18 ms** (1.4M) | 2.66 ms (2.5M) | 1.10 ms (1.3M) | 1.43 ms (2.5M) | **Bob-C static (1.18 ms) beats Sculta (1.43 ms)** and approaches Bob static (1.10 ms) |
+| `animated_rig` | ok | **0.99 ms** (1.3M) | 2.49 ms (2.7M) | 2.61 ms (1.8M) | unsupported | **Bob-C static 2.64x faster than Bob** (lower RAM); Sculta lacks rigging |
+| `bracket_4hole` | ok | **1.43 ms** (1.3M) | 2.94 ms (3.0M) | 2.77 ms (1.6M) | 5.50 ms (4.6M) | **Bob-C static beats BOTH Bob (1.94x) and Sculta (3.85x)** with lowest RAM; WT=ok g=4 |
+| `instanced_scene` | ok | **5.71 ms** (1.8M) | 6.72 ms (3.9M) | 8.10 ms (3.2M) | unsupported | WT=ok multi-instance scene; Sculta lacks Bob-style `inst` |
+| `outline_400pts` | ok | **2.81 ms** (1.8M) | 3.73 ms (3.3M) | 2.95 ms (2.1M) | 7.93 ms (3.7M) | WT=ok (`F=1596`); **Bob-C static 2.82x faster than Sculta** via O(N) spatial-grid ear-clipper |
+| `plate_160cuts` | ok | **11.73 ms** (3.4M) | 11.37 ms (4.9M) | 44.23 ms (8.7M) | 109.98 ms (12.6M) | **WT=ok g=160**; **Static 3.77x vs Bob / 9.38x vs Sculta** (3.4M RSS); **AVX2 3.89x / 9.67x** (4.9M RSS) |
+| `textured_product` | ok | **10.83 ms** (2.1M) | 11.57 ms (3.7M) | 9.59 ms (1.9M) | 15.21 ms (5.2M) | Watertight procedural PBR material scene |
+| `tiny_primitive` | ok | **0.73 ms** (1.4M) | 2.23 ms (2.6M) | 0.65 ms (1.3M) | 1.02 ms (2.4M) | **Bob-C static (0.73 ms) beats Sculta (1.02 ms)** and approaches Bob static (0.65 ms) |
 
 ## 5. Full 32-Task Modeling Suite (P50 ms, 20 Balanced Paired Trials — 32/32 Watertight & Exact Genus)
 
 | Task | WT | Genus | Bob-C Static (musl) | Bob-C AVX2 (glibc) | Bob-C In-Proc | Bob v1.3.3 | Sculta v0.6.0 | Static vs Sculta | In-Proc vs Bob |
 | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `arched_bridge` | ok | 0 | 1.51 ms | 2.94 ms | 0.31 ms | 1.73 ms | 2.70 ms | 1.79x | 5.54x |
-| `beveled_enclosure` | ok | 0 | 1.33 ms | 2.85 ms | 0.18 ms | 1.46 ms | 2.31 ms | 1.75x | 8.13x |
-| `bolt` | ok | 0 | 1.61 ms | 3.08 ms | 0.29 ms | 1.91 ms | 2.62 ms | 1.63x | 6.62x |
-| `chess_pawn` | ok | 0 | 4.16 ms | 4.84 ms | 2.06 ms | 7.45 ms | 16.16 ms | 3.89x | 3.61x |
-| `cone_funnel` | ok | 2 | 7.05 ms | 8.33 ms | 5.35 ms | 6.75 ms | 13.17 ms | 1.87x | 1.26x |
-| `crossed_cyls` | ok | 0 | 2.03 ms | 3.27 ms | 0.74 ms | 1.87 ms | 4.05 ms | 2.00x | 2.54x |
-| `cup_holder` | ok | 1 | 2.75 ms | 3.82 ms | 1.13 ms | 4.09 ms | 7.14 ms | 2.59x | 3.61x |
-| `dice` | ok | 0 | 4.25 ms | 5.09 ms | 2.22 ms | 6.81 ms | 10.90 ms | 2.56x | 3.07x |
-| `flange_plate` | ok | 5 | 1.85 ms | 3.32 ms | 0.45 ms | 3.77 ms | 8.90 ms | 4.82x | 8.43x |
-| `gear_blank` | ok | 1 | 7.27 ms | 8.41 ms | 4.81 ms | 7.12 ms | 10.34 ms | 1.42x | 1.48x |
-| `hex_nut` | ok | 1 | 2.25 ms | 3.26 ms | 0.58 ms | 2.54 ms | 4.46 ms | 1.99x | 4.39x |
-| `hollow_cube` | ok | 5 | 1.75 ms | 3.04 ms | 0.52 ms | 1.59 ms | 3.18 ms | 1.81x | 3.07x |
-| `keycap` | ok | 0 | 2.02 ms | 3.29 ms | 0.56 ms | 2.67 ms | 4.47 ms | 2.21x | 4.73x |
-| `knob` | ok | 0 | 4.04 ms | 5.09 ms | 2.23 ms | 5.52 ms | 10.84 ms | 2.69x | 2.48x |
-| `l_bracket` | ok | 2 | 2.54 ms | 3.77 ms | 1.07 ms | 2.81 ms | 4.40 ms | 1.73x | 2.63x |
-| `lens_cap` | ok | 0 | 3.77 ms | 4.78 ms | 2.09 ms | 4.81 ms | 8.11 ms | 2.15x | 2.30x |
-| `mirrored_bracket` | ok | 2 | 1.91 ms | 3.07 ms | 0.71 ms | 2.63 ms | 3.52 ms | 1.85x | 3.69x |
-| `pedestal_bowl` | ok | 0 | 1.25 ms | 2.49 ms | 0.17 ms | 1.23 ms | 3.91 ms | 3.12x | 7.17x |
-| `pegboard` | ok | 14 | 1.99 ms | 3.19 ms | 0.70 ms | 4.34 ms | 11.05 ms | 5.54x | 6.18x |
-| `pipe_elbow` | ok | 0 | 5.69 ms | 6.68 ms | 3.67 ms | 6.76 ms | 18.05 ms | 3.17x | 1.84x |
-| `pipe_tee` | ok | 2 | 8.70 ms | 9.65 ms | 6.79 ms | 11.55 ms | 21.57 ms | 2.48x | 1.70x |
-| `shelled_box` | ok | 0 | 1.10 ms | 2.52 ms | 0.03 ms | 1.07 ms | 1.59 ms | 1.44x | 36.73x |
-| `slotted_block` | ok | 1 | 2.02 ms | 3.34 ms | 0.65 ms | 2.16 ms | 3.80 ms | 1.88x | 3.30x |
-| `spool` | ok | 1 | 3.69 ms | 5.07 ms | 1.90 ms | 4.29 ms | 7.69 ms | 2.09x | 2.26x |
-| `step_block` | ok | 0 | 1.15 ms | 2.51 ms | 0.08 ms | 1.17 ms | 1.80 ms | 1.57x | 14.69x |
-| `stepped_shaft` | ok | 0 | 1.67 ms | 3.18 ms | 0.21 ms | 1.66 ms | 5.37 ms | 3.22x | 7.80x |
-| `subdiv_blob` | ok | 0 | 1.51 ms | 3.00 ms | 0.13 ms | 1.49 ms | 3.37 ms | 2.22x | 11.33x |
-| `subdiv_mug` | ok | 1 | 3.46 ms | 4.49 ms | 1.54 ms | 4.96 ms | 7.73 ms | 2.23x | 3.21x |
-| `table_frame` | ok | 0 | 1.21 ms | 2.60 ms | 0.09 ms | 1.26 ms | 1.94 ms | 1.60x | 13.50x |
-| `torus_link` | ok | 2 | 2.52 ms | 3.65 ms | 0.80 ms | 5.22 ms | 10.63 ms | 4.21x | 6.52x |
-| `vent_panel` | ok | 10 | 1.12 ms | 2.60 ms | 0.11 ms | 1.77 ms | 3.18 ms | 2.83x | 16.30x |
-| `washer` | ok | 1 | 1.45 ms | 2.86 ms | 0.24 ms | 2.68 ms | 5.19 ms | 3.58x | 11.09x |
+| `arched_bridge` | ok | 0 | 1.45 ms | 2.71 ms | 0.37 ms | 1.61 ms | 2.62 ms | 1.80x | 4.32x |
+| `beveled_enclosure` | ok | 0 | 1.24 ms | 2.38 ms | 0.23 ms | 1.27 ms | 2.11 ms | 1.70x | 5.62x |
+| `bolt` | ok | 0 | 1.29 ms | 2.56 ms | 0.32 ms | 1.71 ms | 2.30 ms | 1.78x | 5.37x |
+| `chess_pawn` | ok | 0 | 3.60 ms | 4.58 ms | 2.08 ms | 6.48 ms | 13.75 ms | 3.82x | 3.11x |
+| `cone_funnel` | ok | 2 | 6.91 ms | 8.05 ms | 5.42 ms | 6.66 ms | 12.52 ms | 1.81x | 1.23x |
+| `crossed_cyls` | ok | 0 | 2.01 ms | 3.25 ms | 0.82 ms | 1.83 ms | 3.80 ms | 1.89x | 2.23x |
+| `cup_holder` | ok | 1 | 2.71 ms | 3.84 ms | 1.23 ms | 4.21 ms | 7.13 ms | 2.63x | 3.41x |
+| `dice` | ok | 0 | 4.27 ms | 5.14 ms | 2.42 ms | 6.61 ms | 11.59 ms | 2.71x | 2.73x |
+| `flange_plate` | ok | 5 | 1.64 ms | 2.93 ms | 0.50 ms | 3.46 ms | 8.49 ms | 5.17x | 6.97x |
+| `gear_blank` | ok | 1 | 6.81 ms | 7.58 ms | 5.02 ms | 6.65 ms | 9.43 ms | 1.38x | 1.32x |
+| `hex_nut` | ok | 1 | 1.89 ms | 3.22 ms | 0.92 ms | 2.19 ms | 3.47 ms | 1.83x | 2.37x |
+| `hollow_cube` | ok | 5 | 1.71 ms | 3.11 ms | 0.79 ms | 1.66 ms | 3.24 ms | 1.89x | 2.11x |
+| `keycap` | ok | 0 | 1.88 ms | 3.23 ms | 0.93 ms | 2.64 ms | 4.34 ms | 2.31x | 2.84x |
+| `knob` | ok | 0 | 3.84 ms | 4.69 ms | 3.23 ms | 5.26 ms | 10.21 ms | 2.66x | 1.63x |
+| `l_bracket` | ok | 2 | 2.25 ms | 3.66 ms | 1.77 ms | 2.53 ms | 4.17 ms | 1.85x | 1.43x |
+| `lens_cap` | ok | 0 | 3.61 ms | 4.59 ms | 2.06 ms | 4.72 ms | 7.58 ms | 2.10x | 2.30x |
+| `mirrored_bracket` | ok | 2 | 2.03 ms | 3.29 ms | 0.77 ms | 2.76 ms | 3.81 ms | 1.88x | 3.59x |
+| `pedestal_bowl` | ok | 0 | 1.25 ms | 2.57 ms | 0.17 ms | 1.24 ms | 3.77 ms | 3.01x | 7.13x |
+| `pegboard` | ok | 14 | 2.06 ms | 3.32 ms | 0.71 ms | 4.50 ms | 10.92 ms | 5.30x | 6.35x |
+| `pipe_elbow` | ok | 0 | 5.86 ms | 6.75 ms | 3.87 ms | 6.80 ms | 17.51 ms | 2.99x | 1.76x |
+| `pipe_tee` | ok | 2 | 8.08 ms | 9.19 ms | 6.71 ms | 11.40 ms | 20.46 ms | 2.53x | 1.70x |
+| `shelled_box` | ok | 0 | 1.01 ms | 2.35 ms | 0.04 ms | 0.94 ms | 1.52 ms | 1.51x | 20.84x |
+| `slotted_block` | ok | 1 | 1.94 ms | 3.20 ms | 0.72 ms | 1.99 ms | 3.65 ms | 1.88x | 2.78x |
+| `spool` | ok | 1 | 3.42 ms | 4.90 ms | 2.22 ms | 3.98 ms | 7.22 ms | 2.11x | 1.79x |
+| `step_block` | ok | 0 | 1.04 ms | 2.38 ms | 0.08 ms | 1.07 ms | 1.63 ms | 1.57x | 13.51x |
+| `stepped_shaft` | ok | 0 | 1.23 ms | 2.52 ms | 0.25 ms | 1.24 ms | 4.35 ms | 3.55x | 4.95x |
+| `subdiv_blob` | ok | 0 | 1.17 ms | 2.50 ms | 0.15 ms | 1.11 ms | 2.58 ms | 2.20x | 7.41x |
+| `subdiv_mug` | ok | 1 | 3.28 ms | 4.20 ms | 1.78 ms | 4.48 ms | 7.27 ms | 2.21x | 2.52x |
+| `table_frame` | ok | 0 | 1.04 ms | 2.40 ms | 0.10 ms | 1.13 ms | 1.83 ms | 1.76x | 11.18x |
+| `torus_link` | ok | 2 | 2.47 ms | 3.42 ms | 0.94 ms | 5.17 ms | 11.21 ms | 4.54x | 5.48x |
+| `vent_panel` | ok | 10 | 1.11 ms | 2.42 ms | 0.11 ms | 1.69 ms | 3.16 ms | 2.83x | 15.96x |
+| `washer` | ok | 1 | 1.51 ms | 2.74 ms | 0.29 ms | 2.71 ms | 5.32 ms | 3.51x | 9.32x |
 
-## 6. Honest Remaining Trade-offs & Strengths
+## 6. AI Agent Control Channel Latency & Throughput (5-Step CAD Loop, 20 Trials)
+
+Workload: `5-step parametric CAD loop: eval(v1) -> eval(v2) -> verify(no_overlap) -> bom(mm) -> inspect/visibility`.
+
+| Control Channel | P50 (5-step loop) | P95 | Per-Op P50 | Throughput | Speedup vs Cold CLI | Best For |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| **Cold Static CLI (5 spawns)** | **9.685 ms** | 11.782 ms | 1.937 ms | **516 ops/s** | **1.00x** | One-off CI scripts & stateless shell |
+| **Persistent MCP stdio (5 sequential calls)** | **3.724 ms** | 3.939 ms | 0.745 ms | **1343 ops/s** | **2.60x** | Standard MCP hosts (Claude/Cursor/IDE) |
+| **Warm Loopback HTTP REST (`bobc serve`)** | **3.515 ms** | 4.061 ms | 0.703 ms | **1422 ops/s** | **2.75x** | Agents + live browser preview + Godot/Defold/cURL |
+| **Shell NDJSON (`bobc batch --root`)** | **2.525 ms** | 3.141 ms | 0.505 ms | **1980 ops/s** | **3.84x** | Zero-boilerplate fast CLI agents & pipes |
+| **MCP `batch` tool (1 JSON-RPC round-trip)** | **2.195 ms** | 2.290 ms | 0.439 ms | **2278 ops/s** | **4.41x** | Single-turn multi-step LLM workflows |
+| **Direct `libbobc.so` C ABI (`ctypes` FFI, eval+bounds)** | **0.368 ms** | 0.413 ms | 0.074 ms | **13582 ops/s** | **26.31x** | Blender / Unity / Unreal / Python zero-IPC |
+
+## 7. Honest Remaining Trade-offs & Strengths
 
 - **Where Bob-C Now Leads Both Bob v1.3.3 & Sculta v0.6.0**:
   - **100% watertight parity**: **32/32 (100%)** watertight & exact genus match across Bob's 32-task suite + **42/42 (100%, 601/601 parts)** official Bob v1.3.3 examples evaluate cleanly and 100% watertight.
-  - **Static Musl Cold CLI beats BOTH Bob v1.3.3 & Sculta v0.6.0 head-to-head**: **1.256x geomean faster than Bob v1.3.3 (24/32 wins**, including `pipe_tee`: **8.70 ms** vs 11.55 ms) and **2.34x geomean faster than Sculta v0.6.0 (32/32 clean sweep)** with **lower RAM than BOTH Bob and Sculta** (`pipe_tee`: 2.14 MiB vs Bob 2.57 MiB vs Sculta 6.07 MiB) and **10.9x smaller binary** (678 KB vs 7418 KB CLI + 7166 KB MCP).
-  - **In-Process `libbobc` sweeps BOTH upstreams 32/32**: **4.74x faster than Bob v1.3.3 (32/32 wins)** and **8.83x faster than Sculta (32/32 wins)**, with **0.38 ms** warm edits (**6.8x** speedup).
-  - **Massive multi-hole & extended fixture wins**: `plate_160cuts` in **11.99 ms** static (**3.72x vs Bob, 9.21x vs Sculta**, **3.52 MiB** peak RAM — 2.5x–3.6x lower than Bob/Sculta) / **12.61 ms** AVX2 (**3.53x vs Bob, 8.75x vs Sculta**, 4.97 MiB RAM); Static CLI also beats Bob on `animated_rig`, `bracket_4hole`, `instanced_scene`, `outline_400pts`, `plate_160cuts`.
-  - **Unmatched Agent-First CAD platform**: single **570 KB** glibc / **678 KB** static binary with embedded dual-framing **11-tool MCP server** (`spec`, `eval` + semantic diff, `tx`, `inspect` + COM/overhang/4-view `visibility`, `measure`, `verify` DFM + `require_visible` gate, `bom` mass properties, `render` + 2x SSAA `aa` + **inline base64 PNG**, `export`, `sweep` bisection solver, `live_preview`) + CLI `verify`/`bom`/`diff`/`sweep`/`doctor` + `--aa`/`--visibility`/`--variant`/`--out-dir` + built-in loopback `bobc serve` hot-reload studio.
-  - **Tiny freestanding WASM**: **313 KB** SIMD128 / **318 KB** scalar (zero Node.js, **~10x smaller than Sculta**, **0 `v128` instructions** in scalar WASM, **3.9 ms** eval, **17.4 ms** 640x360 draft in Chromium).
+  - **Static Musl Cold CLI beats BOTH Bob v1.3.3 & Sculta v0.6.0 head-to-head**: **1.260x geomean faster than Bob v1.3.3 (25/32 wins**, including `pipe_tee`: **8.08 ms** vs 11.40 ms) and **2.36x geomean faster than Sculta v0.6.0 (32/32 clean sweep)** with **lower RAM than BOTH Bob and Sculta** (`pipe_tee`: 2.07 MiB vs Bob 2.70 MiB vs Sculta 5.89 MiB) and **10.2x smaller binary** (730 KB vs 7418 KB CLI + 7166 KB MCP).
+  - **In-Process `libbobc` sweeps BOTH upstreams 32/32**: **3.82x faster than Bob v1.3.3 (32/32 wins)** and **7.16x faster than Sculta (32/32 wins)**, with **0.43 ms** warm edits (**6.3x** speedup).
+  - **Massive multi-hole & extended fixture wins**: `plate_160cuts` in **11.73 ms** static (**3.77x vs Bob, 9.38x vs Sculta**, **3.45 MiB** peak RAM — 2.5x–3.6x lower than Bob/Sculta) / **11.37 ms** AVX2 (**3.89x vs Bob, 9.67x vs Sculta**, 4.92 MiB RAM); Static CLI also beats Bob on `animated_rig`, `bracket_4hole`, `instanced_scene`, `outline_400pts`, `plate_160cuts`.
+  - **Ultra-Fast Multi-Channel AI Agent Platform**: single **615 KB** glibc / **730 KB** static binary + shared `libbobc` FFI with **12-tool sandboxed MCP** (including single-turn `batch`), **Shell NDJSON `bobc batch --root`**, **Warm Loopback HTTP REST API** (`POST /api/eval`, `POST /api/verify`, `GET /api/bom`), and CLI `verify`/`bom`/`diff`/`sweep`/`convert`/`doctor`.
+  - **Tiny freestanding WASM**: **330 KB** SIMD128 / **335 KB** scalar (zero Node.js, **~9x smaller than Sculta**, **0 `v128` instructions** in scalar WASM, **2.7 ms** eval, **15.4 ms** 640x360 draft in Chromium).
 - **Where Upstream Still Has an Edge (Honest Accounting)**:
-  - **Specific dense / coplanar CSG cases & glibc dynamic startup**: Bob v1.3.3 (static musl) still edges out Bob-C static by ~1–10% on 8/32 tasks (`cone_funnel`, `crossed_cyls`, `gear_blank`, `hollow_cube`, `pedestal_bowl`, `shelled_box`, `stepped_shaft`, `subdiv_blob`) plus `textured_product` (11.84 ms vs 10.44 ms), and dynamically linked glibc `bobc` (`0.787x` vs Bob) pays ~1.3 ms ld.so startup compared to static musl (`1.256x`, winning 24/32: `arched_bridge`, `beveled_enclosure`, `bolt`, `chess_pawn`, `cup_holder`, `dice`, `flange_plate`, `hex_nut`, `keycap`, `knob`, `l_bracket`, `lens_cap`, `mirrored_bracket`, `pegboard`, `pipe_elbow`, `pipe_tee`, `slotted_block`, `spool`, `step_block`, `subdiv_mug`, `table_frame`, `torus_link`, `vent_panel`, `washer`).
+  - **Specific dense / coplanar CSG cases & glibc dynamic startup**: Bob v1.3.3 (static musl) still edges out Bob-C static by ~1–10% on 7/32 tasks (`cone_funnel`, `crossed_cyls`, `gear_blank`, `hollow_cube`, `pedestal_bowl`, `shelled_box`, `subdiv_blob`) plus `textured_product` (10.83 ms vs 9.59 ms), and dynamically linked glibc `bobc` (`0.779x` vs Bob) pays ~1.3 ms ld.so startup compared to static musl (`1.260x`, winning 25/32: `arched_bridge`, `beveled_enclosure`, `bolt`, `chess_pawn`, `cup_holder`, `dice`, `flange_plate`, `hex_nut`, `keycap`, `knob`, `l_bracket`, `lens_cap`, `mirrored_bracket`, `pegboard`, `pipe_elbow`, `pipe_tee`, `slotted_block`, `spool`, `step_block`, `stepped_shaft`, `subdiv_mug`, `table_frame`, `torus_link`, `vent_panel`, `washer`).
   - **AnTT / AnTT-Polyglot proof execution**: Formal specs exist in `formal/antt/` and `formal/README.md`, but the external AnTT binary is not preinstalled in this container (explicitly marked toolchain-blocked; TLA+/TLC 1573 states / 0 errors, CBMC 0/231 failed, ASan/UBSan, and TSan all pass 100%).

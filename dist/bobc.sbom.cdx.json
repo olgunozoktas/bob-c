@@ -3,7 +3,7 @@
   "specVersion": "1.5",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-29T23:04:57.534367+00:00",
+    "timestamp": "2026-12-29T23:19:37.505049+00:00",
     "component": {
       "bom-ref": "bob-c",
       "type": "application",
@@ -28,7 +28,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f23e5202dd5854053c38e7929d9bbe62da5ccb2f450951cf1e9ac9120dd3fb4c"
+          "content": "35b14d7c0705c858e22cf6ff6bab57db1d82e908b2d0fa2aeffef7a15362d6e3"
         }
       ],
       "licenses": [
@@ -45,7 +45,7 @@
         },
         {
           "name": "size_bytes",
-          "value": "612768"
+          "value": "629480"
         }
       ]
     },
@@ -57,7 +57,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1942568a20f2ef2d301613d455b033d5acce5aa129e26613618d42f046e6c173"
+          "content": "fe57b5c0be8bfeeb789a3afaae9ab6a93acdaa0c4d00ac8e6bb4cabdf5ceaff5"
         }
       ],
       "licenses": [
@@ -74,7 +74,7 @@
         },
         {
           "name": "size_bytes",
-          "value": "795042"
+          "value": "796274"
         }
       ]
     },
@@ -86,7 +86,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "08acf0638481de6e98515e699804bad8a912757b008937e1ab00f129bd29d783"
+          "content": "3255ed7c62ae323b79e0d288fd85f2259f15137d0f917142e206d3d3060dc612"
         }
       ],
       "licenses": [
@@ -103,7 +103,7 @@
         },
         {
           "name": "size_bytes",
-          "value": "600032"
+          "value": "616736"
         }
       ]
     },
@@ -115,7 +115,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "63729dd3ae98285efa7f442e1352fc48ff86b9267738567f487c7e0903d5d2cd"
+          "content": "a696ad9a7841816314bae217a990dfe3f5b2d1701198b53446b7bee0034eedee"
         }
       ],
       "licenses": [
@@ -132,7 +132,7 @@
         },
         {
           "name": "size_bytes",
-          "value": "726944"
+          "value": "747424"
         }
       ]
     },

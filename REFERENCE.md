@@ -63,36 +63,32 @@ Core handle lifecycle (verified in `formal/tla/BobcLifecycle.tla`):
 6. `bobc_render_rgba8(ctx, scene, opts, job, rgba_out)` & resumable `bobc_render_tile_rgba8(...)` for progressive 8-wide AVX2/scalar path tracing.
 7. `bobc_scene_export(ctx, scene, opts, writer)` & `bobc_inspect_bytes(ctx, data, len, hint_fmt, &rep)`.
 
-See `examples/c_consumer.c`, `examples/cpp_consumer.cpp`, and optional removable `examples/gpui_gsap_adapter.c`.
+See `examples/c_consumer.c`, `examples/cpp_consumer.cpp`, `examples/blender_bridge.py` (`libbobc` ctypes FFI), `examples/unity_bobc.cs` (`DllImport`), `examples/godot_bobc.gd`, `examples/defold_bobc.lua`, and optional removable `examples/gpui_gsap_adapter.c`.
 
 ## 4. `.pipe` Language & Sculta Compatibility
 
-- **Primitives**: `box`/`cube`, `cyl`/`cylinder`, `cone`, `sphere`/`uvsphere`, `ellipsoid`, `capsule`, `icosphere`, `torus`, `pipe`/`tube_cyl`, `polygon`/`prism`/`ngon`, `plane`, `hull` (deterministic 3D convex hull), `extrude2d`, `revolve`/`lathe`, `tube`, `arc_tube`, `sweep`, `loft`, `sheet`, `gear`, `thread`/`helix`, `text3d`/`text`, `terrain`.
-- **2D Sketches & Curves**: `rect2d`, `circle2d`, `ellipse2d`, `slot2d`, `regpoly2d`, `fillet2d`, `chamfer2d`, `offset2d`, `cut2d`, `union2d`, `intersect2d`, `extrude2d`, `spline`, `bezier`, `nurbs`, `resample`, `follow`.
-- **Booleans & Smooth CSG**: `add`/`union`, `cut`/`subtract`/`difference`, `intersect`, `join`, `smooth_add`/`sadd`, `smooth_cut`/`scut`, `smooth_intersect`/`sintersect`, `remesh`.
-- **Transforms & Modifiers**: `move`/`translate`, `rot`/`rotate`, `scale`, `on`, `mirror`, `array`, `polar`, `bevel`, `shell`/`solidify`, `inset`, `offset`, `bisect`, `subsurf` (true Catmull-Clark), `decimate`, `unwrap`, `repair`, `deform` (`bend`, `twist`, `taper`, `shear`, `noise`), `scatter`, `smooth`/`flat`, `del`/`remove`.
+- **Primitives**: `box`/`cube`, `cyl`/`cylinder`, `cone`, `sphere`/`uvsphere`, `ellipsoid`, `capsule`, `icosphere`, `torus`, `pipe`/`tube_cyl`, `polygon`/`prism`/`ngon`, `plane`, `hull` (deterministic 3D convex hull), `extrude2d` (`twist`, `scale_top`, `divs`), `revolve`/`lathe`, `tube`, `arc_tube`, `sweep`, `loft`, `sheet`, `gear`, `thread`/`helix`, `text3d`/`text`, `terrain`, `counterbore`, `countersink`, `rib`/`gusset`.
+- **2D Sketches & Curves**: `rect2d`, `circle2d`, `ellipse2d`, `slot2d`, `regpoly2d`, `fillet2d`, `chamfer2d`, `offset2d`, `cut2d`, `union2d`, `intersect2d`, `extrude2d`, `slice(z)`, `spline`, `bezier`, `nurbs`, `resample`, `follow`.
+- **Booleans & Smooth CSG**: `add`/`union`, `cut`/`subtract`/`difference`, `intersect`, `join`, `split_parts`/`decompose`, `smooth_add`/`sadd`, `smooth_cut`/`scut`, `smooth_intersect`/`sintersect`, `remesh`.
+- **Transforms & Modifiers**: `move`/`translate`, `rot`/`rotate` (with exact-90° fast path), `scale`, `on`, `mirror`, `array`, `polar`, `bevel`, `shell`/`solidify`, `inset`, `offset`, `bisect`, `subsurf` (true Catmull-Clark), `decimate`, `unwrap`, `repair`, `displace` (normal-directed FBM), `deform` (`bend`, `twist`, `taper`, `shear`, `noise`), `scatter`, `smooth`/`flat`, `del`/`remove`.
 - **Materials, Scene & Queries**: 22+ presets (`steel`, `aluminum`, `brass`, `copper`, `gold`, `platinum`, `oak`, `walnut`, `marble`, `glass`, `ceramic`, `porcelain`, `stone`, `rubber`, `pla`, etc.), `ground`, `world`, `light`, `camera`, `volume`, `size_x`/`y`/`z`, `bbox`, `clearance`, `swing_clear`, `slide_clear`, `section`, `section_area`, `section_loops`, `grounded`, `connected`, `features`/`facts`.
 - **Animation & Rigging**: `t`, `frame`, `frames`, `fps`, `clips`, `ease`, `lerp`, `keys`, `skeleton` (`biped`, `bird`, `quadruped`), `pose`, `cycle`, `reach`, `bind`.
 
-## 5. Embedded Agent-First MCP Server (`bobc mcp`)
+## 5. Ultra-Fast AI Agent Control Channels (`batch`, `mcp`, `serve`, `libbobc`)
 
-Runs over stdin/stdout with zero Node.js runtime, full recursive-descent JSON parsing, and automatic dual framing (line-delimited JSON-RPC 2.0 AND case-insensitive `Content-Length: N\r\n\r\n`; returns `-32700` on Parse Error and `-32601` for unknown RPC methods). Exposes **11 Agent-First tools** (also accepts `bobc_*` aliases):
-- `spec` (`topic`: `"gbnf"`, `"agent"`, `"materials"`, `"scene"`, `"anim"`, `"cli"`, `"all"`)
-- `eval` (`script`/`source`, `old_text`+`new_text` patch, and/or parametric `set` overrides; returns report + semantic diff vs previous valid revision)
-- `tx` (O(1) `checkpoint` / `rollback` / `undo` / `list` / `reset`)
-- `inspect` (full JSON per-part invariants + `center_of_mass` + `overhang_pct` + optional `visibility: true` single-view or `view: "all"` 4-view `iso/front/top/right` occlusion audit with `hidden_everywhere`, or external mesh `file`)
-- `measure` (`part_a`+`part_b` clearance/interference, `part`+`z` cross-section, or `all_pairs` collision matrix)
-- `verify` (DFM contract gate: `require_watertight`, `min_wall`, `max_size`, `no_overlap`, `min_volume`, `max_volume`, `max_overhang_pct`, `require_visible` -> `passed`, `checks`, and actionable `fixes`)
-- `bom` (Engineering Bill of Materials & Mass Properties: per-part material density, `volume_cm3`, `surface_area_cm2`, `mass_g`, `overhang_pct`, `center_of_mass`, plus `total_mass_g`, `total_mass_kg`, and `assembly_com`)
-- `render` (`mode`: draft/wire/section/pbr, `view`: iso/quad/front/top/right, `aa: true` 2x SSAA, `width`, `height`, `spp`, optional `out` path, and `inline_image: true` returning standard MCP base64 PNG `image` block for multimodal agents)
-- `export` (any of 15+ formats including SVG with `callouts` and `fit`)
-- `sweep` (parametric design-space sweep OR deterministic 16-iteration bisection solver for `target_volume`, with optional `apply: true`)
-- `live_preview` (returns local offline loopback WASM studio & `bobc serve` info)
+1. **Shell NDJSON (`bobc batch [--root DIR] [--max-mem MB]`)**: Keeps one warm process + LRU cache alive, reading 1 compact JSON command per line (`{"cmd":"eval","script":"..."}`, `verify`, `bom`, `inspect`, `measure`, `tx`, `export`, `render`, `sweep`) and writing 1 JSONL response with `elapsed_ms` — **3.84x faster than cold CLI** with zero JSON-RPC framing overhead and canonical `--root` path sandboxing.
+2. **Embedded Sandboxed 12-Tool MCP Server (`bobc mcp [--root DIR] [--max-mem MB]`)**: Runs over stdin/stdout with zero Node.js runtime, full recursive-descent JSON parsing, canonical path sandboxing, and automatic dual framing (newline JSON-RPC 2.0 AND case-insensitive `Content-Length: N\r\n\r\n`). Exposes **12 Agent-First tools**:
+   - `spec`, `eval`, `tx`, `inspect` (incl. 4-view `visibility`), `measure`, `verify` (DFM + `require_visible`), `bom`, `render` (2x SSAA + `transparent` + inline base64 PNG), `export`, `sweep`, `live_preview`, and **`batch`** (executes an entire `calls: [{tool, args}, ...]` pipeline in ONE single MCP round-trip, **4.41x faster than cold CLI**).
+3. **Warm Loopback HTTP REST API (`bobc serve model.pipe --port 8765`)**:
+   - `POST /api/eval` (raw `.pipe` body <= 2 MiB, zero JSON escaping; updates live browser preview simultaneously),
+   - `POST /api/verify?no_overlap=1&require_visible=1` (watertight + interference + visibility gate),
+   - `GET /api/bom?unit=mm` (Engineering BOM JSON), `GET /api/state`, `GET /api/model.glb`, `GET /api/model.stl`, `GET /api/drawing.svg`, `GET /api/render.png`.
+4. **Zero-IPC Shared Library FFI (`libbobc.so` / `libbobc.dylib` / `bobc.dll`)**: Direct in-process C ABI (`0.368 ms` for 5-step eval+query loop, **13,582 ops/s**).
 
 ## 6. Freestanding WebAssembly & Static Web Studio (`docs/`)
 
-- `docs/bobc_scalar.wasm` (318 KB / 325,195 B): pure baseline WASM, **verified zero `v128` SIMD instructions** via `wasm-dis`.
-- `docs/bobc_simd128.wasm` (313 KB / 320,756 B): identical exported C ABI compiled with `-msimd128`.
+- `docs/bobc_scalar.wasm` (335 KB / 342,623 B): pure baseline WASM, **verified zero `v128` SIMD instructions** via `wasm-dis`.
+- `docs/bobc_simd128.wasm` (330 KB / 337,845 B): identical exported C ABI compiled with `-msimd128`.
 - `docs/worker.js` & `docs/index.html`: zero-Node.js, zero-bundler static studio that auto-detects browser WASM SIMD128 support (with manual toggle), runs evaluation and progressive path tracing off the main thread with instant cancellation, includes one-click Copy Agent JSON, and exports GLB/STL/OBJ/3MF/STEP/SVG/PNG locally.
 
 ```bash
