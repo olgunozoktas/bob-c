@@ -1,0 +1,77 @@
+# Bob-C Architectural Demo #2: Nordic A-Frame Mountain Cabin with Timber Deck, Chimney, Firepit & Pine Forest
+# Units: meters. 100% Watertight PBR Procedural Architecture.
+
+# ---- Parametric Controls ----
+span = 7.6
+length = 9.4
+roof_h = 6.2
+
+# ---- 1. Alpine Snow Base & Elevated Cedar Deck ----
+ground_snow = box(16.0, 16.0, 0.25, at=(0, 0, -0.125)) | mat("ceramic", color=(0.90, 0.93, 0.97), roughness=0.84)
+timber_deck = box(span + 2.4, length + 3.6, 0.34, at=(0, -0.6, 0.17)) | mat("oak")
+deck_steps = join([
+    box(3.4, 0.42, 0.12, at=(0, -7.25 - i * 0.42, 0.26 - i * 0.10))
+    for i in range(3)
+]) | mat("oak")
+
+# ---- 2. Iconic Triangular A-Frame Roof Shell (Exact Deterministic 3D Hull Prism) ----
+_a_outer = hull(
+    box(span + 1.1, length + 1.2, 0.12, at=(0, 0, 0.40)),
+    box(0.22, length + 1.2, 0.12, at=(0, 0, 0.34 + roof_h + 0.45)),
+)
+_a_inner = hull(
+    box(span - 0.35, length + 1.8, 0.12, at=(0, 0, 0.56)),
+    box(0.14, length + 1.8, 0.12, at=(0, 0, 0.34 + roof_h - 0.30)),
+)
+roof_shell = (_a_outer | cut(_a_inner)) | mat("steel", color=(0.13, 0.15, 0.19), roughness=0.34)
+
+# Warm interior wood floor & glowing glazed triangular front gable
+cabin_floor = box(span - 0.5, length - 0.4, 0.16, at=(0, 0, 0.42)) | mat("walnut")
+gable_glass = hull(
+    box(span - 0.40, 0.08, 0.10, at=(0, -length / 2 + 0.14, 0.56)),
+    box(0.12, 0.08, 0.10, at=(0, -length / 2 + 0.14, 0.34 + roof_h - 0.32)),
+) | mat("glass", color=(1.0, 0.80, 0.48), roughness=0.08, emissive=0.75)
+
+back_wall = hull(
+    box(span - 0.35, 0.26, 0.10, at=(0, length / 2 - 0.10, 0.56)),
+    box(0.14, 0.26, 0.10, at=(0, length / 2 - 0.10, 0.34 + roof_h - 0.30)),
+) | mat("walnut")
+
+# Heavy glulam timber facade beams & vertical mullions
+timber_mullions = join([
+    box(span - 0.35, 0.22, 0.22, at=(0, -length / 2 + 0.08, 0.34 + 2.85)),
+    box(span * 0.50, 0.22, 0.20, at=(0, -length / 2 + 0.08, 0.34 + 4.45)),
+    box(0.18, 0.22, roof_h - 0.40, at=(0, -length / 2 + 0.08, 0.34 + (roof_h - 0.40) / 2)),
+    box(0.15, 0.22, 3.65, at=(-1.55, -length / 2 + 0.08, 0.34 + 1.82)),
+    box(0.15, 0.22, 3.65, at=( 1.55, -length / 2 + 0.08, 0.34 + 1.82)),
+]) | mat("walnut")
+
+# ---- 3. Stone Fireplace Chimney & Outdoor Deck Firepit ----
+chimney = box(1.15, 1.15, roof_h + 1.15, at=(2.35, 1.4, 0.34 + (roof_h + 1.15) / 2)) | mat("stone", color=(0.45, 0.44, 0.43), roughness=0.80)
+chimney_cap = box(1.32, 1.32, 0.14, at=(2.35, 1.4, 0.34 + roof_h + 1.22)) | mat("steel", color=(0.14, 0.15, 0.17), roughness=0.35)
+
+firepit_ring = (cyl(0.65, 0.38, at=(0, -5.8, 0.53)) | cut(cyl(0.46, 0.50, at=(0, -5.8, 0.62)))) | mat("stone")
+fire_glow = sphere(0.32, segs=16, rings=10, at=(0, -5.8, 0.56)) | mat("neon", color=(1.0, 0.48, 0.10), emissive=4.5)
+
+# ---- 4. Nordic Layered Pine Trees ----
+_pine_coords = [(-5.8, -2.0, 1.1), (-6.2, 3.2, 1.25), (5.8, -1.5, 1.0), (6.1, 3.8, 1.3), (-3.6, 6.2, 1.15)]
+pine_trunks = join([
+    cyl(0.16 * sc, 1.6 * sc, at=(px, py, 0.8 * sc))
+    for (px, py, sc) in _pine_coords
+]) | mat("walnut")
+
+pine_foliage = join([
+    cone(1.35 * sc, 0.15 * sc, 2.2 * sc, at=(px, py, (1.4 + 1.1) * sc))
+    for (px, py, sc) in _pine_coords
+] + [
+    cone(1.05 * sc, 0.08 * sc, 2.0 * sc, at=(px, py, (2.6 + 1.0) * sc))
+    for (px, py, sc) in _pine_coords
+] + [
+    cone(0.75 * sc, 0.02 * sc, 1.7 * sc, at=(px, py, (3.7 + 0.85) * sc))
+    for (px, py, sc) in _pine_coords
+]) | mat("pine", color=(0.12, 0.32, 0.18), roughness=0.86)
+
+world(top=(0.24, 0.38, 0.62), horizon=(0.76, 0.80, 0.88), bottom=(0.45, 0.48, 0.52), sun=(0.6, -0.5, 0.45), sun_strength=2.1)
+camera(at=(9.8, -13.4, 4.6), look=(0.0, -0.6, 2.8), fov=40)
+light("sun", dir=(-0.6, 0.5, -0.45), color=(1.0, 0.90, 0.76), power=2.5)
+light("area", at=(-10.0, -8.0, 9.0), look=(0, 0, 2.5), color=(0.66, 0.78, 1.0), power=1.3, size=6.0)

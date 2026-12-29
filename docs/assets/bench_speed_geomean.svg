@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 390" width="860" height="390" role="img" aria-label="Bob-C Modeling Performance vs Bob v1.3.3 &amp; Sculta v0.6.0">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <linearGradient id="g_blue" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#2563eb"/>
+    </linearGradient>
+    <linearGradient id="g_emerald" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+    <linearGradient id="g_purple" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#c084fc"/>
+      <stop offset="100%" stop-color="#7c3aed"/>
+    </linearGradient>
+    <linearGradient id="g_amber" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#fbbf24"/>
+      <stop offset="100%" stop-color="#d97706"/>
+    </linearGradient>
+    <linearGradient id="g_slate" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#64748b"/>
+      <stop offset="100%" stop-color="#475569"/>
+    </linearGradient>
+    <linearGradient id="g_rose" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#fb7185"/>
+      <stop offset="100%" stop-color="#e11d48"/>
+    </linearGradient>
+  </defs>
+  <rect width="860" height="390" rx="14" fill="url(#bg)" stroke="#1e293b" stroke-width="1.5"/>
+  <text x="28" y="38" fill="#f8fafc" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="18" font-weight="700">Bob-C Modeling Performance vs Bob v1.3.3 &amp; Sculta v0.6.0</text>
+  <text x="28" y="59" fill="#94a3b8" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="12.5">100% Watertight &amp; Exact Genus across 32/32 tasks and 42/42 official Bob examples (601/601 parts)</text>
+  <text x="28" y="92" fill="#38bdf8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="700">A. 32-Task Geomean Speedup (Higher is Faster, 20 Balanced Paired Trials)</text>
+  <text x="28" y="124" fill="#e2e8f0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600">Bob-C In-Process (libbobc)</text>
+  <rect x="240" y="108" width="410" height="22" rx="6" fill="#1e293b"/>
+  <rect x="240" y="108" width="356.5" height="22" rx="6" fill="url(#g_purple)"/>
+  <text x="606.5" y="124" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11.5" font-weight="600">3.82x vs Bob (32/32 sweep)</text>
+  <text x="28" y="156" fill="#e2e8f0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600">Bob-C Static CLI (musl)</text>
+  <rect x="240" y="140" width="410" height="22" rx="6" fill="#1e293b"/>
+  <rect x="240" y="140" width="117.6" height="22" rx="6" fill="url(#g_emerald)"/>
+  <text x="367.6" y="156" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11.5" font-weight="600">1.260x vs Bob (25/32 wins) / 2.36x vs Sculta</text>
+  <text x="28" y="188" fill="#e2e8f0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600">Bob v1.3.3 Static (ref)</text>
+  <rect x="240" y="172" width="410" height="22" rx="6" fill="#1e293b"/>
+  <rect x="240" y="172" width="93.4" height="22" rx="6" fill="url(#g_amber)"/>
+  <text x="343.4" y="188" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11.5" font-weight="600">1.000x baseline (musl AVX2)</text>
+  <text x="28" y="220" fill="#e2e8f0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600">Sculta v0.6.0 Static (musl)</text>
+  <rect x="240" y="204" width="410" height="22" rx="6" fill="#1e293b"/>
+  <rect x="240" y="204" width="49.8" height="22" rx="6" fill="url(#g_rose)"/>
+  <text x="299.8" y="220" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11.5" font-weight="600">0.533x vs Bob</text>
+  <line x1="28" y1="244" x2="832" y2="244" stroke="#1e293b" stroke-width="1"/>
+  <text x="28" y="268" fill="#34d399" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="700">B. Stress Test: plate_160cuts (160 Through-Holes, Genus=160 — Lower ms is Faster)</text>
+  <text x="28" y="297" fill="#e2e8f0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600">Bob-C AVX2 CLI (glibc)</text>
+  <rect x="240" y="282" width="410" height="20" rx="6" fill="#1e293b"/>
+  <rect x="240" y="282" width="40.4" height="20" rx="6" fill="url(#g_blue)"/>
+  <text x="290.4" y="297" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11.5" font-weight="600">11.37 ms (3.89x vs Bob, 9.67x vs Sculta)</text>
+  <text x="28" y="323" fill="#e2e8f0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600">Bob-C Static CLI (musl)</text>
+  <rect x="240" y="308" width="410" height="20" rx="6" fill="#1e293b"/>
+  <rect x="240" y="308" width="41.6" height="20" rx="6" fill="url(#g_emerald)"/>
+  <text x="291.6" y="323" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11.5" font-weight="600">11.73 ms (3.45 MiB RAM)</text>
+  <text x="28" y="349" fill="#e2e8f0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600">Bob v1.3.3 Static (musl)</text>
+  <rect x="240" y="334" width="410" height="20" rx="6" fill="#1e293b"/>
+  <rect x="240" y="334" width="157.0" height="20" rx="6" fill="url(#g_amber)"/>
+  <text x="407.0" y="349" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11.5" font-weight="600">44.23 ms (8.70 MiB RAM)</text>
+  <text x="28" y="375" fill="#e2e8f0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600">Sculta v0.6.0 Static (musl)</text>
+  <rect x="240" y="360" width="410" height="20" rx="6" fill="#1e293b"/>
+  <rect x="240" y="360" width="390.5" height="20" rx="6" fill="url(#g_rose)"/>
+  <text x="640.5" y="375" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11.5" font-weight="600">109.98 ms (12.55 MiB RAM)</text>
+</svg>

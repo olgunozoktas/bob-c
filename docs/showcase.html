@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bob-C — ISO C23 + WebAssembly 3D CAD, Game Asset &amp; AI Agent Engine</title>
+<style>
+  :root {
+    --bg: #0b1120; --surface: #111827; --card: #162033; --border: #263248;
+    --text: #f1f5f9; --muted: #94a3b8; --accent: #38bdf8; --emerald: #34d399;
+    --purple: #c084fc; --amber: #fbbf24;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif; background: var(--bg); color: var(--text); line-height: 1.55; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 20px; }
+  nav { position: sticky; top: 0; z-index: 20; background: #0b1120e6; backdrop-filter: blur(10px); border-bottom: 1px solid var(--border); }
+  .nav-inner { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0; flex-wrap: wrap; }
+  .brand { font-weight: 800; font-size: 18px; letter-spacing: -0.02em; color: #fff; display: flex; align-items: center; gap: 8px; }
+  .pill { font-size: 11px; padding: 2px 9px; border-radius: 999px; background: #0ea5e922; color: var(--accent); border: 1px solid #0ea5e955; font-weight: 600; }
+  .nav-links { display: flex; gap: 18px; align-items: center; font-size: 13.5px; font-weight: 600; flex-wrap: wrap; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; padding: 9px 16px; border-radius: 8px; font-weight: 600; font-size: 13.5px; border: 1px solid var(--border); background: var(--card); color: var(--text); cursor: pointer; }
+  .btn.primary { background: linear-gradient(135deg, #0284c7, #2563eb); border-color: #38bdf8; color: #fff; }
+  .btn.primary:hover { filter: brightness(1.08); text-decoration: none; }
+  .btn:hover { border-color: var(--accent); text-decoration: none; }
+  .hero { padding: 54px 0 38px; text-align: center; border-bottom: 1px solid var(--border); }
+  .hero h1 { font-size: clamp(28px, 4.5vw, 46px); margin: 12px 0; line-height: 1.12; letter-spacing: -0.03em; }
+  .hero p { max-width: 760px; margin: 0 auto 24px; color: var(--muted); font-size: 16px; }
+  .cta-row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-bottom: 30px; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 12px; }
+  .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; text-align: left; }
+  .kpi .val { font-size: 22px; font-weight: 800; font-family: ui-monospace, SFMono-Regular, monospace; color: var(--emerald); }
+  .kpi .lbl { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  section { padding: 44px 0; border-bottom: 1px solid var(--border); }
+  h2 { font-size: 24px; margin: 0 0 8px; letter-spacing: -0.02em; }
+  .sub { color: var(--muted); margin: 0 0 24px; font-size: 14.5px; }
+  .gallery-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 18px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; }
+  .card img { width: 100%; aspect-ratio: 16/9; object-fit: cover; display: block; background: #0f172a; }
+  .card-body { padding: 16px; flex: 1; display: flex; flex-direction: column; gap: 10px; }
+  .card-title { font-size: 16px; font-weight: 700; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .meta-row { display: flex; flex-wrap: wrap; gap: 6px; font-size: 11.5px; font-family: ui-monospace, monospace; color: var(--muted); }
+  .chip { padding: 2px 8px; border-radius: 6px; background: #0f172a; border: 1px solid var(--border); }
+  .chip.ok { color: var(--emerald); border-color: #05966966; }
+  .toggle-row { display: flex; gap: 6px; flex-wrap: wrap; }
+  .toggle-row button { padding: 5px 10px; font-size: 12px; border-radius: 6px; border: 1px solid var(--border); background: #0f172a; color: var(--muted); cursor: pointer; font-weight: 600; }
+  .toggle-row button.active { background: #0284c733; color: var(--accent); border-color: var(--accent); }
+  .chart-stack { display: flex; flex-direction: column; gap: 20px; }
+  .chart-box { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 12px; }
+  .chart-box img { width: 100%; height: auto; display: block; border-radius: 8px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+  pre { background: #070c17; border: 1px solid var(--border); border-radius: 10px; padding: 14px; overflow-x: auto; font-size: 12.5px; line-height: 1.5; color: #e2e8f0; margin: 0; }
+  footer { padding: 30px 0 46px; color: var(--muted); font-size: 13px; text-align: center; }
+</style>
+</head>
+<body>
+<nav>
+  <div class="wrap nav-inner">
+    <div class="brand">Bob-C <span class="pill">ISO C23 + 330 KB WASM</span></div>
+    <div class="nav-links">
+      <a href="#showcase">3D Showcase</a>
+      <a href="#benchmarks">Benchmark Charts</a>
+      <a href="#agents">AI Agent APIs</a>
+      <a href="#engines">Game Engines</a>
+      <a href="index.html" class="btn primary">Launch Live 3D Studio &rarr;</a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <span class="pill">Zero Node.js &middot; 100% Watertight CSG &middot; Linux / macOS / Windows / Browser</span>
+    <h1>Fast, Watertight, Agent-First 3D CAD &amp; Game Asset Engine</h1>
+    <p>A single <strong>730 KB</strong> native binary and <strong>330 KB</strong> freestanding WebAssembly engine for procedural 3D architecture, game props, exact CSG booleans, PBR CPU path tracing, 15+ export formats, and sub-millisecond AI agent control.</p>
+    <div class="cta-row">
+      <a href="index.html" class="btn primary">Open Interactive WASM 3D Studio</a>
+      <a href="https://github.com/olgunozoktas/bob-c" class="btn">View Source on GitHub</a>
+      <a href="#benchmarks" class="btn">Explore Benchmark Charts</a>
+    </div>
+    <div class="kpi-grid">
+      <div class="kpi"><div class="val">1.26x / 2.36x</div><div class="lbl">Cold Static CLI vs Bob v1.3.3 &amp; Sculta v0.6.0</div></div>
+      <div class="kpi"><div class="val">32/32 &amp; 42/42</div><div class="lbl">100% Watertight (601/601 official parts)</div></div>
+      <div class="kpi"><div class="val">3.57 ms</div><div class="lbl">5-Step Real-CSG Loop via MCP <code>batch</code></div></div>
+      <div class="kpi"><div class="val">2.07 MiB</div><div class="lbl">Peak RAM on <code>pipe_tee</code> (Lowest of all 3)</div></div>
+      <div class="kpi"><div class="val">330 KB</div><div class="lbl">Freestanding WASM (0 Node.js, 0 <code>v128</code> scalar)</div></div>
+    </div>
+  </div>
+</header>
+
+<section id="showcase">
+  <div class="wrap">
+    <h2>Procedural 3D Architecture &amp; Game Asset Showcase</h2>
+    <p class="sub">Every model below is written in pure <code>.pipe</code> code, evaluated in milliseconds with <strong>100% watertight</strong> manifold topology, PBR CPU path-traced by Bob-C, and exported to 16-bit indexed GLB + automatic LOD1/LOD2 chains for Blender, Unity, Unreal Engine, Godot &amp; Defold.</p>
+    <div class="gallery-grid">
+      <article class="card">
+        <img id="img-villa" src="assets/modern_villa_pbr.jpg" alt="Modern Mediterranean Villa rendered in Bob-C">
+        <div class="card-body">
+          <div class="card-title"><span>Modern Mediterranean Villa</span><span class="chip ok">28/28 WT</span></div>
+          <div class="meta-row">
+            <span class="chip">2.45 ms eval</span>
+            <span class="chip">3,616 tris</span>
+            <span class="chip">Pool + Pergola + Solar</span>
+          </div>
+          <p style="margin:0;font-size:13px;color:var(--muted)">Two-story cantilevered concrete &amp; glass villa with glowing turquoise pool, cedar louvers, timber pergola, outdoor loungers, wall sconces, and sculpted trees.</p>
+          <div class="toggle-row">
+            <button class="active" onclick="swapImg('villa','assets/modern_villa_pbr.jpg',this)">PBR Path Trace</button>
+            <button onclick="swapImg('villa','assets/modern_villa_quad.jpg',this)">4-View Quad</button>
+            <a href="index.html?sample=villa" class="btn" style="padding:4px 10px;font-size:12px;margin-left:auto">Open in 3D Studio &rarr;</a>
+          </div>
+        </div>
+      </article>
+
+      <article class="card">
+        <img id="img-cabin" src="assets/aframe_cabin_pbr.jpg" alt="Nordic A-Frame Mountain Cabin rendered in Bob-C">
+        <div class="card-body">
+          <div class="card-title"><span>Nordic A-Frame Mountain Cabin</span><span class="chip ok">14/14 WT</span></div>
+          <div class="meta-row">
+            <span class="chip">2.11 ms eval</span>
+            <span class="chip">3,458 tris</span>
+            <span class="chip">Hull Shell + Firepit</span>
+          </div>
+          <p style="margin:0;font-size:13px;color:var(--muted)">Hollow standing-seam metal A-frame shell with warm amber glazed gable, glulam mullions, stone fireplace chimney, glowing deck firepit, and Nordic pines.</p>
+          <div class="toggle-row">
+            <button class="active" onclick="swapImg('cabin','assets/aframe_cabin_pbr.jpg',this)">PBR Path Trace</button>
+            <button onclick="swapImg('cabin','assets/aframe_cabin_quad.jpg',this)">4-View Quad</button>
+            <a href="index.html?sample=cabin" class="btn" style="padding:4px 10px;font-size:12px;margin-left:auto">Open in 3D Studio &rarr;</a>
+          </div>
+        </div>
+      </article>
+
+      <article class="card">
+        <img id="img-farm" src="assets/farm_game_pack_pbr.jpg" alt="Stylized Farm Game 3D Asset Pack rendered in Bob-C">
+        <div class="card-body">
+          <div class="card-title"><span>Farm Game 3D Asset Pack</span><span class="chip ok">30/30 WT</span></div>
+          <div class="meta-row">
+            <span class="chip">8.51 ms eval</span>
+            <span class="chip">15,956 tris</span>
+            <span class="chip">Barn + Tractor + Silo</span>
+          </div>
+          <p style="margin:0;font-size:13px;color:var(--muted)">Modular low-poly farm environment: red gambrel barn with X-doors &amp; cupola, galvanized grain silo, 4-blade windmill, tractor with headlights, hay bales, pumpkins &amp; fence.</p>
+          <div class="toggle-row">
+            <button class="active" onclick="swapImg('farm','assets/farm_game_pack_pbr.jpg',this)">PBR Path Trace</button>
+            <button onclick="swapImg('farm','assets/farm_game_pack_quad.jpg',this)">4-View Quad</button>
+            <a href="index.html?sample=farm" class="btn" style="padding:4px 10px;font-size:12px;margin-left:auto">Open in 3D Studio &rarr;</a>
+          </div>
+        </div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section id="benchmarks">
+  <div class="wrap">
+    <h2>Verified Benchmark Charts (20 Balanced Paired Trials)</h2>
+    <p class="sub">Deterministically generated from raw benchmark JSON against pinned <strong>Bob v1.3.3</strong> (<code>Bndrwe/bob</code>) and <strong>Sculta v0.6.0</strong> (<code>wrong-nebula/sculta</code>). Cold CLI is compared strictly apples-to-apples against Cold CLI.</p>
+    <div class="chart-stack">
+      <div class="chart-box"><img src="assets/bench_speed_geomean.svg" alt="Bob-C Modeling Speedup and plate_160cuts Benchmark Chart"></div>
+      <div class="chart-box"><img src="assets/bench_agent_channels.svg" alt="AI Agent Control Channel Latency and Throughput Chart"></div>
+      <div class="chart-box"><img src="assets/bench_footprint.svg" alt="Binary Size, Freestanding WASM and Peak RAM Footprint Chart"></div>
+    </div>
+  </div>
+</section>
+
+<section id="agents">
+  <div class="wrap">
+    <h2>4 Ultra-Fast Sandboxed AI Agent Control Channels</h2>
+    <p class="sub">Skip slow process-spawning and turn-by-turn MCP overhead. Choose the fastest secure channel for your agent or runtime:</p>
+    <div class="grid-2">
+      <div class="card"><div class="card-body">
+        <div class="card-title"><span>1. Shell NDJSON (<code>bobc batch</code>)</span><span class="chip ok">3.97 ms / 5 ops</span></div>
+        <pre>printf '{"cmd":"eval","script":"p=box(2,2,0.5)|cut(cyl(0.3,1))"}\n{"cmd":"verify","no_overlap":true}\n{"cmd":"export","out":"part.glb"}\n' \
+  | bobc batch --root ./workspace --max-mem 256</pre>
+      </div></div>
+      <div class="card"><div class="card-body">
+        <div class="card-title"><span>2. Single-Turn MCP <code>batch</code> (12 Tools)</span><span class="chip ok">3.57 ms / 5 ops</span></div>
+        <pre>bobc mcp --root ./workspace --max-mem 256
+# Call tool "batch" with calls:[eval, verify, bom, export]
+# Saves 4 full LLM round-trips with shared warm LRU cache!</pre>
+      </div></div>
+      <div class="card"><div class="card-body">
+        <div class="card-title"><span>3. Warm HTTP REST API + Live Preview</span><span class="chip ok">4.45 ms / 5 ops</span></div>
+        <pre>bobc serve examples/modern_villa.pipe --port 8765
+curl -X POST http://127.0.0.1:8765/api/eval --data-binary @villa.pipe
+curl -X POST "http://127.0.0.1:8765/api/verify?no_overlap=1&amp;require_visible=1"
+curl "http://127.0.0.1:8765/api/bom?unit=mm"</pre>
+      </div></div>
+      <div class="card"><div class="card-body">
+        <div class="card-title"><span>4. Zero-IPC Shared Library FFI (<code>libbobc</code>)</span><span class="chip ok">0.31 ms / eval</span></div>
+        <pre># Direct C23 ABI via libbobc.so / libbobc.dylib / bobc.dll
+python3 examples/blender_bridge.py   # Blender ctypes FFI
+# Also: examples/unity_bobc.cs (P/Invoke), godot_bobc.gd, defold_bobc.lua</pre>
+      </div></div>
+    </div>
+  </div>
+</section>
+
+<section id="engines">
+  <div class="wrap">
+    <h2>Game Engines, Video &amp; Cross-Platform Native Support</h2>
+    <p class="sub">Export 16-bit indexed GLB with smooth crease normals, shared vertices, automatic <code>TEXCOORD_0</code> UVs, PBR emissive/blend materials, automatic <code>--lod 0.5,0.25</code> chains, and 360&deg; turntable GIF/Y4M videos across Linux, macOS (Apple Silicon NEON), Windows (MSVC), and browsers.</p>
+    <pre># Export game-ready GLB + LOD1 &amp; LOD2 for Unity / Unreal / Godot / Defold / Blender
+bobc eval examples/farm_game_pack.pipe -o farm.glb --lod 0.5,0.25
+
+# Render 360-degree anti-aliased turntable GIF or Y4M video (zero FFmpeg)
+bobc render examples/modern_villa.pipe --fast --aa --turntable --frames 36 --fps 24 -o villa_spin.gif</pre>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    Bob-C &middot; MIT Licensed &middot; <a href="https://github.com/olgunozoktas/bob-c">GitHub Repository</a> &middot; <a href="index.html">Live Freestanding WASM Studio</a>
+  </div>
+</footer>
+
+<script>
+function swapImg(id, src, btn) {
+  document.getElementById('img-' + id).src = src;
+  btn.parentElement.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+}
+</script>
+</body>
+</html>

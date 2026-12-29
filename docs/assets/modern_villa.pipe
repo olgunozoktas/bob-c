@@ -1,0 +1,188 @@
+# Bob-C Architectural Demo: Modern Two-Story Mediterranean Villa with Pool, Pergola & Landscaping
+# Units: meters (1.0 = 1m). 100% Watertight PBR Procedural Architecture — ready for Blender, Unity, Unreal, Godot, Defold & CAD.
+
+# ---- Parametric Dimensions (override via --set width=11;pool=1 etc.) ----
+w = 10.0          # Main footprint width (X)
+d = 7.2           # Main footprint depth (Y)
+h1 = 3.1          # Ground floor height
+h2 = 2.9          # Upper floor height
+wall = 0.28       # Exterior wall thickness
+
+# ---- 1. Site Lawn, Stone Plinth & Infinity Pool ----
+lawn = box(18.0, 14.5, 0.20, at=(0.5, -1.2, -0.10)) | mat("pine", color=(0.24, 0.44, 0.20), rough=0.88)
+
+# Elevated travertine stone terrace with recessed swimming pool basin
+_pool_cut = box(6.6, 3.0, 1.4, at=(2.6, -4.6, 0.10))
+terrace = box(14.0, 10.8, 0.36, at=(0.5, -1.5, 0.18)) | cut(_pool_cut) | mat("stone")
+
+pool_water = box(6.48, 2.88, 0.24, at=(2.6, -4.6, 0.16)) | mat("water", color=(0.08, 0.72, 0.88), roughness=0.04, emissive=0.28)
+
+# Entry stone stepping path
+entry_steps = join([
+    box(2.2, 0.52, 0.14, at=(-2.8, -5.8 - i * 0.68, 0.07))
+    for i in range(4)
+]) | mat("marble")
+
+# ---- 2. Ground Floor Living Volume (Open Glass Corner + Recessed Doorway) ----
+_gf_outer = box(w, d, h1, at=(0, 0.6, 0.36 + h1 / 2))
+_gf_inner = box(w - 2 * wall, d - 2 * wall, h1 - 0.16, at=(0, 0.6, 0.36 + h1 / 2))
+_front_win_l = box(3.4, 1.2, 2.35, at=(-2.4, -3.0, 0.36 + 1.32))
+_front_win_r = box(3.8, 1.2, 2.45, at=(2.2, -3.0, 0.36 + 1.32))
+_side_win_e  = box(1.2, 3.4, 2.35, at=(5.0, 0.6, 0.36 + 1.32))
+_side_win_w  = box(1.2, 2.2, 1.50, at=(-5.0, 0.8, 0.36 + 1.65))
+_back_win    = box(4.6, 1.2, 2.10, at=(0.4, 4.2, 0.36 + 1.35))
+
+ground_walls = (
+    _gf_outer
+    | cut(_gf_inner)
+    | cut(_front_win_l)
+    | cut(_front_win_r)
+    | cut(_side_win_e)
+    | cut(_side_win_w)
+    | cut(_back_win)
+) | mat("ceramic", color=(0.93, 0.91, 0.87), rough=0.62)
+
+# Dark charcoal aluminum window frames & mullions + floor-to-ceiling glass
+_mullions = join([
+    box(3.46, 0.12, 0.08, at=(-2.4, -2.96, 0.36 + 0.16)),
+    box(3.46, 0.12, 0.08, at=(-2.4, -2.96, 0.36 + 2.48)),
+    box(0.08, 0.12, 2.35, at=(-2.4, -2.96, 0.36 + 1.32)),
+    box(3.86, 0.12, 0.08, at=(2.2, -2.96, 0.36 + 0.12)),
+    box(3.86, 0.12, 0.08, at=(2.2, -2.96, 0.36 + 2.54)),
+    box(0.08, 0.12, 2.45, at=(1.0, -2.96, 0.36 + 1.32)),
+    box(0.08, 0.12, 2.45, at=(3.4, -2.96, 0.36 + 1.32)),
+    box(0.12, 3.46, 0.08, at=(4.96, 0.6, 0.36 + 0.16)),
+    box(0.12, 3.46, 0.08, at=(4.96, 0.6, 0.36 + 2.48)),
+    box(0.12, 0.08, 2.35, at=(4.96, 0.6, 0.36 + 1.32)),
+])
+window_frames_gf = _mullions | mat("steel", color=(0.14, 0.15, 0.17), rough=0.32)
+
+glass_gf = join([
+    box(3.38, 0.04, 2.30, at=(-2.4, -2.96, 0.36 + 1.32)),
+    box(3.78, 0.04, 2.40, at=(2.2, -2.96, 0.36 + 1.32)),
+    box(0.04, 3.38, 2.30, at=(4.96, 0.6, 0.36 + 1.32)),
+    box(0.04, 2.16, 1.46, at=(-4.96, 0.8, 0.36 + 1.65)),
+    box(4.54, 0.04, 2.04, at=(0.4, 4.16, 0.36 + 1.35)),
+]) | mat("glass", color=(0.70, 0.86, 0.94), rough=0.06)
+
+# Warm walnut architectural feature wall & front pivot door
+wood_accent_wall = box(1.35, 0.14, h1 - 0.06, at=(-0.15, -3.02, 0.36 + h1 / 2)) | mat("walnut")
+front_door = box(1.15, 0.10, 2.35, at=(-3.35, -2.98, 0.36 + 1.18)) | mat("oak")
+door_handle = cyl(0.025, 1.10, at=(-2.92, -3.06, 0.36 + 1.25)) | mat("brass")
+
+# ---- 3. Cantilevered Mid-Floor Slab & Glass Balcony ----
+z_slab = 0.36 + h1
+mid_slab = box(w + 1.4, d + 2.0, 0.34, at=(0.2, 0.1, z_slab + 0.17)) | mat("stone", color=(0.82, 0.81, 0.78), rough=0.55)
+
+# Cantilevered balcony glass railing & dark steel handrail
+z_f2 = z_slab + 0.34
+balcony_glass = join([
+    box(6.4, 0.04, 1.05, at=(2.5, -4.42, z_f2 + 0.54)),
+    box(0.04, 2.2, 1.05, at=(5.70, -3.32, z_f2 + 0.54)),
+]) | mat("glass", color=(0.74, 0.88, 0.96), rough=0.05)
+
+balcony_rail = join([
+    box(6.44, 0.07, 0.05, at=(2.5, -4.42, z_f2 + 1.08)),
+    box(0.07, 2.24, 0.05, at=(5.70, -3.32, z_f2 + 1.08)),
+]) | mat("steel", color=(0.14, 0.15, 0.17), rough=0.30)
+
+# ---- 4. Upper Master Suite Volume (Cantilevered Over West Side + Warm Cedar Louvers) ----
+_uf_w = 8.8
+_uf_d = 6.2
+_uf_outer = box(_uf_w, _uf_d, h2, at=(-0.8, 0.8, z_f2 + h2 / 2))
+_uf_inner = box(_uf_w - 2 * wall, _uf_d - 2 * wall, h2 - 0.16, at=(-0.8, 0.8, z_f2 + h2 / 2))
+_uf_front_win = box(5.4, 1.2, 2.15, at=(-0.8, -2.3, z_f2 + 1.28))
+_uf_east_win  = box(1.2, 3.0, 2.15, at=(3.6, 0.8, z_f2 + 1.28))
+_uf_west_win  = box(1.2, 2.4, 1.35, at=(-5.2, 0.8, z_f2 + 1.55))
+
+upper_walls = (
+    _uf_outer
+    | cut(_uf_inner)
+    | cut(_uf_front_win)
+    | cut(_uf_east_win)
+    | cut(_uf_west_win)
+) | mat("ceramic", color=(0.95, 0.94, 0.91), rough=0.58)
+
+glass_uf = join([
+    box(5.32, 0.04, 2.10, at=(-0.8, -2.26, z_f2 + 1.28)),
+    box(0.04, 2.92, 2.10, at=(3.56, 0.8, z_f2 + 1.28)),
+    box(0.04, 2.34, 1.30, at=(-5.16, 0.8, z_f2 + 1.55)),
+]) | mat("glass", color=(0.68, 0.84, 0.94), rough=0.06)
+
+window_frames_uf = join([
+    box(5.44, 0.12, 0.08, at=(-0.8, -2.26, z_f2 + 0.22)),
+    box(5.44, 0.12, 0.08, at=(-0.8, -2.26, z_f2 + 2.34)),
+    box(0.08, 0.12, 2.15, at=(-2.1, -2.26, z_f2 + 1.28)),
+    box(0.08, 0.12, 2.15, at=(0.5, -2.26, z_f2 + 1.28)),
+]) | mat("steel", color=(0.14, 0.15, 0.17), rough=0.32)
+
+# Vertical cedar privacy louvers on upper facade
+cedar_louvers = join([
+    box(0.07, 0.18, h2 - 0.12, at=(-4.7 + i * 0.26, -2.38, z_f2 + h2 / 2))
+    for i in range(6)
+]) | mat("walnut")
+
+# ---- 5. Floating Overhanging Roof Canopy + Recessed Fascia & Rooftop Solar Array ----
+z_roof = z_f2 + h2
+roof_slab = box(_uf_w + 1.8, _uf_d + 1.8, 0.36, at=(-0.7, 0.7, z_roof + 0.18)) | mat("steel", color=(0.18, 0.19, 0.22), rough=0.38)
+roof_soffit = box(_uf_w + 1.4, _uf_d + 1.4, 0.06, at=(-0.7, 0.7, z_roof - 0.03)) | mat("oak")
+
+# Tilted solar panels on roof
+solar_panels = join([
+    box(1.55, 1.05, 0.06, at=(-3.2 + ix * 1.75, 0.2 + iy * 1.45, z_roof + 0.48)) | rot(x=14)
+    for ix in range(4) for iy in range(2)
+]) | mat("steel", color=(0.06, 0.12, 0.28), rough=0.18)
+
+# ---- 6. Poolside Steel & Timber Pergola ----
+pergola_posts = join([
+    box(0.16, 0.16, h1, at=(5.65, -2.85, 0.36 + h1 / 2)),
+    box(0.16, 0.16, h1, at=(5.65, -5.85, 0.36 + h1 / 2)),
+    box(0.16, 0.16, h1, at=(1.25, -5.85, 0.36 + h1 / 2)),
+]) | mat("steel", color=(0.15, 0.16, 0.18), rough=0.35)
+
+pergola_beams = join([
+    box(4.65, 0.18, 0.20, at=(3.45, -5.85, z_slab - 0.10)),
+    box(0.18, 3.20, 0.20, at=(5.65, -4.35, z_slab - 0.10)),
+]) | mat("steel", color=(0.15, 0.16, 0.18), rough=0.35)
+
+pergola_slats = join([
+    box(4.40, 0.08, 0.14, at=(3.45, -3.15 - i * 0.36, z_slab - 0.04))
+    for i in range(8)
+]) | mat("oak")
+
+# ---- 7. Outdoor Lounge Furniture & Landscape Cypress/Olive Trees ----
+sunbed_frames = join([
+    box(0.75, 1.85, 0.22, at=(-1.1, -4.7, 0.47)),
+    box(0.75, 1.85, 0.22, at=(0.1, -4.7, 0.47)),
+]) | mat("walnut")
+
+sunbed_cushions = join([
+    box(0.68, 1.78, 0.10, at=(-1.1, -4.7, 0.63)),
+    box(0.68, 1.78, 0.10, at=(0.1, -4.7, 0.63)),
+]) | mat("ceramic", color=(0.94, 0.92, 0.88), rough=0.82)
+
+# Stylized Mediterranean garden trees (trunks + organic icosphere canopies)
+tree_trunks = join([
+    cyl(0.16, 2.2, at=(-6.8, -3.5, 1.1)),
+    cyl(0.14, 1.8, at=(-7.2, 2.4, 0.9)),
+    cyl(0.15, 2.0, at=(7.0, 2.6, 1.0)),
+]) | mat("walnut")
+
+tree_canopies = join([
+    icosphere(1.25, subdiv=2, at=(-6.8, -3.5, 2.75)) | displace(0.12, 2.2, seed=11),
+    icosphere(1.05, subdiv=2, at=(-7.2, 2.4, 2.35)) | displace(0.10, 2.4, seed=23),
+    icosphere(1.15, subdiv=2, at=(7.0, 2.6, 2.55)) | displace(0.11, 2.1, seed=37),
+]) | mat("pine", color=(0.18, 0.40, 0.17), rough=0.85)
+
+# Exterior architectural warm wall sconce globes
+wall_lights = join([
+    sphere(0.14, segs=16, rings=10, at=(-0.15, -3.14, 2.25)),
+    sphere(0.14, segs=16, rings=10, at=(-4.15, -3.10, 2.25)),
+    sphere(0.14, segs=16, rings=10, at=(4.15, -3.10, 2.25)),
+]) | mat("neon", color=(1.0, 0.90, 0.65), emissive=4.0)
+
+# ---- 8. Architectural Daylight Studio Camera & Lighting ----
+world(top=(0.42, 0.66, 0.95), horizon=(0.86, 0.92, 0.98), bottom=(0.28, 0.30, 0.32), sun=(0.65, -0.55, 0.62), sun_strength=2.4)
+camera(at=(11.8, -13.2, 5.6), look=(0.1, -0.8, 2.7), fov=38)
+light("sun", dir=(-0.65, 0.55, -0.62), color=(1.0, 0.96, 0.88), power=2.8)
+light("area", at=(-12.0, -8.0, 10.0), look=(0, 0, 2.5), color=(0.78, 0.88, 1.0), power=1.4, size=6.0)

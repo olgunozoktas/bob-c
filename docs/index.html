@@ -40,10 +40,14 @@
 <body>
 <header>
   <h1>Bob-C Studio</h1>
+  <a href="showcase.html" class="badge" style="text-decoration:none">Docs &amp; Charts</a>
   <span id="tierBadge" class="badge">Loading WASM…</span>
   <span id="revBadge" class="badge ok">Rev 0</span>
   <select id="sampleSelect" aria-label="Sample Scene">
     <option value="bracket">Bracket (4 Holes)</option>
+    <option value="villa">Modern Villa (House)</option>
+    <option value="cabin">Nordic A-Frame Cabin</option>
+    <option value="farm">Farm Game 3D Pack</option>
     <option value="plate160">160-Cut Plate</option>
     <option value="gear">Involute Spur Gear</option>
     <option value="mug">Coffee Mug</option>
@@ -257,10 +261,37 @@ function triggerRender() {
   worker.postMessage({ type: "render", rev, width: 640, height: 360, view, mode, spp: 8, cam: currentCam() });
 }
 
+const REMOTE_SAMPLES = {
+  villa: { url: "assets/modern_villa.pipe", dist: 19.0 },
+  cabin: { url: "assets/aframe_cabin.pipe", dist: 16.5 },
+  farm:  { url: "assets/farm_game_pack.pipe", dist: 21.5 }
+};
+
+async function loadSample(key, autoRun) {
+  if (REMOTE_SAMPLES[key]) {
+    try {
+      const r = await fetch(REMOTE_SAMPLES[key].url);
+      if (r.ok) {
+        editor.value = await r.text();
+        orbitDist = REMOTE_SAMPLES[key].dist;
+        if (autoRun) runEval();
+        return;
+      }
+    } catch (_) {}
+  }
+  if (SAMPLES[key]) {
+    editor.value = SAMPLES[key];
+    orbitDist = 6.5;
+    if (autoRun) runEval();
+  }
+}
+
+const initSample = new URLSearchParams(location.search).get("sample") || "bracket";
+document.getElementById("sampleSelect").value = (SAMPLES[initSample] || REMOTE_SAMPLES[initSample]) ? initSample : "bracket";
 editor.value = SAMPLES.bracket;
+if (initSample !== "bracket") loadSample(initSample, false);
 document.getElementById("sampleSelect").addEventListener("change", (e) => {
-  editor.value = SAMPLES[e.target.value];
-  runEval();
+  loadSample(e.target.value, true);
 });
 document.getElementById("viewSelect").addEventListener("change", triggerRender);
 document.getElementById("modeSelect").addEventListener("change", triggerRender);

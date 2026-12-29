@@ -1,8 +1,13 @@
 # Bob-C — Fast, Watertight, Agent-First 3D CAD, CSG, Game Asset & Path-Tracing Engine in ISO C23 + WebAssembly
 
 [![C23](https://img.shields.io/badge/C-ISO%20C23-blue.svg)](#quick-start)
-[![WASM](https://img.shields.io/badge/WASM-330%20KB%20Zero--Node-purple.svg)](#freestanding-webassembly--browser-studio)
+[![WASM](https://img.shields.io/badge/WASM-330%20KB%20Zero--Node-purple.svg)](https://olgunozoktas.github.io/bob-c/)
+[![Live Docs & Charts](https://img.shields.io/badge/Docs%20%26%20Charts-GitHub%20Pages-10b981.svg)](https://olgunozoktas.github.io/bob-c/showcase.html)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
+> **Live Public Site & Interactive Browser 3D Studio (Zero Node.js):**
+> - **[Public Docs, 3D Gallery & Benchmark Charts](https://olgunozoktas.github.io/bob-c/showcase.html)**
+> - **[Interactive Freestanding WASM 3D Studio](https://olgunozoktas.github.io/bob-c/)** (edit `.pipe` code, orbit 3D models & export GLB/STL/OBJ/STEP locally in your browser!)
 
 **Bob-C** is a portable, zero-dependency **ISO C23** procedural 3D modeling, exact CSG boolean, CAD drafting, game-asset export, and PBR CPU path-tracing engine that ships as:
 - A single **730 KB** static musl CLI (`bobc`) / **615 KB** glibc CLI with **4 ultra-fast AI-agent control channels**: sandboxed **12-tool MCP** (incl. single-turn `batch`), zero-boilerplate **Shell NDJSON** (`bobc batch --root DIR`), **Warm Loopback HTTP REST API + Live Preview** (`bobc serve`), and sub-ms **Static CLI**,
@@ -13,10 +18,28 @@ Runs natively across **Linux (x86_64/ARM64)**, **macOS (Apple Silicon NEON + Int
 
 ---
 
-## Highlights & Verified Benchmarks
+## Procedural 3D Showcase (Architecture & Game Assets)
+
+All 3 scenes below are written in pure `.pipe` code, evaluated in **2–8 ms** with **100% watertight** topology, PBR CPU path-traced by Bob-C, and exported to 16-bit indexed GLB + LOD1/LOD2 for Blender, Unity, Unreal Engine, Godot & Defold:
+
+| [Modern Mediterranean Villa](examples/modern_villa.pipe) (`28/28 WT`, `2.45 ms`) | [Nordic A-Frame Cabin](examples/aframe_cabin.pipe) (`14/14 WT`, `2.11 ms`) | [Farm Game 3D Asset Pack](examples/farm_game_pack.pipe) (`30/30 WT`, `8.51 ms`) |
+| :---: | :---: | :---: |
+| ![Modern Villa PBR](docs/assets/modern_villa_pbr.jpg) | ![A-Frame Cabin PBR](docs/assets/aframe_cabin_pbr.jpg) | ![Farm Game Pack PBR](docs/assets/farm_game_pack_pbr.jpg) |
+| Pool, pergola, glass balcony, solar roof & trees ([Open in 3D Studio](https://olgunozoktas.github.io/bob-c/?sample=villa)) | Hollow A-frame shell, stone chimney & firepit ([Open in 3D Studio](https://olgunozoktas.github.io/bob-c/?sample=cabin)) | Red barn, silo, windmill, tractor, pumpkins & fence ([Open in 3D Studio](https://olgunozoktas.github.io/bob-c/?sample=farm)) |
+
+---
+
+## Visual Benchmark Charts & Verified Results
+
+Generated deterministically via [`bench/generate_charts.py`](bench/generate_charts.py) from raw 20-trial paired benchmark JSON against pinned **Bob v1.3.3** (`Bndrwe/bob`) and **Sculta v0.6.0** (`wrong-nebula/sculta`) — full report in [`bench/BENCHMARK_REPORT.md`](bench/BENCHMARK_REPORT.md):
+
+![Bob-C Modeling Performance vs Bob v1.3.3 and Sculta v0.6.0](docs/assets/bench_speed_geomean.svg)
+
+![AI Agent Control Channel Latency and Throughput](docs/assets/bench_agent_channels.svg)
+
+![Binary Size, Freestanding WASM and Peak RAM Footprint](docs/assets/bench_footprint.svg)
 
 ### 1. Modeling Engine vs Bob v1.3.3 & Sculta v0.6.0
-Head-to-head on **20 balanced paired trials** against pinned **Bob v1.3.3** (`Bndrwe/bob`) and **Sculta v0.6.0** (`wrong-nebula/sculta`) — full methodology and raw data in [`bench/BENCHMARK_REPORT.md`](bench/BENCHMARK_REPORT.md):
 
 | Metric | Bob-C Static (musl) | Bob-C In-Process (`libbobc`) | Bob v1.3.3 (musl) | Sculta v0.6.0 (musl) |
 | --- | ---: | ---: | ---: | ---: |
