@@ -1,0 +1,271 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-29T23:04:57.534367+00:00",
+    "component": {
+      "bom-ref": "bob-c",
+      "type": "application",
+      "name": "bob-c",
+      "version": "1.0.0",
+      "description": "Portable ISO C23 + freestanding WebAssembly procedural 3D CAD, CSG, and path-tracing engine (zero third-party runtime deps, zero Node.js)",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    }
+  },
+  "components": [
+    {
+      "bom-ref": "bobc-cli-avx2",
+      "type": "application",
+      "name": "bobc",
+      "version": "1.0.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f23e5202dd5854053c38e7929d9bbe62da5ccb2f450951cf1e9ac9120dd3fb4c"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "path",
+          "value": "build/release/bobc"
+        },
+        {
+          "name": "size_bytes",
+          "value": "612768"
+        }
+      ]
+    },
+    {
+      "bom-ref": "libbobc-static",
+      "type": "library",
+      "name": "libbobc.a",
+      "version": "1.0.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1942568a20f2ef2d301613d455b033d5acce5aa129e26613618d42f046e6c173"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "path",
+          "value": "build/release/libbobc.a"
+        },
+        {
+          "name": "size_bytes",
+          "value": "795042"
+        }
+      ]
+    },
+    {
+      "bom-ref": "bobc-cli-scalar",
+      "type": "application",
+      "name": "bobc",
+      "version": "1.0.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "08acf0638481de6e98515e699804bad8a912757b008937e1ab00f129bd29d783"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "path",
+          "value": "build/release-scalar/bobc"
+        },
+        {
+          "name": "size_bytes",
+          "value": "600032"
+        }
+      ]
+    },
+    {
+      "bom-ref": "bobc-cli-musl-static",
+      "type": "application",
+      "name": "bobc",
+      "version": "1.0.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "63729dd3ae98285efa7f442e1352fc48ff86b9267738567f487c7e0903d5d2cd"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "path",
+          "value": "build/release-static/bobc"
+        },
+        {
+          "name": "size_bytes",
+          "value": "726944"
+        }
+      ]
+    },
+    {
+      "bom-ref": "bobc-wasm-scalar",
+      "type": "library",
+      "name": "bobc_scalar.wasm",
+      "version": "1.0.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6ac31adbcb410f30351d8c22cbc239d6a76aa7d1b511297d806b769d104a57de"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "path",
+          "value": "docs/bobc_scalar.wasm"
+        },
+        {
+          "name": "size_bytes",
+          "value": "342623"
+        }
+      ]
+    },
+    {
+      "bom-ref": "bobc-wasm-simd128",
+      "type": "library",
+      "name": "bobc_simd128.wasm",
+      "version": "1.0.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "24a6f2a2782bfd9fbeadb08077941c5335f19a8523ac52eb4e43090f087673fa"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "path",
+          "value": "docs/bobc_simd128.wasm"
+        },
+        {
+          "name": "size_bytes",
+          "value": "337845"
+        }
+      ]
+    },
+    {
+      "bom-ref": "bobc-studio-html",
+      "type": "file",
+      "name": "index.html",
+      "version": "1.0.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "88c8ca39ce782e6d79dbd01f2bbddb3286aca72c83b5df2263627a40b0ef2c2d"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "path",
+          "value": "docs/index.html"
+        },
+        {
+          "name": "size_bytes",
+          "value": "16798"
+        }
+      ]
+    },
+    {
+      "bom-ref": "bobc-studio-worker",
+      "type": "file",
+      "name": "worker.js",
+      "version": "1.0.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "dfc28d32e770aed6fd8c078094240b93aba44db8b24ad83f7f394ec3be5df6d8"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "path",
+          "value": "docs/worker.js"
+        },
+        {
+          "name": "size_bytes",
+          "value": "6559"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "bob-c",
+      "dependsOn": [
+        "bobc-cli-avx2",
+        "libbobc-static",
+        "bobc-cli-scalar",
+        "bobc-cli-musl-static",
+        "bobc-wasm-scalar",
+        "bobc-wasm-simd128",
+        "bobc-studio-html",
+        "bobc-studio-worker"
+      ]
+    }
+  ]
+}

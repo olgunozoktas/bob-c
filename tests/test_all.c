@@ -1,0 +1,528 @@
+#define _POSIX_C_SOURCE 200809L
+#include "core/internal.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#ifndef _WIN32
+#include <pthread.h>
+#include <time.h>
+#endif
+
+#undef assert
+#define assert(cond) do { if (!(cond)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); exit(1); } } while (0)
+
+typedef struct { uint8_t *buf; size_t len; size_t cap; } mem_sink_t;
+
+static bobc_status_t mem_write_fn(void *ud, const uint8_t *d, size_t n) {
+    mem_sink_t *s = (mem_sink_t *)ud;
+    if (s->len + n > s->cap) {
+        size_t nc = s->cap ? s->cap * 2 : 1024;
+        while (nc < s->len + n) nc *= 2;
+        uint8_t *nb = (uint8_t *)realloc(s->buf, nc);
+        if (!nb) return BOBC_ERR_OOM;
+        s->buf = nb; s->cap = nc;
+    }
+    memcpy(s->buf + s->len, d, n);
+    s->len += n;
+    return BOBC_OK;
+}
+
+static bobc_status_t count_only_fn(void *ud, const uint8_t *d, size_t n) {
+    (void)d;
+    *(uint64_t *)ud += n;
+    return BOBC_OK;
+}
+
+static void test_first_milestone_and_error_recovery(void) {
+    printf("[test] first working milestone + source-located error recovery...\n");
+    bobc_ctx_t *ctx = bobc_ctx_create(NULL, NULL);
+    bobc_doc_t *doc = bobc_doc_create(ctx);
+
+    const char *s1 =
+        "r = 0.5\n"
+        "plate = box(4.0, 2.0, 0.4) | cut(cyl(r, 0.6, segs=48)) | mat(\"steel\")\n";
+    assert(bobc_doc_set_source(doc, s1, strlen(s1)) == BOBC_OK);
+    assert(bobc_doc_eval(doc, NULL, NULL) == BOBC_OK);
+    uint64_t rev1 = bobc_doc_valid_revision(doc);
+
+    bobc_part_report_t r1;
+    assert(bobc_scene_part_report(bobc_doc_scene(doc), 0, &r1) == BOBC_OK);
+    assert(r1.watertight);
+    assert(r1.components == 1);
+    assert(r1.genus == 1);
+    double expected_v1 = 4.0 * 2.0 * 0.4 - BOBC_PI * 0.5 * 0.5 * 0.4;
+    assert(fabs(r1.volume - expected_v1) < 0.02);
+
+    /* Export valid GLB and validate header & round-trip import */
+    mem_sink_t glb = {0};
+    bobc_writer_t w = { &glb, mem_write_fn, 0, 0 };
+    bobc_export_opts_t eo = bobc_export_opts_default();
+    eo.format = BOBC_FMT_GLB;
+    assert(bobc_scene_export(ctx, bobc_doc_scene(doc), &eo, &w) == BOBC_OK);
+    assert(glb.len >= 28);
+    assert(bobc_read_le32(glb.buf) == 0x46546C67u);
+    assert(bobc_read_le32(glb.buf + 4) == 2u);
+    assert(bobc_read_le32(glb.buf + 8) == (uint32_t)glb.len);
+
+    bobc_part_report_t imp_rep;
+    assert(bobc_inspect_bytes(ctx, glb.buf, glb.len, BOBC_FMT_GLB, &imp_rep) == BOBC_OK);
+    assert(imp_rep.watertight);
+    assert(fabs(imp_rep.volume - r1.volume) < 0.01);
+    free(glb.buf);
+
+    /* Draft preview render */
+    bobc_render_opts_t ro = bobc_render_opts_default();
+    ro.width = 160; ro.height = 90; ro.mode = BOBC_RENDER_DRAFT;
+    uint8_t *rgba = (uint8_t *)malloc(160 * 90 * 4);
+    assert(bobc_render_rgba8(ctx, bobc_doc_scene(doc), &ro, NULL, rgba) == BOBC_OK);
+    free(rgba);
+
+    /* Failing script: must report line/col AND preserve previous valid revision! */
+    const char *bad = "r = 0.5\nplate = box(4.0, 2.0, 0.4) | unknown_op(123)\n";
+    assert(bobc_doc_set_source(doc, bad, strlen(bad)) == BOBC_OK);
+    assert(bobc_doc_eval(doc, NULL, NULL) != BOBC_OK);
+    assert(bobc_doc_diag_count(doc) >= 1);
+    assert(bobc_doc_diag_at(doc, 0)->line == 2);
+    assert(bobc_doc_valid_revision(doc) == rev1);
+    assert(bobc_doc_scene(doc) != NULL);
+
+    /* Recover without restarting: edit radius r=0.7 and verify changed volume */
+    assert(bobc_doc_set_source(doc, s1, strlen(s1)) == BOBC_OK);
+    assert(bobc_doc_apply_edit(doc, "r = 0.5", "r = 0.7") == BOBC_OK);
+    assert(bobc_doc_eval(doc, NULL, NULL) == BOBC_OK);
+    bobc_part_report_t r2;
+    assert(bobc_scene_part_report(bobc_doc_scene(doc), 0, &r2) == BOBC_OK);
+    assert(r2.watertight);
+    assert(r2.volume < r1.volume - 0.25);
+
+    bobc_doc_destroy(doc);
+    bobc_ctx_destroy(ctx);
+}
+
+static void test_kernel_closed_and_glb_bounds(void) {
+    printf("[test] kernel closed-edge contracts + GLB 4 GiB boundary arithmetic...\n");
+    bobc_ctx_t *ctx = bobc_ctx_create(NULL, NULL);
+    bobc_mesh_t *b = bobc_prim_box(ctx, 2, 3, 4);
+    bobc_closed_result_t cr = bobc_kernel_check_closed(ctx, b->i0, b->i1, b->i2, b->tri_count, b->vert_count);
+    assert(cr.in_range && cr.closed && cr.boundary_edges == 0 && cr.non_manifold_edges == 0);
+
+    /* Remove one triangle -> must detect 3 boundary edges */
+    cr = bobc_kernel_check_closed(ctx, b->i0, b->i1, b->i2, b->tri_count - 1, b->vert_count);
+    assert(cr.in_range && !cr.closed && cr.boundary_edges == 3);
+
+    /* Out-of-range vertex index -> must fail InRange */
+    b->i0[0] = 999u;
+    cr = bobc_kernel_check_closed(ctx, b->i0, b->i1, b->i2, b->tri_count, b->vert_count);
+    assert(!cr.in_range && !cr.closed);
+    bobc_mesh_release(b);
+
+    /* GLB overflow boundary test using counting writer (zero multi-GB allocation!) */
+    uint64_t cnt = 0;
+    bobc_writer_t cw = { &cnt, count_only_fn, 0, 0 };
+    uint8_t dummy[4] = { '{', '}', ' ', ' ' };
+    assert(bobc_kernel_pack_glb(dummy, 4000000001u, NULL, 0, &cw) == BOBC_ERR_OVERFLOW);
+    assert(bobc_kernel_pack_glb(dummy, 2, dummy, 4000000001u, &cw) == BOBC_ERR_OVERFLOW);
+    assert(bobc_kernel_pack_glb(dummy, 2, NULL, 0, &cw) == BOBC_OK);
+    assert(cnt == 24); /* 12 hdr + 8 json hdr + 4 padded json */
+    bobc_ctx_destroy(ctx);
+}
+
+static void test_invariance_and_incremental_cache(void) {
+    printf("[test] geometric invariance (translation, rotation, cubic scaling) + cache hits...\n");
+    bobc_ctx_t *ctx = bobc_ctx_create(NULL, NULL);
+    bobc_mesh_t *b0 = bobc_prim_box(ctx, 2.0, 3.0, 4.0);
+    double v0 = fabs(bobc_query_volume(b0));
+    assert(fabs(v0 - 24.0) < 1e-9);
+
+    bobc_mesh_t *bt = bobc_op_move(ctx, b0, 100.0, -50.0, 25.0);
+    assert(fabs(fabs(bobc_query_volume(bt)) - v0) < 1e-9);
+
+    bobc_mesh_t *br = bobc_op_rot(ctx, b0, 37.0, 53.0, 19.0, v3(0, 0, 0));
+    assert(fabs(fabs(bobc_query_volume(br)) - v0) < 1e-9);
+
+    bobc_mesh_t *bs = bobc_op_scale(ctx, b0, 2.0, 2.0, 2.0);
+    assert(fabs(fabs(bobc_query_volume(bs)) - v0 * 8.0) < 1e-9);
+
+    bobc_mesh_release(b0); bobc_mesh_release(bt); bobc_mesh_release(br); bobc_mesh_release(bs);
+
+    /* Incremental warm edit: changing camera must hit pure-op cache */
+    bobc_doc_t *doc = bobc_doc_create(ctx);
+    const char *s1 =
+        "p = box(4,2,0.4) | cut(cyl(0.5, 0.6, segs=32))\n"
+        "camera((4,-5,3), (0,0,0), fov=35)\n";
+    bobc_doc_set_source(doc, s1, strlen(s1));
+    assert(bobc_doc_eval(doc, NULL, NULL) == BOBC_OK);
+    bobc_stats_t st1; bobc_ctx_get_stats(ctx, &st1);
+
+    assert(bobc_doc_apply_edit(doc, "fov=35", "fov=45") == BOBC_OK);
+    assert(bobc_doc_eval(doc, NULL, NULL) == BOBC_OK);
+    bobc_stats_t st2; bobc_ctx_get_stats(ctx, &st2);
+    assert(st2.cache_hits > st1.cache_hits);
+
+    /* Checkpoints & rollback */
+    assert(bobc_doc_checkpoint(doc, "v1") == BOBC_OK);
+    assert(bobc_doc_apply_edit(doc, "fov=45", "fov=60") == BOBC_OK);
+    assert(bobc_doc_rollback(doc, "v1") == BOBC_OK);
+    assert(strstr(doc->source, "fov=45") != NULL);
+
+    bobc_doc_destroy(doc);
+    bobc_ctx_destroy(ctx);
+}
+
+static void test_all_codecs_and_pathtrace(void) {
+    printf("[test] all 14+ export formats + SVG callouts + PNG/GIF/Y4M + path tracer...\n");
+    bobc_ctx_t *ctx = bobc_ctx_create(NULL, NULL);
+    bobc_doc_t *doc = bobc_doc_create(ctx);
+    const char *s =
+        "flange = box(3,2,0.4) | cut(cyl(0.4, 0.8, segs=24)) | mat(\"gold\")\n"
+        "light(\"area\", at=(-3,-4,5), look=(0,0,0), power=600, size=2)\n";
+    bobc_doc_set_source(doc, s, strlen(s));
+    assert(bobc_doc_eval(doc, NULL, NULL) == BOBC_OK);
+
+    bobc_format_t fmts[] = {
+        BOBC_FMT_GLB, BOBC_FMT_STL, BOBC_FMT_STL_ASCII, BOBC_FMT_OBJ, BOBC_FMT_3MF,
+        BOBC_FMT_STEP, BOBC_FMT_USDA, BOBC_FMT_USDZ, BOBC_FMT_PLY, BOBC_FMT_OFF,
+        BOBC_FMT_AMF, BOBC_FMT_DAE, BOBC_FMT_X3D, BOBC_FMT_WRL, BOBC_FMT_SVG
+    };
+    for (size_t i = 0; i < sizeof(fmts)/sizeof(fmts[0]); ++i) {
+        mem_sink_t sink = {0};
+        bobc_writer_t w = { &sink, mem_write_fn, 0, 0 };
+        bobc_export_opts_t eo = bobc_export_opts_default();
+        eo.format = fmts[i];
+        eo.callouts = true;
+        eo.fit_spec = "H7";
+        assert(bobc_scene_export(ctx, bobc_doc_scene(doc), &eo, &w) == BOBC_OK);
+        assert(sink.len > 32);
+        free(sink.buf);
+    }
+
+    /* Path tracer + PNG + GIF + Y4M + Quad Draft */
+    bobc_render_opts_t ro = bobc_render_opts_default();
+    ro.width = 64; ro.height = 48; ro.spp = 4; ro.mode = BOBC_RENDER_PATHTRACE;
+    mem_sink_t png = {0};
+    bobc_writer_t pw = { &png, mem_write_fn, 0, 0 };
+    assert(bobc_scene_render_to_writer(ctx, bobc_doc_scene(doc), &ro, BOBC_FMT_PNG, NULL, &pw) == BOBC_OK);
+    assert(png.len > 64 && png.buf[0] == 137 && png.buf[1] == 'P');
+    free(png.buf);
+
+    ro.mode = BOBC_RENDER_DRAFT; ro.view = BOBC_VIEW_QUAD;
+    mem_sink_t gif = {0};
+    bobc_writer_t gw = { &gif, mem_write_fn, 0, 0 };
+    assert(bobc_scene_render_to_writer(ctx, bobc_doc_scene(doc), &ro, BOBC_FMT_GIF, NULL, &gw) == BOBC_OK);
+    assert(gif.len > 64 && memcmp(gif.buf, "GIF89a", 6) == 0);
+    free(gif.buf);
+
+    mem_sink_t y4m = {0};
+    bobc_writer_t yw = { &y4m, mem_write_fn, 0, 0 };
+    assert(bobc_scene_render_to_writer(ctx, bobc_doc_scene(doc), &ro, BOBC_FMT_Y4M, NULL, &yw) == BOBC_OK);
+    assert(y4m.len > 64 && memcmp(y4m.buf, "YUV4MPEG2", 9) == 0);
+    free(y4m.buf);
+
+    bobc_doc_destroy(doc);
+    bobc_ctx_destroy(ctx);
+}
+
+#ifndef _WIN32
+static void *cancel_thread_fn(void *arg) {
+    bobc_job_t *job = (bobc_job_t *)arg;
+    struct timespec ts = { 0, 3000000L };
+    nanosleep(&ts, NULL);
+    bobc_job_cancel(job);
+    return NULL;
+}
+#endif
+
+static void test_review_regressions(void) {
+    printf("[test] four-agent review P0/P1 regressions (polygon>=36, keys, terrain, del, rotated bevel, loft/sheet, glTF, OOM, TSan cancel)...\n");
+    bobc_ctx_t *ctx = bobc_ctx_create(NULL, NULL);
+    bobc_doc_t *doc = bobc_doc_create(ctx);
+
+    /* 1. Malformed keys() must fail cleanly without SEGV */
+    const char *bad_keys = "x = keys(0.5, [1, 2])\n";
+    bobc_doc_set_source(doc, bad_keys, strlen(bad_keys));
+    assert(bobc_doc_eval(doc, NULL, NULL) != BOBC_OK);
+
+    /* 2. High-vertex 2D polygon (>=36 verts), gear, and terrain watertightness */
+    const char *geom_src =
+        "c64 = circle2d(1.0, segs=64) | extrude2d(0, 1)\n"
+        "g = gear(16, 0.2, 0.5)\n"
+        "ter = terrain(4, 4, 0.8, res=10)\n";
+    bobc_doc_set_source(doc, geom_src, strlen(geom_src));
+    assert(bobc_doc_eval(doc, NULL, NULL) == BOBC_OK);
+    const bobc_scene_t *sc = bobc_doc_scene(doc);
+    assert(bobc_scene_part_count(sc) == 3);
+    for (size_t i = 0; i < 3; ++i) {
+        bobc_part_report_t rep;
+        assert(bobc_scene_part_report(sc, i, &rep) == BOBC_OK);
+        assert(rep.watertight);
+        assert(rep.volume > 0.0);
+    }
+
+    /* 3. Multi-part assembly preservation (on(base)) + del() + parser/eval operator fixes */
+    const char *lang_src =
+        "assert not 1 == 2\n"
+        "assert 2 ** -2 == 0.25\n"
+        "assert (\"a\" + \"b\") == \"ab\"\n"
+        "assert not (0 == \"hello\")\n"
+        "assert (0 != \"hello\")\n"
+        "base = box(2, 2, 0.2)\n"
+        "top = box(1, 1, 0.5) | on(base)\n";
+    bobc_doc_set_source(doc, lang_src, strlen(lang_src));
+    assert(bobc_doc_eval(doc, NULL, NULL) == BOBC_OK);
+    assert(bobc_scene_part_count(bobc_doc_scene(doc)) == 2);
+
+    const char *del_src =
+        "base = box(2, 2, 0.2)\n"
+        "top = box(1, 1, 0.5) | on(base)\n"
+        "del(\"base\")\n";
+    bobc_doc_set_source(doc, del_src, strlen(del_src));
+    assert(bobc_doc_eval(doc, NULL, NULL) == BOBC_OK);
+    assert(bobc_scene_part_count(bobc_doc_scene(doc)) == 1);
+
+    /* 4. Rotated 2x1x1 boxes must NOT distort via is_cyl_prism_like OR collide in pure-op cache */
+    const char *rot_bev =
+        "rx = box(2, 1, 1) | rot(25, 0, 0) | bevel(all, 0.08)\n"
+        "rz = box(2, 1, 1) | rot(0, 0, 45) | bevel(all, 0.08)\n";
+    bobc_doc_set_source(doc, rot_bev, strlen(rot_bev));
+    assert(bobc_doc_eval(doc, NULL, NULL) == BOBC_OK);
+    assert(bobc_scene_part_count(bobc_doc_scene(doc)) == 2);
+    bobc_part_report_t rxrep, rzrep;
+    assert(bobc_scene_part_report(bobc_doc_scene(doc), 0, &rxrep) == BOBC_OK);
+    assert(bobc_scene_part_report(bobc_doc_scene(doc), 1, &rzrep) == BOBC_OK);
+    assert(rxrep.watertight && rzrep.watertight);
+    assert(rxrep.volume > 1.7 && rxrep.volume < 2.15);
+    assert(rzrep.volume > 1.7 && rzrep.volume < 2.15);
+    /* Distinct orientations must produce distinct bounding boxes (no stale content_hash collision) */
+    assert(fabs((rxrep.bbox_max[2] - rxrep.bbox_min[2]) - (rzrep.bbox_max[2] - rzrep.bbox_min[2])) > 0.2);
+
+    /* 5. loft() and sheet() wired into .pipe evaluator + standalone JSON glTF export */
+    const char *ls_src =
+        "lf = loft([(0, rect2d(2, 2)), (1.5, circle2d(0.6, segs=16))], segs=16)\n"
+        "sh = sheet([[(0,0,0),(1,0,0.1),(2,0,0)], [(0,1,0.1),(1,1,0.2),(2,1,0.1)]], 0.08)\n";
+    bobc_doc_set_source(doc, ls_src, strlen(ls_src));
+    assert(bobc_doc_eval(doc, NULL, NULL) == BOBC_OK);
+    assert(bobc_scene_part_count(bobc_doc_scene(doc)) == 2);
+
+    mem_sink_t gltf = {0};
+    bobc_writer_t gw = { &gltf, mem_write_fn, 0, 0 };
+    bobc_export_opts_t geo = bobc_export_opts_default();
+    geo.format = BOBC_FMT_GLTF;
+    geo.scene_all = true;
+    assert(bobc_scene_export(ctx, bobc_doc_scene(doc), &geo, &gw) == BOBC_OK);
+    assert(gltf.len > 64 && gltf.buf[0] == '{');
+    assert(strstr((const char *)gltf.buf, "data:application/octet-stream;base64,") != NULL);
+    free(gltf.buf);
+
+    /* 6. Tight OOM budget sweep on CSG (must fail safely with zero ASan errors or leaks) */
+    const char *csg_src = "p = box(2,2,1) | cut(cyl(0.4, 2, segs=24))\n";
+    size_t budgets[] = { 4096, 16384, 32768, 65536, 131072 };
+    for (size_t bi = 0; bi < sizeof(budgets)/sizeof(budgets[0]); ++bi) {
+        bobc_budget_t b = bobc_budget_default();
+        b.max_memory_bytes = budgets[bi];
+        bobc_ctx_t *octx = bobc_ctx_create(NULL, &b);
+        if (!octx) continue;
+        bobc_doc_t *odoc = bobc_doc_create(octx);
+        if (odoc) {
+            if (bobc_doc_set_source(odoc, csg_src, strlen(csg_src)) == BOBC_OK) {
+                (void)bobc_doc_eval(odoc, NULL, NULL);
+            }
+            bobc_doc_destroy(odoc);
+        }
+        bobc_ctx_destroy(octx);
+    }
+
+    /* 7. Concurrent multithreaded pathtrace + bobc_job_cancel (TSan data-race regression) */
+#ifndef _WIN32
+    const char *pt_src =
+        "p = box(2, 2, 0.5) | cut(cyl(0.4, 1.0, segs=24)) | mat(\"gold\")\n"
+        "light(\"area\", at=(-3,-4,5), look=(0,0,0), power=500, size=2)\n";
+    bobc_doc_set_source(doc, pt_src, strlen(pt_src));
+    assert(bobc_doc_eval(doc, NULL, NULL) == BOBC_OK);
+    bobc_job_t *job = bobc_job_create(ctx, 0);
+    uint8_t *fb = (uint8_t *)calloc(160u * 120u * 4u, 1);
+    assert(job && fb);
+    bobc_render_opts_t ro = bobc_render_opts_default();
+    ro.width = 160; ro.height = 120; ro.spp = 32; ro.mode = BOBC_RENDER_PATHTRACE; ro.threads = 4;
+    pthread_t cth;
+    assert(pthread_create(&cth, NULL, cancel_thread_fn, job) == 0);
+    bobc_status_t rst = bobc_render_rgba8(ctx, bobc_doc_scene(doc), &ro, job, fb);
+    pthread_join(cth, NULL);
+    assert(rst == BOBC_OK || rst == BOBC_ERR_CANCELED);
+    free(fb);
+    bobc_job_destroy(job);
+#endif
+
+    bobc_doc_destroy(doc);
+    bobc_ctx_destroy(ctx);
+}
+
+static void test_best_in_class_upgrades(void) {
+    printf("[test] Catmull-Clark subsurf, 160-hole prism cut, fin-peeling, COM/overhang, AVX2 PBR...\n");
+    bobc_ctx_t *ctx = bobc_ctx_create(NULL, NULL);
+    bobc_doc_t *doc = bobc_doc_create(ctx);
+
+    /* 1. True Catmull-Clark subsurf: unit cube level 2 -> exact 192 tris, symmetric, vol ~0.3495 */
+    const char *cc_src =
+        "c = box(1, 1, 1) | subsurf(2)\n"
+        "blob = box(1, 1, 1) | add(box(0.5, 0.5, 1, at=(0,0,0.6))) | subsurf(2)\n";
+    bobc_doc_set_source(doc, cc_src, strlen(cc_src));
+    assert(bobc_doc_eval(doc, NULL, NULL) == BOBC_OK);
+    bobc_part_report_t crep, brep;
+    assert(bobc_scene_part_report(bobc_doc_scene(doc), 0, &crep) == BOBC_OK);
+    assert(bobc_scene_part_report(bobc_doc_scene(doc), 1, &brep) == BOBC_OK);
+    assert(crep.watertight && crep.tris == 192u && fabs(crep.volume - 0.3495) < 0.01);
+    assert(brep.watertight && brep.volume > 0.50 && brep.volume < 0.65);
+
+    /* 2. 160-hole axial through-prism fast path: WT=ok, genus=160 */
+    const char *p160 =
+        "_h = cyl(0.08, 0.5, segs=12)\n"
+        "_pts = [(-7.5 + i * 1.0, -4.5 + j * 1.0, 0) for i in range(16) for j in range(10)]\n"
+        "plate = box(17.0, 11.0, 0.2) | cut(_h, at=_pts)\n";
+    bobc_doc_set_source(doc, p160, strlen(p160));
+    assert(bobc_doc_eval(doc, NULL, NULL) == BOBC_OK);
+    bobc_part_report_t prep;
+    assert(bobc_scene_part_report(bobc_doc_scene(doc), 0, &prep) == BOBC_OK);
+    assert(prep.watertight && prep.genus == 160);
+
+    /* 3. Curved-on-curved CSG fin-peeling (chess_pawn & subdiv_mug patterns): WT=ok */
+    const char *curved =
+        "body = revolve([(0.65,0),(0.65,0.2),(0.55,0.2),(0.28,0.7),(0.20,1.4),(0.36,1.4),(0.36,1.55),(0.20,1.55),(0.20,1.7)], segs=48)\n"
+        "pawn = body | add(sphere(0.38, at=(0,0,2.02)))\n"
+        "mug_body = cyl(0.6, 1.4, segs=48, z0=0) | cut(cyl(0.48, 1.3, segs=48, z0=0.14))\n"
+        "mug = mug_body | add(arc_tube(center=(0.55,0,0.7), rx=0.42, rz=0.27, start=-90, end=90, r=0.08))\n";
+    bobc_doc_set_source(doc, curved, strlen(curved));
+    assert(bobc_doc_eval(doc, NULL, NULL) == BOBC_OK);
+    for (size_t i = 0; i < bobc_scene_part_count(bobc_doc_scene(doc)); ++i) {
+        bobc_part_report_t r;
+        assert(bobc_scene_part_report(bobc_doc_scene(doc), i, &r) == BOBC_OK);
+        assert(r.watertight);
+    }
+
+    /* 4. Center of mass & FDM overhang queries */
+    const char *dfm = "b = box(2, 2, 1, at=(1, 2, 0.5))\n";
+    bobc_doc_set_source(doc, dfm, strlen(dfm));
+    assert(bobc_doc_eval(doc, NULL, NULL) == BOBC_OK);
+    const bobc_mesh_t *bm = bobc_doc_scene(doc)->parts[0].mesh;
+    double com[3] = {0};
+    bobc_query_center_of_mass(bm, com);
+    assert(fabs(com[0] - 1.0) < 1e-4 && fabs(com[1] - 2.0) < 1e-4 && fabs(com[2] - 0.5) < 1e-4);
+    assert(bobc_query_overhang_ratio(bm, 45.0) < 1e-4);
+
+    /* 5. Smooth-shaded Fresnel PBR path trace (8-wide AVX2 / scalar) */
+    const char *pbr =
+        "s = box(1, 1, 1) | subsurf(2) | mat(\"glass\")\n"
+        "light(\"area\", at=(-2,-3,4), look=(0,0,0), power=400, size=2)\n";
+    bobc_doc_set_source(doc, pbr, strlen(pbr));
+    assert(bobc_doc_eval(doc, NULL, NULL) == BOBC_OK);
+    bobc_render_opts_t ro = bobc_render_opts_default();
+    ro.width = 64; ro.height = 48; ro.spp = 4; ro.mode = BOBC_RENDER_PATHTRACE;
+    uint8_t *fb = (uint8_t *)calloc(64u * 48u * 4u, 1);
+    assert(fb != NULL);
+    assert(bobc_render_rgba8(ctx, bobc_doc_scene(doc), &ro, NULL, fb) == BOBC_OK);
+    uint64_t sum = 0;
+    for (size_t i = 0; i < 64u * 48u * 4u; ++i) sum += fb[i];
+    assert(sum > 10000);
+    free(fb);
+
+    /* 6. Wave 2 CSG prism-guard regressions: frustum, tapered cone cutter, sheared prism */
+    const char *prism_guards =
+        "frustum_cut = cone(2.0, 0.5, 1.0, segs=32) | cut(cyl(0.2, 2.0, segs=24))\n"
+        "tapered_cut = box(4.0, 4.0, 1.0) | cut(cone(1.0, 0.2, 2.0, segs=32))\n"
+        "sheared_cut = box(2.0, 2.0, 1.0) | deform(\"shear\", amount=1.0) | cut(cyl(0.2, 2.0, segs=24))\n";
+    bobc_doc_set_source(doc, prism_guards, strlen(prism_guards));
+    assert(bobc_doc_eval(doc, NULL, NULL) == BOBC_OK);
+    {
+        bobc_part_report_t r0, r1, r2;
+        assert(bobc_scene_part_report(bobc_doc_scene(doc), 0, &r0) == BOBC_OK);
+        assert(bobc_scene_part_report(bobc_doc_scene(doc), 1, &r1) == BOBC_OK);
+        assert(bobc_scene_part_report(bobc_doc_scene(doc), 2, &r2) == BOBC_OK);
+        /* Frustum vol ~5.498 - cyl ~0.126 = ~5.338; Tapered box-cone vol ~14.83 */
+        assert(r0.watertight && fabs(r0.volume - 5.338) < 0.08);
+        assert(r1.watertight && fabs(r1.volume - 14.83) < 0.15);
+        assert(r2.watertight && r2.genus == 1 && r2.bbox_max[0] > 1.9 && fabs(r2.volume - 3.874) < 0.05);
+    }
+
+    /* 7. Material density lookup & 2x2x2 spatial weld accuracy */
+    {
+        bobc_material_t m;
+        bobc_material_default(&m);
+        bobc_material_apply_preset(&m, "steel");
+        assert(fabs(bobc_material_density_g_cm3(&m) - 7.85) < 1e-6);
+        bobc_material_apply_preset(&m, "aluminum");
+        assert(fabs(bobc_material_density_g_cm3(&m) - 2.70) < 1e-6);
+        bobc_material_apply_preset(&m, "oak");
+        assert(fabs(bobc_material_density_g_cm3(&m) - 0.65) < 1e-6);
+        bobc_mesh_t *wm = bobc_mesh_new(ctx, 8, 2);
+        uint32_t a0 = bobc_mesh_add_vert(wm, 0.0, 0.0, 0.0);
+        uint32_t a1 = bobc_mesh_add_vert(wm, 1.0, 0.0, 0.0);
+        uint32_t a2 = bobc_mesh_add_vert(wm, 0.0, 1.0, 0.0);
+        uint32_t b0 = bobc_mesh_add_vert(wm, 1e-7, -1e-7, 0.0);
+        bobc_mesh_add_tri(wm, a0, a1, a2, 0);
+        bobc_mesh_add_tri(wm, b0, a2, a1, 0);
+        bobc_mesh_weld(wm, 1e-5);
+        assert(wm->vert_count == 3u);
+        bobc_mesh_release(wm);
+    }
+
+    /* 8. Wave 3 Official-Repo Features: hull, capsule, ellipsoid, curves, scatter, swing_clear, slide_clear, overlap clearance */
+    const char *w3_src =
+        "_p = spline([(0,0,0),(0.5,0.2,0.5),(1,0,1)], 4)\n"
+        "_b = bezier([(0,0,0),(0.5,1,0),(1,0,0)], 8)\n"
+        "_n = nurbs([(0,0,0),(0.3,0.8,0),(0.7,-0.4,0),(1,0,0)], degree=3, segs=8)\n"
+        "_w = follow([(0,0,0),(2,0,0),(2,2,0)], 1.0)\n"
+        "assert _w[2] > 3.99 and _w[2] < 4.01\n"
+        "el = ellipsoid(1.0, 0.5, 0.25)\n"
+        "cap = capsule(0.25, 1.0, at=(3, 0, 0))\n"
+        "h1 = hull(box(1, 1, 1), box(0.5, 0.5, 0.5, at=(1.5, 0, 0)))\n"
+        "h2 = hull(box(0.5, 0.5, 0.5, at=(1.5, 0, 0)), box(1, 1, 1))\n"
+        "assert abs(volume(h1) - volume(h2)) < 1e-6\n"
+        "_pts = scatter(box(2, 2, 2), 10, seed=7)\n"
+        "assert len(_pts) == 10\n"
+        "_a = box(1, 1, 1)\n"
+        "_b2 = box(1, 1, 1, at=(3, 0, 0))\n"
+        "assert slide_clear(_a, _b2, dir=\"x\", dist=1.0) > 0.9\n"
+        "assert slide_clear(_a, _b2, dir=\"x\", dist=2.5) == 0.0\n"
+        "assert swing_clear(box(0.4, 0.4, 0.4, at=(2, 0, 0)), box(0.4, 0.4, 0.4, at=(0, 0, 0)), origin=(0,0,0), axis=\"z\", deg=90) > 1.0\n"
+        "_ov1 = box(2, 2, 2)\n"
+        "_ov2 = box(2, 2, 2, at=(0.5, 0.5, 0.5))\n"
+        "_ov3 = box(1, 1, 1)\n"
+        "assert clearance(_ov1, _ov2) < 0.0\n"
+        "assert clearance(_ov1, _ov3) < 0.0\n"
+        "_plate = box(4, 4, 1) | cut(cyl(0.5, 2))\n"
+        "_pin = cyl(0.495, 2)\n"
+        "assert clearance(_plate, _pin) > 0.004\n"
+        "row = [box(0.2, 0.2, 0.2, at=(i, 0, 0)) for i, j in zip(range(3), range(3))]\n"
+        "def _yzring(x, r) = [(x, r * cos(k * pi / 6), r * sin(k * pi / 6)) for k in range(12)]\n"
+        "loft3d = loft([_yzring(-1.0, 0.4), _yzring(0.0, 0.6), _yzring(1.0, 0.3)])\n"
+        "assert volume(loft3d) > 0.5\n"
+        "remesh_sub = join(sphere(0.35), sphere(0.25, at=(0.35, 0, 0)), sphere(0.18, at=(0.15, 0.3, 0))) | remesh(0.045) | subsurf(1)\n"
+        "mir_ov = tube([(0, -0.05, 0), (0.3, 0.2, 0.2), (0.5, 0.25, 0.0)], 0.08, segs=12) | mirror(y)\n"
+        "list_mat = [box(0.3, 0.3, 0.3, at=(i * 0.6, 0, 0)) for i in range(3)] | mat(\"steel\")\n"
+        "hc = box(2, 2, 2) | cut(box(1.6, 1.6, 3)) | cut(box(3, 1.6, 1.6)) | cut(box(1.6, 3, 1.6))\n"
+        "assert abs(volume(hc) - 0.832) < 1e-4\n"
+        "ground(color=(0.5, 0.5, 0.5), shader=\"checker\")\n"
+        "clips(\"idle\", \"walk\")\n";
+    bobc_doc_set_source(doc, w3_src, strlen(w3_src));
+    assert(bobc_doc_eval(doc, NULL, NULL) == BOBC_OK);
+    assert(bobc_scene_part_count(bobc_doc_scene(doc)) >= 12);
+    for (size_t i = 0; i < bobc_scene_part_count(bobc_doc_scene(doc)); ++i) {
+        bobc_part_report_t r;
+        assert(bobc_scene_part_report(bobc_doc_scene(doc), i, &r) == BOBC_OK);
+        assert(r.watertight);
+    }
+
+    bobc_doc_destroy(doc);
+    bobc_ctx_destroy(ctx);
+}
+
+int main(void) {
+    test_first_milestone_and_error_recovery();
+    test_kernel_closed_and_glb_bounds();
+    test_invariance_and_incremental_cache();
+    test_all_codecs_and_pathtrace();
+    test_review_regressions();
+    test_best_in_class_upgrades();
+    printf("ALL UNIT TESTS PASSED!\n");
+    return 0;
+}

@@ -1,0 +1,51 @@
+{
+  "schema_version": "1.0.0",
+  "project": "bob-c",
+  "pinned_references": {
+    "bob": {
+      "repo": "https://github.com/Bndrwe/bob",
+      "commit": "7534cf796d80b7f8e25a39d527825c07d521bb35",
+      "release": "v1.3.3",
+      "sha256_avx2": "4dddf1efefe726e28ce609f941261d51837717cc09961dfd063032f098e5d7d0",
+      "sha256_noavx": "7da564df0f7be9396b69e517a9343c8a8eae42b54c02bf195c505ad38e3244ed"
+    },
+    "sculta": {
+      "repo": "https://github.com/wrong-nebula/sculta",
+      "commit": "933d7e1ba93dbe2df89582625d0ab3ccf46fffb8",
+      "release": "v0.6.0",
+      "sha256_cli": "91d11f6c9a3937fb8270a67e3764d97b7f7d05cb6aa3e0a5afdb641c952fcd9c"
+    }
+  },
+  "summary": {
+    "bob_32_task_watertight": 32,
+    "bob_32_task_total": 32,
+    "bob_32_task_volume_match_within_2pct": 31,
+    "bob_official_examples_watertight": 42,
+    "bob_official_examples_total": 42,
+    "bob_official_examples_parts_watertight": 601,
+    "non_watertight_tasks": [],
+    "notes": "All 32/32 Bob benchmark tasks (100%) and 42/42 official Bob v1.3.3 examples (601/601 parts, 100%) evaluate watertight; subdiv_blob runs true coplanar-merging Catmull-Clark (vol=0.6071 vs Bob 0.5684 due to annular top-collar quad topology)."
+  },
+  "features": [
+    {"id": "lang.pipe", "status": "exact", "bob": true, "sculta": true},
+    {"id": "lang.named_parts_and_del", "status": "exact", "bob": true, "sculta": true},
+    {"id": "lang.spec_gbnf", "status": "enhanced", "bob": false, "sculta": true},
+    {"id": "geom.primitives_22", "status": "enhanced", "bob": true, "sculta": false},
+    {"id": "geom.sketch2d_holes", "status": "exact", "bob": true, "sculta": true},
+    {"id": "geom.csg_boolean", "status": "exact", "bob": true, "sculta": true, "notes": "32/32 (100%) watertight on Bob suite; skewed-coordinate RayGrid + per-operand vertex-reuse vmap + O(N) 2D axial through-prism cutter + Jordan-Brouwer Union-Find + fin-peeling"},
+    {"id": "geom.smooth_csg", "status": "exact", "bob": true, "sculta": false, "notes": "Surface Nets with monotonic 2x2 checkerboard saddle resolution (B=0, NM=0 across evening_round, game_character, walk_cycle)"},
+    {"id": "geom.bevel_shell_modifiers", "status": "compatible", "bob": true, "sculta": true},
+    {"id": "geom.subsurf", "status": "exact", "bob": true, "sculta": true, "notes": "Coplanar face merging + exact Catmull-Clark polygon subdivision with unique (orig_v, face_pt) diagonal"},
+    {"id": "diag.critique_features", "status": "enhanced", "bob": false, "sculta": true},
+    {"id": "agent.verify_bom_diff_sweep_serve_doctor_cli", "status": "enhanced", "bob": false, "sculta": false},
+    {"id": "render.draft_quad_wire_section_aa2x", "status": "enhanced", "bob": false, "sculta": true},
+    {"id": "render.pathtrace_avx2_pbr_denoise", "status": "enhanced", "bob": true, "sculta": false},
+    {"id": "render.svg_callouts_fit", "status": "enhanced", "bob": false, "sculta": true},
+    {"id": "anim.rigs_gif_y4m", "status": "compatible", "bob": true, "sculta": false},
+    {"id": "codec.export_15_formats", "status": "exact", "bob": true, "sculta": false},
+    {"id": "doc.tx_checkpoint_rollback", "status": "enhanced", "bob": false, "sculta": true},
+    {"id": "mcp.embedded_stdio_11_tools", "status": "enhanced", "bob": false, "sculta": true, "notes": "Recursive-descent JSON, dual framing, 11 tools including 4-view visibility audit, require_visible DFM gate, 2x SSAA inline base64 PNG image vision, bom, verify, measure, export, sweep"},
+    {"id": "wasm.freestanding_scalar_simd128", "status": "enhanced", "bob": false, "sculta": true},
+    {"id": "abi.c23_static_lib_and_musl_cli", "status": "enhanced", "bob": false, "sculta": false}
+  ]
+}

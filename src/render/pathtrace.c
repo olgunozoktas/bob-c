@@ -1,0 +1,824 @@
+#include "core/internal.h"
+
+#ifndef BOBC_WASM_FREESTANDING
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <process.h>
+#else
+#include <pthread.h>
+#endif
+#endif
+
+/* =========================================================================
+ * Physically Based CPU Path Tracer (BVH + Principled BSDF + Sky + Denoiser)
+ * - Deterministic per-pixel PCG RNG (reproducible across thread counts!)
+ * - Supports resumable tile rendering (`bobc_render_tile_rgba8`) for
+ *   non-blocking WASM Web Workers & progressive desktop previews!
+ * - Multi-threaded tile dispatch on native platforms
+ * ========================================================================= */
+
+typedef struct {
+    bobc_v3 v0, e1, e2;
+    bobc_v3 n0, n1, n2;
+    uint32_t part_idx;
+    uint8_t smooth;
+} pt_tri_t;
+
+typedef struct {
+    float lo[3], hi[3];
+    uint32_t left, right, count;
+} pt_bvh_node_t;
+
+typedef struct {
+    bobc_ctx_t *ctx;
+    bobc_simd_tier_t simd_tier;
+    pt_tri_t *tris;      /* indexed by soa_idx */
+    uint32_t *order;
+    uint32_t tri_count;
+    uint32_t soa_count;  /* 8-aligned padded leaf count */
+    /* Contiguous 8-aligned SoA float32 triangle arrays in BVH leaf order for 8-wide AVX2+FMA */
+    float *v0x, *v0y, *v0z;
+    float *e1x, *e1y, *e1z;
+    float *e2x, *e2y, *e2z;
+    pt_bvh_node_t *nodes;
+    uint32_t node_count;
+    uint32_t node_cap;
+    double ground_z;
+    /* Precomputed per-part linear sRGB->linear albedos & sky LUT (eliminates per-ray pow()!) */
+    bobc_v3 *part_c1;
+    bobc_v3 *part_c2;
+    size_t part_count;
+    double sky_pow_lut[257];
+    bobc_v3 sun_dir_norm;
+} pt_accel_t;
+
+static inline uint32_t pcg_next(uint32_t *state) {
+    uint32_t s = *state * 747796405u + 2891336453u;
+    *state = s;
+    uint32_t word = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
+static inline double rng_f(uint32_t *state) {
+    return (double)(pcg_next(state) & 0xFFFFFFu) / (double)0x1000000u;
+}
+
+static uint32_t pt_bvh_build(pt_accel_t *a, uint32_t start, uint32_t count) {
+    uint32_t nid = a->node_count++;
+    pt_bvh_node_t *nd = &a->nodes[nid];
+    double lo0 = 1e300, lo1 = 1e300, lo2 = 1e300;
+    double hi0 = -1e300, hi1 = -1e300, hi2 = -1e300;
+    for (uint32_t i = 0; i < count; ++i) {
+        const pt_tri_t *t = &a->tris[a->order[start + i]];
+        bobc_v3 p1 = v3_add(t->v0, t->e1), p2 = v3_add(t->v0, t->e2);
+        bobc_v3 lo = v3_min(t->v0, v3_min(p1, p2));
+        bobc_v3 hi = v3_max(t->v0, v3_max(p1, p2));
+        if (lo.x < lo0) lo0 = lo.x; if (hi.x > hi0) hi0 = hi.x;
+        if (lo.y < lo1) lo1 = lo.y; if (hi.y > hi1) hi1 = hi.y;
+        if (lo.z < lo2) lo2 = lo.z; if (hi.z > hi2) hi2 = hi.z;
+    }
+    /* Pad slightly for float32 rounding safety */
+    nd->lo[0] = (float)(lo0 - 1e-5); nd->lo[1] = (float)(lo1 - 1e-5); nd->lo[2] = (float)(lo2 - 1e-5);
+    nd->hi[0] = (float)(hi0 + 1e-5); nd->hi[1] = (float)(hi1 + 1e-5); nd->hi[2] = (float)(hi2 + 1e-5);
+    if (count <= 8u) {
+        nd->left = start; nd->right = count; nd->count = count;
+        return nid;
+    }
+    int ax = 0;
+    double ex = hi0 - lo0, ey = hi1 - lo1, ez = hi2 - lo2;
+    if (ey > ex && ey >= ez) ax = 1;
+    else if (ez > ex && ez > ey) ax = 2;
+    double mid = (ax == 0) ? 0.5 * (lo0 + hi0) : ((ax == 1) ? 0.5 * (lo1 + hi1) : 0.5 * (lo2 + hi2));
+    uint32_t i = start, j = start + count;
+    while (i < j) {
+        const pt_tri_t *t = &a->tris[a->order[i]];
+        double c = (ax == 0) ? (t->v0.x + (t->e1.x + t->e2.x) / 3.0)
+                 : (ax == 1) ? (t->v0.y + (t->e1.y + t->e2.y) / 3.0)
+                             : (t->v0.z + (t->e1.z + t->e2.z) / 3.0);
+        if (c < mid) ++i;
+        else { --j; uint32_t tmp = a->order[i]; a->order[i] = a->order[j]; a->order[j] = tmp; }
+    }
+    uint32_t lc = i - start;
+    if (lc == 0 || lc == count) lc = count / 2u;
+    nd->count = 0;
+    uint32_t l = pt_bvh_build(a, start, lc);
+    uint32_t r = pt_bvh_build(a, start + lc, count - lc);
+    a->nodes[nid].left = l;
+    a->nodes[nid].right = r;
+    return nid;
+}
+
+static bool pt_accel_build(pt_accel_t *a, bobc_ctx_t *ctx, const bobc_scene_t *scene) {
+    memset(a, 0, sizeof(*a));
+    a->ctx = ctx;
+    a->simd_tier = ctx->simd_tier;
+    for (int i = 0; i <= 256; ++i) {
+        a->sky_pow_lut[i] = pow((double)i / 256.0, 0.6);
+    }
+    if (scene->world.has_sun) {
+        a->sun_dir_norm = v3_norm(v3(scene->world.sun_dir[0], scene->world.sun_dir[1], scene->world.sun_dir[2]));
+    }
+    if (scene->part_count > 0) {
+        a->part_count = scene->part_count;
+        a->part_c1 = (bobc_v3 *)bobc_calloc(ctx, scene->part_count, sizeof(bobc_v3));
+        a->part_c2 = (bobc_v3 *)bobc_calloc(ctx, scene->part_count, sizeof(bobc_v3));
+        if (!a->part_c1 || !a->part_c2) return false;
+        for (size_t pi = 0; pi < scene->part_count; ++pi) {
+            if (!scene->parts[pi].mesh) continue;
+            const bobc_material_t *m = &scene->parts[pi].mesh->mat;
+            a->part_c1[pi] = v3(pow((double)m->color[0], 2.2), pow((double)m->color[1], 2.2), pow((double)m->color[2], 2.2));
+            a->part_c2[pi] = v3(pow((double)m->color2[0], 2.2), pow((double)m->color2[1], 2.2), pow((double)m->color2[2], 2.2));
+        }
+    }
+    uint64_t total64 = 0;
+    for (size_t i = 0; i < scene->part_count; ++i) {
+        if (scene->parts[i].mesh) total64 += scene->parts[i].mesh->tri_count;
+    }
+    if (total64 > (uint64_t)(UINT32_MAX / 4u)) return false;
+    uint32_t total = (uint32_t)total64;
+    double lo[3], hi[3];
+    bobc_scene_bounds(scene, lo, hi);
+    a->ground_z = lo[2] - 1e-4;
+    a->tri_count = total;
+    if (total == 0) return true;
+
+    pt_tri_t *raw_tris = (pt_tri_t *)bobc_alloc(ctx, (size_t)total * sizeof(pt_tri_t));
+    a->tris = raw_tris;
+    a->order = (uint32_t *)bobc_alloc(ctx, (size_t)total * sizeof(uint32_t));
+    a->node_cap = total * 2u + 4u;
+    a->nodes = (pt_bvh_node_t *)bobc_alloc(ctx, (size_t)a->node_cap * sizeof(pt_bvh_node_t));
+    if (!raw_tris || !a->order || !a->nodes) return false;
+
+    uint32_t dst = 0;
+    for (size_t pi = 0; pi < scene->part_count; ++pi) {
+        const bobc_mesh_t *m = scene->parts[pi].mesh;
+        if (!m) continue;
+        bobc_v3 *vnorm = NULL;
+        if (m->smooth_shading && m->vert_count > 0) {
+            vnorm = (bobc_v3 *)bobc_calloc(ctx, m->vert_count, sizeof(bobc_v3));
+            if (vnorm) {
+                for (uint32_t t = 0; t < m->tri_count; ++t) {
+                    uint32_t ia = m->i0[t], ib = m->i1[t], ic = m->i2[t];
+                    bobc_v3 p0 = v3(m->vx[ia], m->vy[ia], m->vz[ia]);
+                    bobc_v3 p1 = v3(m->vx[ib], m->vy[ib], m->vz[ib]);
+                    bobc_v3 p2 = v3(m->vx[ic], m->vy[ic], m->vz[ic]);
+                    bobc_v3 fn = v3_cross(v3_sub(p1, p0), v3_sub(p2, p0));
+                    vnorm[ia] = v3_add(vnorm[ia], fn);
+                    vnorm[ib] = v3_add(vnorm[ib], fn);
+                    vnorm[ic] = v3_add(vnorm[ic], fn);
+                }
+                for (uint32_t v = 0; v < m->vert_count; ++v) vnorm[v] = v3_norm(vnorm[v]);
+            }
+        }
+        for (uint32_t t = 0; t < m->tri_count; ++t) {
+            uint32_t ia = m->i0[t], ib = m->i1[t], ic = m->i2[t];
+            bobc_v3 p0 = v3(m->vx[ia], m->vy[ia], m->vz[ia]);
+            bobc_v3 p1 = v3(m->vx[ib], m->vy[ib], m->vz[ib]);
+            bobc_v3 p2 = v3(m->vx[ic], m->vy[ic], m->vz[ic]);
+            bobc_v3 e1 = v3_sub(p1, p0), e2 = v3_sub(p2, p0);
+            bobc_v3 fn = v3_norm(v3_cross(e1, e2));
+            raw_tris[dst].v0 = p0;
+            raw_tris[dst].e1 = e1;
+            raw_tris[dst].e2 = e2;
+            if (vnorm) {
+                raw_tris[dst].n0 = v3_dot(vnorm[ia], fn) > 0.3 ? vnorm[ia] : fn;
+                raw_tris[dst].n1 = v3_dot(vnorm[ib], fn) > 0.3 ? vnorm[ib] : fn;
+                raw_tris[dst].n2 = v3_dot(vnorm[ic], fn) > 0.3 ? vnorm[ic] : fn;
+                raw_tris[dst].smooth = 1u;
+            } else {
+                raw_tris[dst].n0 = raw_tris[dst].n1 = raw_tris[dst].n2 = fn;
+                raw_tris[dst].smooth = 0u;
+            }
+            raw_tris[dst].part_idx = (uint32_t)pi;
+            a->order[dst] = dst;
+            dst++;
+        }
+        if (vnorm) bobc_free(ctx, vnorm, m->vert_count * sizeof(bobc_v3));
+    }
+    pt_bvh_build(a, 0, total);
+
+    /* Compute 8-aligned padded SoA size across all BVH leaves so every leaf runs 100% in 8-wide AVX2 */
+    uint32_t soa_total = 0;
+    for (uint32_t ni = 0; ni < a->node_count; ++ni) {
+        if (a->nodes[ni].count > 0) {
+            soa_total += (a->nodes[ni].count + 7u) & ~7u;
+        }
+    }
+    if (soa_total == 0) soa_total = 8u;
+    pt_tri_t *reord = (pt_tri_t *)bobc_calloc(ctx, (size_t)soa_total, sizeof(pt_tri_t));
+    a->v0x = (float *)bobc_calloc(ctx, soa_total, sizeof(float));
+    a->v0y = (float *)bobc_calloc(ctx, soa_total, sizeof(float));
+    a->v0z = (float *)bobc_calloc(ctx, soa_total, sizeof(float));
+    a->e1x = (float *)bobc_calloc(ctx, soa_total, sizeof(float));
+    a->e1y = (float *)bobc_calloc(ctx, soa_total, sizeof(float));
+    a->e1z = (float *)bobc_calloc(ctx, soa_total, sizeof(float));
+    a->e2x = (float *)bobc_calloc(ctx, soa_total, sizeof(float));
+    a->e2y = (float *)bobc_calloc(ctx, soa_total, sizeof(float));
+    a->e2z = (float *)bobc_calloc(ctx, soa_total, sizeof(float));
+    if (!reord || !a->v0x || !a->v0y || !a->v0z || !a->e1x || !a->e1y || !a->e1z || !a->e2x || !a->e2y || !a->e2z) {
+        if (reord) bobc_free(ctx, reord, (size_t)soa_total * sizeof(pt_tri_t));
+        size_t flen = (size_t)soa_total * sizeof(float);
+        if (a->v0x) { bobc_free(ctx, a->v0x, flen); a->v0x = NULL; }
+        if (a->v0y) { bobc_free(ctx, a->v0y, flen); a->v0y = NULL; }
+        if (a->v0z) { bobc_free(ctx, a->v0z, flen); a->v0z = NULL; }
+        if (a->e1x) { bobc_free(ctx, a->e1x, flen); a->e1x = NULL; }
+        if (a->e1y) { bobc_free(ctx, a->e1y, flen); a->e1y = NULL; }
+        if (a->e1z) { bobc_free(ctx, a->e1z, flen); a->e1z = NULL; }
+        if (a->e2x) { bobc_free(ctx, a->e2x, flen); a->e2x = NULL; }
+        if (a->e2y) { bobc_free(ctx, a->e2y, flen); a->e2y = NULL; }
+        if (a->e2z) { bobc_free(ctx, a->e2z, flen); a->e2z = NULL; }
+        a->soa_count = 0;
+        return false;
+    }
+    a->soa_count = soa_total;
+    uint32_t cursor = 0;
+    for (uint32_t ni = 0; ni < a->node_count; ++ni) {
+        pt_bvh_node_t *nd = &a->nodes[ni];
+        if (nd->count == 0) continue;
+        uint32_t orig_start = nd->left;
+        uint32_t orig_cnt = nd->count;
+        uint32_t padded = (orig_cnt + 7u) & ~7u;
+        nd->left = cursor;
+        nd->count = padded; /* zeroed dummy lanes have e1=e2=0 => det=0 => never hit */
+        for (uint32_t k = 0; k < orig_cnt; ++k) {
+            const pt_tri_t *src = &raw_tris[a->order[orig_start + k]];
+            uint32_t di = cursor + k;
+            reord[di] = *src;
+            a->v0x[di] = (float)src->v0.x; a->v0y[di] = (float)src->v0.y; a->v0z[di] = (float)src->v0.z;
+            a->e1x[di] = (float)src->e1.x; a->e1y[di] = (float)src->e1.y; a->e1z[di] = (float)src->e1.z;
+            a->e2x[di] = (float)src->e2.x; a->e2y[di] = (float)src->e2.y; a->e2z[di] = (float)src->e2.z;
+        }
+        cursor += padded;
+    }
+    bobc_free(ctx, raw_tris, (size_t)total * sizeof(pt_tri_t));
+    a->tris = reord;
+    return true;
+}
+
+static void pt_accel_free(pt_accel_t *a) {
+    if (!a || !a->ctx) return;
+    size_t flen = (size_t)a->soa_count * sizeof(float);
+    if (a->tris) bobc_free(a->ctx, a->tris, (size_t)(a->soa_count ? a->soa_count : a->tri_count) * sizeof(pt_tri_t));
+    if (a->order) bobc_free(a->ctx, a->order, (size_t)a->tri_count * sizeof(uint32_t));
+    if (a->nodes) bobc_free(a->ctx, a->nodes, (size_t)a->node_cap * sizeof(pt_bvh_node_t));
+    if (a->v0x) bobc_free(a->ctx, a->v0x, flen);
+    if (a->v0y) bobc_free(a->ctx, a->v0y, flen);
+    if (a->v0z) bobc_free(a->ctx, a->v0z, flen);
+    if (a->e1x) bobc_free(a->ctx, a->e1x, flen);
+    if (a->e1y) bobc_free(a->ctx, a->e1y, flen);
+    if (a->e1z) bobc_free(a->ctx, a->e1z, flen);
+    if (a->e2x) bobc_free(a->ctx, a->e2x, flen);
+    if (a->e2y) bobc_free(a->ctx, a->e2y, flen);
+    if (a->e2z) bobc_free(a->ctx, a->e2z, flen);
+    if (a->part_c1) bobc_free(a->ctx, a->part_c1, a->part_count * sizeof(bobc_v3));
+    if (a->part_c2) bobc_free(a->ctx, a->part_c2, a->part_count * sizeof(bobc_v3));
+}
+
+static inline bool pt_aabb_hit_f32(
+    const pt_bvh_node_t *nd, const float ro[3], const float invd[3], float tmax, float *out_tmin)
+{
+    float tx1 = (nd->lo[0] - ro[0]) * invd[0], tx2 = (nd->hi[0] - ro[0]) * invd[0];
+    float tmin = tx1 < tx2 ? tx1 : tx2, tmx = tx1 > tx2 ? tx1 : tx2;
+    float ty1 = (nd->lo[1] - ro[1]) * invd[1], ty2 = (nd->hi[1] - ro[1]) * invd[1];
+    float tyn = ty1 < ty2 ? ty1 : ty2, tyx = ty1 > ty2 ? ty1 : ty2;
+    if (tyn > tmin) tmin = tyn;
+    if (tyx < tmx)  tmx  = tyx;
+    float tz1 = (nd->lo[2] - ro[2]) * invd[2], tz2 = (nd->hi[2] - ro[2]) * invd[2];
+    float tzn = tz1 < tz2 ? tz1 : tz2, tzx = tz1 > tz2 ? tz1 : tz2;
+    if (tzn > tmin) tmin = tzn;
+    if (tzx < tmx)  tmx  = tzx;
+    if (tmx >= 1e-4f && tmin <= tmax && tmin <= tmx) {
+        *out_tmin = tmin;
+        return true;
+    }
+    return false;
+}
+
+static bool pt_intersect(const pt_accel_t *a, bobc_v3 ro, bobc_v3 rd, double tmax,
+                         bool any_hit, double *out_t, bobc_v3 *out_n, int *out_part) {
+    if (a->node_count == 0) return false;
+    float rof[3] = { (float)ro.x, (float)ro.y, (float)ro.z };
+    float rdf[3] = { (float)rd.x, (float)rd.y, (float)rd.z };
+    float invd[3] = {
+        fabsf(rdf[0]) > 1e-12f ? 1.0f / rdf[0] : 1e12f,
+        fabsf(rdf[1]) > 1e-12f ? 1.0f / rdf[1] : 1e12f,
+        fabsf(rdf[2]) > 1e-12f ? 1.0f / rdf[2] : 1e12f
+    };
+    float best = (float)tmax;
+    float root_t = 0.0f;
+    if (!pt_aabb_hit_f32(&a->nodes[0], rof, invd, best, &root_t)) return false;
+
+    int32_t hit_tri = -1;
+    float hit_u = 0.0f, hit_v = 0.0f;
+    uint32_t stack[96];
+    float stack_t[96];
+    int sp = 0;
+    stack[sp] = 0; stack_t[sp] = root_t; sp++;
+
+    while (sp > 0) {
+        --sp;
+        if (stack_t[sp] > best) continue;
+        const pt_bvh_node_t *nd = &a->nodes[stack[sp]];
+        if (nd->count > 0) {
+            uint32_t off = nd->left;
+            float u = 0.0f, v = 0.0f;
+            int32_t local = bobc_simd_intersect_tris_f32(
+                a->simd_tier, rof, rdf,
+                a->v0x + off, a->v0y + off, a->v0z + off,
+                a->e1x + off, a->e1y + off, a->e1z + off,
+                a->e2x + off, a->e2y + off, a->e2z + off,
+                nd->count, &best, &u, &v, any_hit);
+            if (local >= 0) {
+                hit_tri = (int32_t)(off + (uint32_t)local);
+                hit_u = u; hit_v = v;
+                if (any_hit) return true;
+            }
+        } else {
+            float tl = 0.0f, tr = 0.0f;
+            bool hl = pt_aabb_hit_f32(&a->nodes[nd->left], rof, invd, best, &tl);
+            bool hr = pt_aabb_hit_f32(&a->nodes[nd->right], rof, invd, best, &tr);
+            if (hl && hr) {
+                /* Near-child-first ordering: push farther child first so nearer pops first */
+                if (tl < tr) {
+                    if (sp + 2 <= 96) {
+                        stack[sp] = nd->right; stack_t[sp] = tr; sp++;
+                        stack[sp] = nd->left;  stack_t[sp] = tl; sp++;
+                    }
+                } else {
+                    if (sp + 2 <= 96) {
+                        stack[sp] = nd->left;  stack_t[sp] = tl; sp++;
+                        stack[sp] = nd->right; stack_t[sp] = tr; sp++;
+                    }
+                }
+            } else if (hl && sp < 96) {
+                stack[sp] = nd->left; stack_t[sp] = tl; sp++;
+            } else if (hr && sp < 96) {
+                stack[sp] = nd->right; stack_t[sp] = tr; sp++;
+            }
+        }
+    }
+
+    if (hit_tri >= 0) {
+        const pt_tri_t *tr = &a->tris[hit_tri];
+        if (out_t) *out_t = (double)best;
+        if (out_part) *out_part = (int)tr->part_idx;
+        if (out_n) {
+            if (tr->smooth) {
+                double w = 1.0 - (double)hit_u - (double)hit_v;
+                *out_n = v3_norm(v3_add(v3_add(v3_mul(tr->n0, w), v3_mul(tr->n1, (double)hit_u)),
+                                        v3_mul(tr->n2, (double)hit_v)));
+            } else {
+                *out_n = tr->n0;
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
+static bobc_v3 eval_procedural_albedo(const pt_accel_t *acc, int part, const bobc_material_t *m, bobc_v3 p) {
+    bobc_v3 c1 = (part >= 0 && (size_t)part < acc->part_count && acc->part_c1)
+        ? acc->part_c1[part]
+        : v3(pow((double)m->color[0], 2.2), pow((double)m->color[1], 2.2), pow((double)m->color[2], 2.2));
+    if (m->shader == BOBC_SHADER_NONE) return c1;
+    bobc_v3 c2 = (part >= 0 && (size_t)part < acc->part_count && acc->part_c2)
+        ? acc->part_c2[part]
+        : v3(pow((double)m->color2[0], 2.2), pow((double)m->color2[1], 2.2), pow((double)m->color2[2], 2.2));
+    double sc = m->scale > 1e-4f ? (double)m->scale : 4.0;
+    if (m->shader == BOBC_SHADER_CHECKER) {
+        int parity = ((int)floor(p.x * sc) + (int)floor(p.y * sc) + (int)floor(p.z * sc)) & 1;
+        return parity ? c2 : c1;
+    }
+    if (m->shader == BOBC_SHADER_WOOD) {
+        double n = bobc_query_noise3(p.x * sc * 0.5, p.y * sc * 0.5, p.z * sc * 0.1, 7u);
+        double ring = 0.5 + 0.5 * sin((sqrt(p.x*p.x + p.y*p.y) * sc * 6.0) + n * 5.0);
+        return v3_lerp(c2, c1, ring);
+    }
+    if (m->shader == BOBC_SHADER_MARBLE) {
+        double n = bobc_query_noise3(p.x * sc, p.y * sc, p.z * sc, 13u);
+        double v = 0.5 + 0.5 * sin((p.x + p.y) * sc * 3.0 + n * 6.0);
+        return v3_lerp(c2, c1, v);
+    }
+    if (m->shader == BOBC_SHADER_NOISE || m->shader == BOBC_SHADER_BRICK) {
+        double n = bobc_query_noise3(p.x * sc, p.y * sc, p.z * sc, 29u);
+        return v3_lerp(c2, c1, 0.35 + 0.65 * n);
+    }
+    return c1;
+}
+
+static inline double sky_pow06_fast(const pt_accel_t *acc, double x) {
+    double f = bobc_clamp(x, 0.0, 1.0) * 256.0;
+    int i = (int)f;
+    if (i >= 256) return 1.0;
+    double frac = f - (double)i;
+    return acc->sky_pow_lut[i] + (acc->sky_pow_lut[i + 1] - acc->sky_pow_lut[i]) * frac;
+}
+
+static bobc_v3 eval_sky(const bobc_scene_t *scene, const pt_accel_t *acc, bobc_v3 rd) {
+    double z = bobc_clamp(rd.z, -1.0, 1.0);
+    bobc_v3 top = v3(scene->world.top[0], scene->world.top[1], scene->world.top[2]);
+    bobc_v3 hor = v3(scene->world.horizon[0], scene->world.horizon[1], scene->world.horizon[2]);
+    bobc_v3 bot = v3(scene->world.bottom[0], scene->world.bottom[1], scene->world.bottom[2]);
+    bobc_v3 col = (z >= 0.0) ? v3_lerp(hor, top, sky_pow06_fast(acc, z))
+                             : v3_lerp(hor, bot, sky_pow06_fast(acc, -z));
+    if (scene->world.has_sun) {
+        double d = v3_dot(rd, acc->sun_dir_norm);
+        if (d > 0.996) {
+            col = v3_add(col, v3(scene->world.sun_color[0] * scene->world.sun_strength * 4.0,
+                                 scene->world.sun_color[1] * scene->world.sun_strength * 4.0,
+                                 scene->world.sun_color[2] * scene->world.sun_strength * 4.0));
+        }
+    }
+    /* Studio 3-point softbox HDRI when no explicit lights (pre-normalized unit vectors!) */
+    if (scene->light_count == 0) {
+        static const bobc_v3 K1 = {  0.451122026074, -0.551371365202, 0.701745373893 };
+        static const bobc_v3 K2 = { -0.805387266257, -0.287638309377, 0.517748956879 };
+        static const bobc_v3 K3 = { -0.201763596267,  0.807054385069, 0.554849889735 };
+        if (v3_dot(rd, K1) > 0.85) col = v3_add(col, v3(2.6, 2.52, 2.38));
+        if (v3_dot(rd, K2) > 0.82) col = v3_add(col, v3(0.75, 0.88, 1.10));
+        if (v3_dot(rd, K3) > 0.90) col = v3_add(col, v3(1.4, 1.45, 1.55));
+    }
+    return col;
+}
+
+static bobc_v3 cosine_hemisphere(bobc_v3 n, uint32_t *rng) {
+    double r1 = rng_f(rng), r2 = rng_f(rng);
+    double phi = 2.0 * BOBC_PI * r1;
+    double sr2 = sqrt(r2);
+    double lx = cos(phi) * sr2, ly = sin(phi) * sr2, lz = sqrt(1.0 - r2);
+    bobc_v3 u = fabs(n.z) < 0.9 ? v3_norm(v3_cross(n, v3(0, 0, 1))) : v3_norm(v3_cross(n, v3(1, 0, 0)));
+    bobc_v3 v = v3_cross(n, u);
+    return v3_norm(v3_add(v3_add(v3_mul(u, lx), v3_mul(v, ly)), v3_mul(n, lz)));
+}
+
+static inline double schlick_fresnel(double cos_i, double f0) {
+    double m = bobc_clamp(1.0 - cos_i, 0.0, 1.0);
+    double m2 = m * m;
+    return f0 + (1.0 - f0) * m2 * m2 * m;
+}
+
+static bobc_v3 trace_ray(
+    const bobc_scene_t *scene, const pt_accel_t *acc, const bobc_render_opts_t *opts,
+    bobc_v3 ro, bobc_v3 rd, uint32_t *rng, bool *out_hit_any)
+{
+    bobc_v3 throughput = v3(1, 1, 1);
+    bobc_v3 radiance = v3(0, 0, 0);
+    uint32_t max_b = opts->max_bounces ? opts->max_bounces : 4u;
+    *out_hit_any = false;
+
+    for (uint32_t bounce = 0; bounce < max_b; ++bounce) {
+        double t = 1e30;
+        bobc_v3 n = v3(0, 0, 1);
+        int part = -1;
+        bool hit_mesh = pt_intersect(acc, ro, rd, 1e20, false, &t, &n, &part);
+        bool hit_ground = false;
+
+        if (opts->ground && !opts->transparent && rd.z < -1e-6) {
+            double tg = (acc->ground_z - ro.z) / rd.z;
+            if (tg > 1e-4 && tg < t) {
+                t = tg; n = v3(0, 0, 1); part = -1; hit_ground = true; hit_mesh = false;
+            }
+        }
+
+        if (!hit_mesh && !hit_ground) {
+            if (bounce == 0 && opts->transparent) break;
+            bobc_v3 sky = eval_sky(scene, acc, rd);
+            radiance = v3_add(radiance, v3(throughput.x * sky.x, throughput.y * sky.y, throughput.z * sky.z));
+            break;
+        }
+        if (bounce == 0) *out_hit_any = true;
+
+        bobc_v3 p = v3_add(ro, v3_mul(rd, t));
+        bool front_face = v3_dot(rd, n) < 0.0;
+        if (!front_face) n = v3_neg(n);
+
+        bobc_v3 albedo;
+        double metallic = 0.0, roughness = 0.6, trans = 0.0, ior = 1.5;
+        if (hit_ground) {
+            int chk = ((int)floor(p.x * 2.0) + (int)floor(p.y * 2.0)) & 1;
+            albedo = chk ? v3(0.46, 0.48, 0.51) : v3(0.52, 0.54, 0.57);
+            roughness = 0.78;
+        } else {
+            const bobc_material_t *mat = &scene->parts[part].mesh->mat;
+            albedo = eval_procedural_albedo(acc, part, mat, p);
+            metallic = mat->metallic;
+            roughness = bobc_clamp(mat->roughness, 0.02, 0.99);
+            trans = mat->transmission;
+            ior = mat->ior > 1.0 ? mat->ior : 1.5;
+            if (mat->emission > 0.0f) {
+                radiance = v3_add(radiance, v3(
+                    throughput.x * mat->emissive[0] * mat->emission,
+                    throughput.y * mat->emissive[1] * mat->emission,
+                    throughput.z * mat->emissive[2] * mat->emission));
+            }
+        }
+
+        /* Next-event estimation (direct lighting with fast early-out shadow rays) */
+        for (size_t li = 0; li < scene->light_count; ++li) {
+            const bobc_light_t *lt = &scene->lights[li];
+            bobc_v3 ldir;
+            double ldist = 1e15, atten = 1.0;
+            if (lt->kind == BOBC_LIGHT_SUN) {
+                ldir = v3_norm(v3(-lt->dir[0], -lt->dir[1], -lt->dir[2]));
+                atten = lt->power * 0.5;
+            } else {
+                bobc_v3 lp = v3(lt->at[0], lt->at[1], lt->at[2]);
+                if (lt->kind == BOBC_LIGHT_AREA && lt->size_w > 0.0) {
+                    lp.x += (rng_f(rng) - 0.5) * lt->size_w;
+                    lp.y += (rng_f(rng) - 0.5) * lt->size_h;
+                }
+                bobc_v3 to_l = v3_sub(lp, p);
+                double d2 = v3_len2(to_l);
+                ldist = sqrt(d2);
+                ldir = v3_mul(to_l, 1.0 / (ldist + 1e-12));
+                atten = lt->power / (4.0 * BOBC_PI * (d2 + 0.05));
+            }
+            double ndl = v3_dot(n, ldir);
+            if (ndl > 0.0) {
+                if (!pt_intersect(acc, v3_add(p, v3_mul(n, 2e-4)), ldir, ldist - 1e-3, true, NULL, NULL, NULL)) {
+                    double k = ndl * atten * (1.0 / BOBC_PI) * (1.0 - trans * 0.8);
+                    radiance.x += throughput.x * albedo.x * lt->color[0] * k;
+                    radiance.y += throughput.y * albedo.y * lt->color[1] * k;
+                    radiance.z += throughput.z * albedo.z * lt->color[2] * k;
+                }
+            }
+        }
+
+        /* Physically-based scatter: Dielectric glass (Fresnel R/T), Metallic GGX, or Dielectric Fresnel Specular + Diffuse */
+        bobc_v3 next_d;
+        double cos_i = bobc_clamp(-v3_dot(rd, n), 0.0, 1.0);
+        double u_sel = rng_f(rng);
+        double r0 = (ior - 1.0) / (ior + 1.0);
+        double f0_diel = r0 * r0;
+        double fresnel = schlick_fresnel(cos_i, f0_diel);
+
+        if (trans > 0.05 && u_sel < trans) {
+            double eta = front_face ? (1.0 / ior) : ior;
+            double sin2_t = eta * eta * (1.0 - cos_i * cos_i);
+            if (sin2_t > 1.0 || rng_f(rng) < fresnel) {
+                next_d = v3_sub(rd, v3_mul(n, 2.0 * v3_dot(rd, n)));
+                ro = v3_add(p, v3_mul(n, 2e-4));
+            } else {
+                next_d = v3_norm(v3_add(v3_mul(rd, eta), v3_mul(n, eta * cos_i - sqrt(1.0 - sin2_t))));
+                ro = v3_sub(p, v3_mul(n, 2e-4));
+                throughput = v3(throughput.x * (0.15 + 0.85 * albedo.x),
+                                throughput.y * (0.15 + 0.85 * albedo.y),
+                                throughput.z * (0.15 + 0.85 * albedo.z));
+            }
+        } else if (metallic > 0.05 && u_sel < metallic) {
+            bobc_v3 refl = v3_sub(rd, v3_mul(n, 2.0 * v3_dot(rd, n)));
+            bobc_v3 fuzz = cosine_hemisphere(n, rng);
+            next_d = v3_norm(v3_lerp(refl, fuzz, roughness * roughness));
+            ro = v3_add(p, v3_mul(n, 2e-4));
+            throughput = v3(throughput.x * albedo.x, throughput.y * albedo.y, throughput.z * albedo.z);
+        } else if (!hit_ground && rng_f(rng) < fresnel * (1.0 - 0.5 * roughness)) {
+            /* Dielectric Fresnel specular reflection (plastic / ceramic / clearcoat highlight) */
+            bobc_v3 refl = v3_sub(rd, v3_mul(n, 2.0 * v3_dot(rd, n)));
+            bobc_v3 fuzz = cosine_hemisphere(n, rng);
+            next_d = v3_norm(v3_lerp(refl, fuzz, roughness * roughness));
+            ro = v3_add(p, v3_mul(n, 2e-4));
+        } else {
+            next_d = cosine_hemisphere(n, rng);
+            ro = v3_add(p, v3_mul(n, 2e-4));
+            throughput = v3(throughput.x * albedo.x, throughput.y * albedo.y, throughput.z * albedo.z);
+        }
+        rd = next_d;
+
+        /* Russian roulette after bounce 2 */
+        if (bounce >= 2) {
+            double p_rr = throughput.x > throughput.y ? (throughput.x > throughput.z ? throughput.x : throughput.z)
+                                                      : (throughput.y > throughput.z ? throughput.y : throughput.z);
+            p_rr = bobc_clamp(p_rr, 0.1, 0.95);
+            if (rng_f(rng) > p_rr) break;
+            throughput = v3_mul(throughput, 1.0 / p_rr);
+        }
+    }
+    return radiance;
+}
+
+/* Resumable single-tile path tracer (for WASM Web Workers & progressive rendering) */
+static void render_pt_tile(
+    const bobc_scene_t *scene, const pt_accel_t *acc, const bobc_render_opts_t *opts,
+    const bobc_camera_t *cam, bobc_job_t *job,
+    uint32_t tx0, uint32_t ty0, uint32_t tw, uint32_t th,
+    uint32_t s_start, uint32_t s_count,
+    float *accum_hdr)
+{
+    uint32_t W = opts->width, H = opts->height;
+    bobc_v3 eye = v3(cam->eye[0], cam->eye[1], cam->eye[2]);
+    bobc_v3 look = v3(cam->look[0], cam->look[1], cam->look[2]);
+    bobc_v3 up_ref = v3(cam->up[0], cam->up[1], cam->up[2]);
+    if (v3_len2(up_ref) < 1e-9) up_ref = v3(0, 0, 1);
+    bobc_v3 fwd = v3_norm(v3_sub(look, eye));
+    if (fabs(v3_dot(fwd, up_ref)) > 0.995) up_ref = v3(0, 1, 0);
+    bobc_v3 right = v3_norm(v3_cross(fwd, up_ref));
+    bobc_v3 up = v3_norm(v3_cross(right, fwd));
+    double tan_hf = tan(bobc_deg2rad((cam->fov_deg > 5.0 ? cam->fov_deg : 38.0) * 0.5));
+    double aspect = (double)W / (double)(H ? H : 1u);
+
+    for (uint32_t y = ty0; y < ty0 + th && y < H; ++y) {
+        if (job && bobc_job_is_canceled(job)) return;
+        for (uint32_t x = tx0; x < tx0 + tw && x < W; ++x) {
+            size_t idx = (size_t)y * W + x;
+            float r_acc = (s_start > 0) ? accum_hdr[idx * 4 + 0] * (float)s_start : 0.0f;
+            float g_acc = (s_start > 0) ? accum_hdr[idx * 4 + 1] * (float)s_start : 0.0f;
+            float b_acc = (s_start > 0) ? accum_hdr[idx * 4 + 2] * (float)s_start : 0.0f;
+            float a_acc = (s_start > 0) ? accum_hdr[idx * 4 + 3] * (float)s_start : 0.0f;
+
+            for (uint32_t s = 0; s < s_count; ++s) {
+                uint32_t rng = (x * 1973u + y * 9277u + (s_start + s) * 26699u + opts->seed * 911u) | 1u;
+                double u = (((double)x + rng_f(&rng)) / (double)W) * 2.0 - 1.0;
+                double v = 1.0 - (((double)y + rng_f(&rng)) / (double)H) * 2.0;
+                bobc_v3 rd = v3_norm(v3_add(fwd, v3_add(v3_mul(right, u * tan_hf * aspect), v3_mul(up, v * tan_hf))));
+                bool hit = false;
+                bobc_v3 rad = trace_ray(scene, acc, opts, eye, rd, &rng, &hit);
+                /* Clamp fireflies */
+                if (rad.x > 10.0) rad.x = 10.0;
+                if (rad.y > 10.0) rad.y = 10.0;
+                if (rad.z > 10.0) rad.z = 10.0;
+                r_acc += (float)rad.x; g_acc += (float)rad.y; b_acc += (float)rad.z;
+                a_acc += (opts->transparent && !hit) ? 0.0f : 1.0f;
+            }
+            uint32_t denom = s_start + s_count;
+            float inv = denom > 0 ? (1.0f / (float)denom) : 1.0f;
+            accum_hdr[idx * 4 + 0] = r_acc * inv;
+            accum_hdr[idx * 4 + 1] = g_acc * inv;
+            accum_hdr[idx * 4 + 2] = b_acc * inv;
+            accum_hdr[idx * 4 + 3] = a_acc * inv;
+        }
+    }
+}
+
+/* Optional 3x3 edge-preserving bilateral denoiser */
+static void bilateral_denoise(bobc_ctx_t *ctx, float *hdr, uint32_t w, uint32_t h) {
+    size_t npix = (size_t)w * h;
+    float *tmp = (float *)bobc_alloc(ctx, npix * 4u * sizeof(float));
+    if (!tmp) return;
+    memcpy(tmp, hdr, npix * 4u * sizeof(float));
+    for (uint32_t y = 1; y + 1 < h; ++y) {
+        for (uint32_t x = 1; x + 1 < w; ++x) {
+            size_t c = (size_t)y * w + x;
+            float cr = tmp[c*4+0], cg = tmp[c*4+1], cb = tmp[c*4+2];
+            float sr = 0, sg = 0, sb = 0, sw = 0;
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    size_t ni = (size_t)(y + dy) * w + (size_t)(x + dx);
+                    float nr = tmp[ni*4+0], ng = tmp[ni*4+1], nb = tmp[ni*4+2];
+                    float dr = nr - cr, dg = ng - cg, db = nb - cb;
+                    float wt = expf(-(dr*dr + dg*dg + db*db) * 18.0f - (float)(dx*dx + dy*dy) * 0.5f);
+                    sr += nr * wt; sg += ng * wt; sb += nb * wt; sw += wt;
+                }
+            }
+            if (sw > 1e-6f) {
+                hdr[c*4+0] = sr / sw; hdr[c*4+1] = sg / sw; hdr[c*4+2] = sb / sw;
+            }
+        }
+    }
+    bobc_free(ctx, tmp, npix * 4u * sizeof(float));
+}
+
+#ifndef BOBC_WASM_FREESTANDING
+typedef struct {
+    const bobc_scene_t *scene;
+    const pt_accel_t *acc;
+    const bobc_render_opts_t *opts;
+    const bobc_camera_t *cam;
+    bobc_job_t *job;
+    float *hdr;
+    uint32_t tiles_x, tiles_y, tile_sz;
+    uint32_t worker_id, num_workers;
+} pt_worker_arg_t;
+
+static void *pt_worker_fn(void *p) {
+    pt_worker_arg_t *a = (pt_worker_arg_t *)p;
+    uint32_t total = a->tiles_x * a->tiles_y;
+    for (uint32_t tid = a->worker_id; tid < total; tid += a->num_workers) {
+        if (a->job && bobc_job_is_canceled(a->job)) break;
+        uint32_t tx = (tid % a->tiles_x) * a->tile_sz;
+        uint32_t ty = (tid / a->tiles_x) * a->tile_sz;
+        render_pt_tile(a->scene, a->acc, a->opts, a->cam, a->job, tx, ty, a->tile_sz, a->tile_sz, 0, a->opts->spp, a->hdr);
+    }
+    return NULL;
+}
+#ifdef _WIN32
+static unsigned __stdcall pt_worker_fn_win(void *p) { pt_worker_fn(p); return 0u; }
+#endif
+#endif
+
+bobc_status_t bobc_render_pathtrace_rgba8(
+    bobc_ctx_t *ctx, const bobc_scene_t *scene, const bobc_render_opts_t *opts,
+    bobc_job_t *job, uint8_t *out_rgba8)
+{
+    uint32_t w = opts->width, h = opts->height;
+    size_t npix = 0;
+    if (!bobc_checked_mul_sz(w, h, &npix)) return BOBC_ERR_OVERFLOW;
+    float *hdr = (float *)bobc_calloc(ctx, npix * 4u, sizeof(float));
+    if (!hdr) return BOBC_ERR_OOM;
+
+    pt_accel_t acc;
+    memset(&acc, 0, sizeof(acc));
+    if (!pt_accel_build(&acc, ctx, scene)) {
+        pt_accel_free(&acc);
+        bobc_free(ctx, hdr, npix * 4u * sizeof(float));
+        return BOBC_ERR_OOM;
+    }
+
+    bobc_camera_t cam;
+    if (opts->camera_override.valid) cam = opts->camera_override;
+    else bobc_scene_default_camera(scene, &cam);
+
+    uint32_t tsz = opts->tile_size >= 8 ? opts->tile_size : 32u;
+    uint32_t tiles_x = (w + tsz - 1u) / tsz;
+    uint32_t tiles_y = (h + tsz - 1u) / tsz;
+    uint32_t spp = opts->spp ? opts->spp : 8u;
+    bobc_render_opts_t ro = *opts; ro.spp = spp;
+
+#ifndef BOBC_WASM_FREESTANDING
+    uint32_t nthreads = opts->threads ? opts->threads : (ctx->budget.max_threads ? ctx->budget.max_threads : 4u);
+    if (nthreads > 8u) nthreads = 8u;
+    if (nthreads > 1u && tiles_x * tiles_y >= 4u) {
+        pt_worker_arg_t wa[8];
+#ifdef _WIN32
+        HANDLE th[8];
+        bool spawned[8] = { false };
+        for (uint32_t i = 0; i < nthreads; ++i) {
+            wa[i] = (pt_worker_arg_t){ scene, &acc, &ro, &cam, job, hdr, tiles_x, tiles_y, tsz, i, nthreads };
+            uintptr_t h_th = _beginthreadex(NULL, 0, pt_worker_fn_win, &wa[i], 0, NULL);
+            if (h_th != 0) { th[i] = (HANDLE)h_th; spawned[i] = true; }
+            else { pt_worker_fn(&wa[i]); }
+        }
+        for (uint32_t i = 0; i < nthreads; ++i) {
+            if (spawned[i]) { WaitForSingleObject(th[i], INFINITE); CloseHandle(th[i]); }
+        }
+#else
+        pthread_t th[8];
+        bool spawned[8] = { false };
+        for (uint32_t i = 0; i < nthreads; ++i) {
+            wa[i] = (pt_worker_arg_t){ scene, &acc, &ro, &cam, job, hdr, tiles_x, tiles_y, tsz, i, nthreads };
+            if (pthread_create(&th[i], NULL, pt_worker_fn, &wa[i]) == 0) {
+                spawned[i] = true;
+            } else {
+                pt_worker_fn(&wa[i]);
+            }
+        }
+        for (uint32_t i = 0; i < nthreads; ++i) {
+            if (spawned[i]) pthread_join(th[i], NULL);
+        }
+#endif
+    } else
+#endif
+    {
+        uint32_t total = tiles_x * tiles_y;
+        for (uint32_t tid = 0; tid < total; ++tid) {
+            if (job && bobc_job_is_canceled(job)) break;
+            uint32_t tx = (tid % tiles_x) * tsz;
+            uint32_t ty = (tid / tiles_x) * tsz;
+            render_pt_tile(scene, &acc, &ro, &cam, job, tx, ty, tsz, tsz, 0, spp, hdr);
+            if (job) {
+                float pf = (float)(tid + 1u) / (float)total;
+                uint32_t bits = 0; memcpy(&bits, &pf, sizeof(bits));
+                __atomic_store_n(&job->progress_bits, bits, __ATOMIC_RELAXED);
+                if (job->cb && !job->cb(job->cb_user, pf, "pathtrace")) bobc_job_cancel(job);
+            }
+        }
+    }
+
+    bool canceled = job && bobc_job_is_canceled(job);
+    if (!canceled) {
+        if (opts->denoise && spp >= 4) bilateral_denoise(ctx, hdr, w, h);
+        bobc_simd_tonemap_rgba8(ctx->simd_tier, hdr, out_rgba8, (uint32_t)npix, (float)opts->exposure, 1);
+    }
+
+    pt_accel_free(&acc);
+    bobc_free(ctx, hdr, npix * 4u * sizeof(float));
+    return canceled ? BOBC_ERR_CANCELED : BOBC_OK;
+}
+
+bobc_status_t bobc_render_tile_rgba8(
+    bobc_ctx_t *ctx,
+    const bobc_scene_t *scene,
+    const bobc_render_opts_t *opts,
+    uint32_t tile_x, uint32_t tile_y, uint32_t tile_w, uint32_t tile_h,
+    uint32_t sample_start, uint32_t sample_count,
+    float *accum_rgba_f32, uint8_t *out_rgba8)
+{
+    if (!ctx || !scene || !opts || !accum_rgba_f32 || !out_rgba8 || sample_count == 0) return BOBC_ERR_INVALID_ARG;
+    pt_accel_t acc;
+    memset(&acc, 0, sizeof(acc));
+    if (!pt_accel_build(&acc, ctx, scene)) { pt_accel_free(&acc); return BOBC_ERR_OOM; }
+    bobc_camera_t cam;
+    if (opts->camera_override.valid) cam = opts->camera_override;
+    else bobc_scene_default_camera(scene, &cam);
+
+    render_pt_tile(scene, &acc, opts, &cam, NULL, tile_x, tile_y, tile_w, tile_h, sample_start, sample_count, accum_rgba_f32);
+    /* Tonemap just the updated tile rows */
+    for (uint32_t y = tile_y; y < tile_y + tile_h && y < opts->height; ++y) {
+        uint32_t xend = tile_x + tile_w < opts->width ? tile_x + tile_w : opts->width;
+        uint32_t cnt = xend > tile_x ? (xend - tile_x) : 0;
+        size_t off = ((size_t)y * opts->width + tile_x) * 4u;
+        bobc_simd_tonemap_rgba8(ctx->simd_tier, accum_rgba_f32 + off, out_rgba8 + off, cnt, (float)opts->exposure, 1);
+    }
+    pt_accel_free(&acc);
+    return BOBC_OK;
+}

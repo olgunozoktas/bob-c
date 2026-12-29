@@ -1,0 +1,8 @@
+build/
+.git/
+formal/tla/states/
+formal/logs/
+dist/
+__pycache__/
+*.pyc
+.DS_Store

@@ -1,0 +1,61 @@
+-- Bob-C Kernel Formal Specification (AnTT)
+-- Adapted from Bndrwe/bob/kernel/specs/Lib.antt (MIT License)
+-- Links C23 implementations in:
+--   - src/core/checked.h (bobc_edge_pack, bobc_edge_flip, bobc_pad4, bobc_write_le32)
+--   - src/kernel/closed.c (bobc_kernel_check_closed)
+--   - src/kernel/glb_pack.c (bobc_kernel_pack_glb, bobc_glb_compute_total_size)
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, ltb, true, ℕ, ⊤,
+    ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌
+from native.List use get_or, replicate
+from std.List use Mem, Nodup
+
+-- 1. Directed Edge Packing & Reversal (mirrors src/core/checked.h)
+abbrev pub pack : ℕ → ℕ → ℕ
+pack a b = a * 4294967296 + b
+
+abbrev pub flip : ℕ → ℕ
+flip e = e % 4294967296 * 4294967296 + e / 4294967296
+
+-- 2. Triangle Mesh Edge Emission & Range Safety (mirrors src/kernel/closed.c)
+abbrev pub edges : List (List ℕ) → List ℕ
+edges [] = []
+edges (t ∷ rest) =
+  pack (get_or t 0 0) (get_or t 1 0) ∷
+  pack (get_or t 1 0) (get_or t 2 0) ∷
+  pack (get_or t 2 0) (get_or t 0 0) ∷
+  edges rest
+
+abbrev pub AllBelow : ℕ → List ℕ → Type 0
+AllBelow _ [] = ⊤
+AllBelow n (x ∷ rest) = (x < n) × AllBelow n rest
+
+abbrev pub InRange : ℕ → List (List ℕ) → Type 0
+InRange _ [] = ⊤
+InRange n (t ∷ rest) = AllBelow n t × InRange n rest
+
+abbrev pub Closed : ℕ → List (List ℕ) → Type 0
+Closed n tris =
+  InRange n tris × Nodup (edges tris)
+  × ((e : ℕ) → Mem e (edges tris) → Mem (flip e) (edges tris) × (flip e ≢ e))
+
+-- 3. glTF 2.0 Binary Container Layout (mirrors src/kernel/glb_pack.c)
+abbrev pub le32 : ℕ → List ℕ
+le32 v = [ v % 256, v / 256 % 256, v / 65536 % 256, v / 16777216 ]
+
+abbrev pub padding : ℕ → ℕ → List ℕ
+padding len fill = replicate ((4 - len % 4) % 4) fill
+
+abbrev pub glb : List ℕ → List ℕ → Option (List ℕ)
+glb json bin =
+  let j = json ++ padding (length json) 32 in
+  let b = bin ++ padding (length bin) 0 in
+  let empty = eqb (length b) 0 in
+  let size = 20 + length j + cond empty 0 (8 + length b) in
+  cond (ltb 4000000000 (length json) || ltb 4000000000 (length bin)) None
+    (cond (ltb 4294967295 size) None
+      (Some (le32 1179937895 ++ le32 2 ++ le32 size
+        ++ le32 (length j) ++ le32 1313821514 ++ j
+        ++ cond empty [] (le32 (length b) ++ le32 5130562 ++ b))))

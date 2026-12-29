@@ -1,0 +1,312 @@
+CBMC version 5.95.1 (cbmc-5.95.1) 64-bit x86_64 linux
+Parsing /home/antigravity/bob-c/formal/cbmc/verify_kernel.c
+Parsing /home/antigravity/bob-c/src/kernel/glb_pack.c
+Converting
+Type-checking glb_pack
+Type-checking verify_kernel
+Generating GOTO Program
+Adding CPROVER library (x86_64)
+Removal of function pointers and virtual functions
+file /home/antigravity/bob-c/formal/cbmc/verify_kernel.c line 40 function bobc_writer_write_all: replacing function pointer by 1 possible targets
+Generic Property Instrumentation
+Running with 8 object bits, 56 offset bits (default)
+Starting Bounded Model Checking
+Unwinding loop cbmc_sink_write.0 iteration 1 file /home/antigravity/bob-c/formal/cbmc/verify_kernel.c line 29 function cbmc_sink_write thread 0
+Unwinding loop cbmc_sink_write.0 iteration 2 file /home/antigravity/bob-c/formal/cbmc/verify_kernel.c line 29 function cbmc_sink_write thread 0
+Unwinding loop cbmc_sink_write.0 iteration 3 file /home/antigravity/bob-c/formal/cbmc/verify_kernel.c line 29 function cbmc_sink_write thread 0
+Unwinding loop cbmc_sink_write.0 iteration 4 file /home/antigravity/bob-c/formal/cbmc/verify_kernel.c line 29 function cbmc_sink_write thread 0
+Unwinding loop cbmc_sink_write.0 iteration 5 file /home/antigravity/bob-c/formal/cbmc/verify_kernel.c line 29 function cbmc_sink_write thread 0
+Unwinding loop cbmc_sink_write.0 iteration 6 file /home/antigravity/bob-c/formal/cbmc/verify_kernel.c line 29 function cbmc_sink_write thread 0
+Unwinding loop cbmc_sink_write.0 iteration 7 file /home/antigravity/bob-c/formal/cbmc/verify_kernel.c line 29 function cbmc_sink_write thread 0
+Unwinding loop cbmc_sink_write.0 iteration 8 file /home/antigravity/bob-c/formal/cbmc/verify_kernel.c line 29 function cbmc_sink_write thread 0
+Unwinding loop cbmc_sink_write.0 iteration 9 file /home/antigravity/bob-c/formal/cbmc/verify_kernel.c line 29 function cbmc_sink_write thread 0
+Unwinding loop cbmc_sink_write.0 iteration 10 file /home/antigravity/bob-c/formal/cbmc/verify_kernel.c line 29 function cbmc_sink_write thread 0
+Unwinding loop cbmc_sink_write.0 iteration 11 file /home/antigravity/bob-c/formal/cbmc/verify_kernel.c line 29 function cbmc_sink_write thread 0
+Unwinding loop cbmc_sink_write.0 iteration 12 file /home/antigravity/bob-c/formal/cbmc/verify_kernel.c line 29 function cbmc_sink_write thread 0
+Unwinding loop cbmc_sink_write.0 iteration 13 file /home/antigravity/bob-c/formal/cbmc/verify_kernel.c line 29 function cbmc_sink_write thread 0
+Unwinding loop cbmc_sink_write.0 iteration 14 file /home/antigravity/bob-c/formal/cbmc/verify_kernel.c line 29 function cbmc_sink_write thread 0
+Unwinding loop cbmc_sink_write.0 iteration 15 file /home/antigravity/bob-c/formal/cbmc/verify_kernel.c line 29 function cbmc_sink_write thread 0
+Unwinding loop cbmc_sink_write.0 iteration 16 file /home/antigravity/bob-c/formal/cbmc/verify_kernel.c line 29 function cbmc_sink_write thread 0
+Unwinding loop cbmc_sink_write.0 iteration 17 file /home/antigravity/bob-c/formal/cbmc/verify_kernel.c line 29 function cbmc_sink_write thread 0
+Unwinding loop cbmc_sink_write.0 iteration 18 file /home/antigravity/bob-c/formal/cbmc/verify_kernel.c line 29 function cbmc_sink_write thread 0
+Unwinding loop cbmc_sink_write.0 iteration 19 file /home/antigravity/bob-c/formal/cbmc/verify_kernel.c line 29 function cbmc_sink_write thread 0
+Unwinding loop cbmc_sink_write.0 iteration 20 file /home/antigravity/bob-c/formal/cbmc/verify_kernel.c line 29 function cbmc_sink_write thread 0
+Runtime Symex: 0.0839799s
+size of program expression: 1117 steps
+simple slicing removed 26 assignments
+Generated 978 VCC(s), 43 remaining after simplification
+Runtime Postprocess Equation: 0.000187738s
+Passing problem to propositional reduction
+converting SSA
+Runtime Convert SSA: 0.0175022s
+Running propositional reduction
+Post-processing
+Runtime Post-process: 5.238e-06s
+Solving with MiniSAT 2.2.1 with simplifier
+16488 variables, 20571 clauses
+SAT checker: instance is UNSATISFIABLE
+Runtime Solver: 0.148009s
+Runtime decision procedure: 0.165811s
+
+** Results:
+/home/antigravity/bob-c/formal/cbmc/verify_kernel.c function bobc_writer_write_all
+[bobc_writer_write_all.pointer_dereference.1] line 38 dereference failure: pointer NULL in w->write: SUCCESS
+[bobc_writer_write_all.pointer_dereference.2] line 38 dereference failure: pointer invalid in w->write: SUCCESS
+[bobc_writer_write_all.pointer_dereference.3] line 38 dereference failure: deallocated dynamic object in w->write: SUCCESS
+[bobc_writer_write_all.pointer_dereference.4] line 38 dereference failure: dead object in w->write: SUCCESS
+[bobc_writer_write_all.pointer_dereference.5] line 38 dereference failure: pointer outside object bounds in w->write: SUCCESS
+[bobc_writer_write_all.pointer_dereference.6] line 38 dereference failure: invalid integer address in w->write: SUCCESS
+[bobc_writer_write_all.pointer_dereference.7] line 40 dereference failure: pointer NULL in w->write: SUCCESS
+[bobc_writer_write_all.pointer_dereference.8] line 40 dereference failure: pointer invalid in w->write: SUCCESS
+[bobc_writer_write_all.pointer_dereference.9] line 40 dereference failure: deallocated dynamic object in w->write: SUCCESS
+[bobc_writer_write_all.pointer_dereference.10] line 40 dereference failure: dead object in w->write: SUCCESS
+[bobc_writer_write_all.pointer_dereference.11] line 40 dereference failure: pointer outside object bounds in w->write: SUCCESS
+[bobc_writer_write_all.pointer_dereference.12] line 40 dereference failure: invalid integer address in w->write: SUCCESS
+[bobc_writer_write_all.pointer_dereference.13] line 40 dereference failure: pointer NULL in w->write: SUCCESS
+[bobc_writer_write_all.pointer_dereference.14] line 40 dereference failure: pointer invalid in w->write: SUCCESS
+[bobc_writer_write_all.pointer_dereference.15] line 40 dereference failure: deallocated dynamic object in w->write: SUCCESS
+[bobc_writer_write_all.pointer_dereference.16] line 40 dereference failure: dead object in w->write: SUCCESS
+[bobc_writer_write_all.pointer_dereference.17] line 40 dereference failure: pointer outside object bounds in w->write: SUCCESS
+[bobc_writer_write_all.pointer_dereference.18] line 40 dereference failure: invalid integer address in w->write: SUCCESS
+[bobc_writer_write_all.pointer_dereference.19] line 40 dereferenced function pointer must be cbmc_sink_write: SUCCESS
+[bobc_writer_write_all.pointer_dereference.20] line 40 dereference failure: pointer NULL in w->user_data: SUCCESS
+[bobc_writer_write_all.pointer_dereference.21] line 40 dereference failure: pointer invalid in w->user_data: SUCCESS
+[bobc_writer_write_all.pointer_dereference.22] line 40 dereference failure: deallocated dynamic object in w->user_data: SUCCESS
+[bobc_writer_write_all.pointer_dereference.23] line 40 dereference failure: dead object in w->user_data: SUCCESS
+[bobc_writer_write_all.pointer_dereference.24] line 40 dereference failure: pointer outside object bounds in w->user_data: SUCCESS
+[bobc_writer_write_all.pointer_dereference.25] line 40 dereference failure: invalid integer address in w->user_data: SUCCESS
+
+/home/antigravity/bob-c/formal/cbmc/verify_kernel.c function cbmc_sink_write
+[cbmc_sink_write.pointer_dereference.1] line 28 dereference failure: pointer NULL in s->written: SUCCESS
+[cbmc_sink_write.pointer_dereference.2] line 28 dereference failure: pointer invalid in s->written: SUCCESS
+[cbmc_sink_write.pointer_dereference.3] line 28 dereference failure: deallocated dynamic object in s->written: SUCCESS
+[cbmc_sink_write.pointer_dereference.4] line 28 dereference failure: dead object in s->written: SUCCESS
+[cbmc_sink_write.pointer_dereference.5] line 28 dereference failure: pointer outside object bounds in s->written: SUCCESS
+[cbmc_sink_write.pointer_dereference.6] line 28 dereference failure: invalid integer address in s->written: SUCCESS
+[cbmc_sink_write.array_bounds.1] line 29 array.header_copy dynamic object upper bound in s->header_copy[(signed long int)i]: SUCCESS
+[cbmc_sink_write.overflow.1] line 29 arithmetic overflow on unsigned + in i + 1ul: SUCCESS
+[cbmc_sink_write.pointer_dereference.7] line 29 dereference failure: pointer NULL in s->header_copy: SUCCESS
+[cbmc_sink_write.pointer_dereference.8] line 29 dereference failure: pointer invalid in s->header_copy: SUCCESS
+[cbmc_sink_write.pointer_dereference.9] line 29 dereference failure: deallocated dynamic object in s->header_copy: SUCCESS
+[cbmc_sink_write.pointer_dereference.10] line 29 dereference failure: dead object in s->header_copy: SUCCESS
+[cbmc_sink_write.pointer_dereference.11] line 29 dereference failure: pointer outside object bounds in s->header_copy: SUCCESS
+[cbmc_sink_write.pointer_dereference.12] line 29 dereference failure: invalid integer address in s->header_copy: SUCCESS
+[cbmc_sink_write.pointer_dereference.13] line 29 dereference failure: pointer NULL in data[(signed long int)i]: SUCCESS
+[cbmc_sink_write.pointer_dereference.14] line 29 dereference failure: pointer invalid in data[(signed long int)i]: SUCCESS
+[cbmc_sink_write.pointer_dereference.15] line 29 dereference failure: deallocated dynamic object in data[(signed long int)i]: SUCCESS
+[cbmc_sink_write.pointer_dereference.16] line 29 dereference failure: dead object in data[(signed long int)i]: SUCCESS
+[cbmc_sink_write.pointer_dereference.17] line 29 dereference failure: pointer outside object bounds in data[(signed long int)i]: SUCCESS
+[cbmc_sink_write.pointer_dereference.18] line 29 dereference failure: invalid integer address in data[(signed long int)i]: SUCCESS
+[cbmc_sink_write.overflow.2] line 31 arithmetic overflow on unsigned + in s->written + len: SUCCESS
+[cbmc_sink_write.pointer_dereference.19] line 31 dereference failure: pointer NULL in s->written: SUCCESS
+[cbmc_sink_write.pointer_dereference.20] line 31 dereference failure: pointer invalid in s->written: SUCCESS
+[cbmc_sink_write.pointer_dereference.21] line 31 dereference failure: deallocated dynamic object in s->written: SUCCESS
+[cbmc_sink_write.pointer_dereference.22] line 31 dereference failure: dead object in s->written: SUCCESS
+[cbmc_sink_write.pointer_dereference.23] line 31 dereference failure: pointer outside object bounds in s->written: SUCCESS
+[cbmc_sink_write.pointer_dereference.24] line 31 dereference failure: invalid integer address in s->written: SUCCESS
+
+/home/antigravity/bob-c/formal/cbmc/verify_kernel.c function main
+[main.assertion.1] line 49 assertion f == bobc_edge_pack(b, a): SUCCESS
+[main.assertion.2] line 50 assertion bobc_edge_flip(f) == e: SUCCESS
+[main.assertion.3] line 51 assertion (f == e) == (a == b): SUCCESS
+[main.assertion.4] line 57 assertion p <= 3u: SUCCESS
+[main.assertion.5] line 58 assertion ((uint64_t)len + (uint64_t)p) % 4ULL == 0ULL: SUCCESS
+[main.overflow.1] line 58 arithmetic overflow on unsigned + in (uint64_t)len + (uint64_t)p: SUCCESS
+[main.assertion.6] line 65 assertion bobc_read_le32(buf) == v: SUCCESS
+[main.assertion.7] line 68 assertion bobc_read_le16(buf) == v16: SUCCESS
+[main.assertion.8] line 73 assertion usum >= u1 && usum >= u2: SUCCESS
+[main.assertion.9] line 74 assertion usum - u1 == u2: SUCCESS
+[main.overflow.2] line 74 arithmetic overflow on unsigned - in usum - u1: SUCCESS
+[main.assertion.10] line 76 assertion u2 > UINT64_MAX - u1: SUCCESS
+[main.overflow.3] line 76 arithmetic overflow on unsigned - in 18446744073709551615ul - u1: SUCCESS
+[main.assertion.11] line 80 assertion ssum >= s1 && ssum >= s2: SUCCESS
+[main.assertion.12] line 82 assertion s2 > SIZE_MAX - s1: SUCCESS
+[main.overflow.4] line 82 arithmetic overflow on unsigned - in 18446744073709551615ul - s1: SUCCESS
+[main.assertion.13] line 85 assertion bobc_checked_mul_sz(0u, SIZE_MAX, &sprod) && sprod == 0u: SUCCESS
+[main.assertion.14] line 86 assertion bobc_checked_mul_sz(SIZE_MAX, 1u, &sprod) && sprod == SIZE_MAX: SUCCESS
+[main.assertion.15] line 87 assertion !bobc_checked_mul_sz(SIZE_MAX, 2u, &sprod): SUCCESS
+[main.assertion.16] line 88 assertion bobc_checked_mul_sz(1024u, 24u, &sprod) && sprod == 24576u: SUCCESS
+[main.assertion.17] line 92 assertion bobc_checked_mul_u32(0u, UINT32_MAX, &prod) && prod == 0u: SUCCESS
+[main.assertion.18] line 93 assertion bobc_checked_mul_u32(UINT32_MAX, 1u, &prod) && prod == UINT32_MAX: SUCCESS
+[main.assertion.19] line 94 assertion bobc_checked_mul_u32(65535u, 65535u, &prod) && prod == 4294836225u: SUCCESS
+[main.assertion.20] line 95 assertion bobc_checked_mul_u32(65535u, 65536u, &prod) && prod == 4294901760u: SUCCESS
+[main.assertion.21] line 96 assertion !bobc_checked_mul_u32(65536u, 65536u, &prod): SUCCESS
+[main.assertion.22] line 97 assertion !bobc_checked_mul_u32(UINT32_MAX, 2u, &prod): SUCCESS
+[main.assertion.23] line 98 assertion !bobc_checked_mul_u32(100000u, 100000u, &prod): SUCCESS
+[main.assertion.24] line 105 assertion total >= 20ULL: SUCCESS
+[main.assertion.25] line 106 assertion (total & 3ULL) == 0ULL: SUCCESS
+[main.assertion.26] line 108 assertion (uint32_t)total == total: SUCCESS
+[main.assertion.27] line 117 assertion bobc_kernel_pack_glb(jsample, 4000000001u, bsample, 0u, &wr) == BOBC_ERR_OVERFLOW: SUCCESS
+[main.assertion.28] line 118 assertion bobc_kernel_pack_glb(jsample, 2500000000u, bsample, 2500000000u, &wr) == BOBC_ERR_OVERFLOW: SUCCESS
+[main.assertion.29] line 119 assertion bobc_kernel_pack_glb(jsample, 5u, bsample, 3u, &wr) == BOBC_OK: SUCCESS
+[main.assertion.30] line 120 assertion sink.written == bobc_glb_compute_total_size(5u, 3u): SUCCESS
+[main.assertion.31] line 121 assertion bobc_read_le32(sink.header_copy + 0) == 0x46546C67u: SUCCESS
+[main.assertion.32] line 122 assertion bobc_read_le32(sink.header_copy + 4) == 2u: SUCCESS
+[main.assertion.33] line 123 assertion bobc_read_le32(sink.header_copy + 8) == (uint32_t)sink.written: SUCCESS
+
+/home/antigravity/bob-c/src/core/checked.h function bobc_checked_add_sz
+[bobc_checked_add_sz.overflow.1] line 20 arithmetic overflow on unsigned - in 18446744073709551615ul - a: SUCCESS
+[bobc_checked_add_sz.overflow.2] line 21 arithmetic overflow on unsigned + in a + b: SUCCESS
+[bobc_checked_add_sz.pointer_dereference.1] line 21 dereference failure: pointer NULL in *out: SUCCESS
+[bobc_checked_add_sz.pointer_dereference.2] line 21 dereference failure: pointer invalid in *out: SUCCESS
+[bobc_checked_add_sz.pointer_dereference.3] line 21 dereference failure: deallocated dynamic object in *out: SUCCESS
+[bobc_checked_add_sz.pointer_dereference.4] line 21 dereference failure: dead object in *out: SUCCESS
+[bobc_checked_add_sz.pointer_dereference.5] line 21 dereference failure: pointer outside object bounds in *out: SUCCESS
+[bobc_checked_add_sz.pointer_dereference.6] line 21 dereference failure: invalid integer address in *out: SUCCESS
+
+/home/antigravity/bob-c/src/core/checked.h function bobc_checked_add_u64
+[bobc_checked_add_u64.overflow.1] line 32 arithmetic overflow on unsigned - in 18446744073709551615ul - a: SUCCESS
+[bobc_checked_add_u64.overflow.2] line 33 arithmetic overflow on unsigned + in a + b: SUCCESS
+[bobc_checked_add_u64.pointer_dereference.1] line 33 dereference failure: pointer NULL in *out: SUCCESS
+[bobc_checked_add_u64.pointer_dereference.2] line 33 dereference failure: pointer invalid in *out: SUCCESS
+[bobc_checked_add_u64.pointer_dereference.3] line 33 dereference failure: deallocated dynamic object in *out: SUCCESS
+[bobc_checked_add_u64.pointer_dereference.4] line 33 dereference failure: dead object in *out: SUCCESS
+[bobc_checked_add_u64.pointer_dereference.5] line 33 dereference failure: pointer outside object bounds in *out: SUCCESS
+[bobc_checked_add_u64.pointer_dereference.6] line 33 dereference failure: invalid integer address in *out: SUCCESS
+
+/home/antigravity/bob-c/src/core/checked.h function bobc_checked_mul_sz
+[bobc_checked_mul_sz.division-by-zero.1] line 26 division by zero in 18446744073709551615ul / a: SUCCESS
+[bobc_checked_mul_sz.overflow.1] line 27 arithmetic overflow on unsigned * in a * b: SUCCESS
+[bobc_checked_mul_sz.pointer_dereference.1] line 27 dereference failure: pointer NULL in *out: SUCCESS
+[bobc_checked_mul_sz.pointer_dereference.2] line 27 dereference failure: pointer invalid in *out: SUCCESS
+[bobc_checked_mul_sz.pointer_dereference.3] line 27 dereference failure: deallocated dynamic object in *out: SUCCESS
+[bobc_checked_mul_sz.pointer_dereference.4] line 27 dereference failure: dead object in *out: SUCCESS
+[bobc_checked_mul_sz.pointer_dereference.5] line 27 dereference failure: pointer outside object bounds in *out: SUCCESS
+[bobc_checked_mul_sz.pointer_dereference.6] line 27 dereference failure: invalid integer address in *out: SUCCESS
+
+/home/antigravity/bob-c/src/core/checked.h function bobc_checked_mul_u32
+[bobc_checked_mul_u32.overflow.1] line 38 arithmetic overflow on unsigned * in (uint64_t)a * (uint64_t)b: SUCCESS
+[bobc_checked_mul_u32.pointer_dereference.1] line 40 dereference failure: pointer NULL in *out: SUCCESS
+[bobc_checked_mul_u32.pointer_dereference.2] line 40 dereference failure: pointer invalid in *out: SUCCESS
+[bobc_checked_mul_u32.pointer_dereference.3] line 40 dereference failure: deallocated dynamic object in *out: SUCCESS
+[bobc_checked_mul_u32.pointer_dereference.4] line 40 dereference failure: dead object in *out: SUCCESS
+[bobc_checked_mul_u32.pointer_dereference.5] line 40 dereference failure: pointer outside object bounds in *out: SUCCESS
+[bobc_checked_mul_u32.pointer_dereference.6] line 40 dereference failure: invalid integer address in *out: SUCCESS
+
+/home/antigravity/bob-c/src/core/checked.h function bobc_pad4
+[bobc_pad4.overflow.1] line 60 arithmetic overflow on unsigned - in 4u - (len & 3u): SUCCESS
+[bobc_pad4.overflow.2] line 60 arithmetic overflow on unsigned - in 4u - (len$link1 & 3u): SUCCESS
+
+/home/antigravity/bob-c/src/core/checked.h function bobc_read_le16
+[bobc_read_le16.pointer_dereference.1] line 82 dereference failure: pointer NULL in src[(signed long int)0]: SUCCESS
+[bobc_read_le16.pointer_dereference.2] line 82 dereference failure: pointer invalid in src[(signed long int)0]: SUCCESS
+[bobc_read_le16.pointer_dereference.3] line 82 dereference failure: deallocated dynamic object in src[(signed long int)0]: SUCCESS
+[bobc_read_le16.pointer_dereference.4] line 82 dereference failure: dead object in src[(signed long int)0]: SUCCESS
+[bobc_read_le16.pointer_dereference.5] line 82 dereference failure: pointer outside object bounds in src[(signed long int)0]: SUCCESS
+[bobc_read_le16.pointer_dereference.6] line 82 dereference failure: invalid integer address in src[(signed long int)0]: SUCCESS
+[bobc_read_le16.pointer_dereference.7] line 82 dereference failure: pointer NULL in src[(signed long int)1]: SUCCESS
+[bobc_read_le16.pointer_dereference.8] line 82 dereference failure: pointer invalid in src[(signed long int)1]: SUCCESS
+[bobc_read_le16.pointer_dereference.9] line 82 dereference failure: deallocated dynamic object in src[(signed long int)1]: SUCCESS
+[bobc_read_le16.pointer_dereference.10] line 82 dereference failure: dead object in src[(signed long int)1]: SUCCESS
+[bobc_read_le16.pointer_dereference.11] line 82 dereference failure: pointer outside object bounds in src[(signed long int)1]: SUCCESS
+[bobc_read_le16.pointer_dereference.12] line 82 dereference failure: invalid integer address in src[(signed long int)1]: SUCCESS
+
+/home/antigravity/bob-c/src/core/checked.h function bobc_read_le32
+[bobc_read_le32.pointer_dereference.1] line 72 dereference failure: pointer NULL in src[(signed long int)0]: SUCCESS
+[bobc_read_le32.pointer_dereference.2] line 72 dereference failure: pointer invalid in src[(signed long int)0]: SUCCESS
+[bobc_read_le32.pointer_dereference.3] line 72 dereference failure: deallocated dynamic object in src[(signed long int)0]: SUCCESS
+[bobc_read_le32.pointer_dereference.4] line 72 dereference failure: dead object in src[(signed long int)0]: SUCCESS
+[bobc_read_le32.pointer_dereference.5] line 72 dereference failure: pointer outside object bounds in src[(signed long int)0]: SUCCESS
+[bobc_read_le32.pointer_dereference.6] line 72 dereference failure: invalid integer address in src[(signed long int)0]: SUCCESS
+[bobc_read_le32.pointer_dereference.7] line 72 dereference failure: pointer NULL in src[(signed long int)1]: SUCCESS
+[bobc_read_le32.pointer_dereference.8] line 72 dereference failure: pointer invalid in src[(signed long int)1]: SUCCESS
+[bobc_read_le32.pointer_dereference.9] line 72 dereference failure: deallocated dynamic object in src[(signed long int)1]: SUCCESS
+[bobc_read_le32.pointer_dereference.10] line 72 dereference failure: dead object in src[(signed long int)1]: SUCCESS
+[bobc_read_le32.pointer_dereference.11] line 72 dereference failure: pointer outside object bounds in src[(signed long int)1]: SUCCESS
+[bobc_read_le32.pointer_dereference.12] line 72 dereference failure: invalid integer address in src[(signed long int)1]: SUCCESS
+[bobc_read_le32.pointer_dereference.13] line 73 dereference failure: pointer NULL in src[(signed long int)2]: SUCCESS
+[bobc_read_le32.pointer_dereference.14] line 73 dereference failure: pointer invalid in src[(signed long int)2]: SUCCESS
+[bobc_read_le32.pointer_dereference.15] line 73 dereference failure: deallocated dynamic object in src[(signed long int)2]: SUCCESS
+[bobc_read_le32.pointer_dereference.16] line 73 dereference failure: dead object in src[(signed long int)2]: SUCCESS
+[bobc_read_le32.pointer_dereference.17] line 73 dereference failure: pointer outside object bounds in src[(signed long int)2]: SUCCESS
+[bobc_read_le32.pointer_dereference.18] line 73 dereference failure: invalid integer address in src[(signed long int)2]: SUCCESS
+[bobc_read_le32.pointer_dereference.19] line 73 dereference failure: pointer NULL in src[(signed long int)3]: SUCCESS
+[bobc_read_le32.pointer_dereference.20] line 73 dereference failure: pointer invalid in src[(signed long int)3]: SUCCESS
+[bobc_read_le32.pointer_dereference.21] line 73 dereference failure: deallocated dynamic object in src[(signed long int)3]: SUCCESS
+[bobc_read_le32.pointer_dereference.22] line 73 dereference failure: dead object in src[(signed long int)3]: SUCCESS
+[bobc_read_le32.pointer_dereference.23] line 73 dereference failure: pointer outside object bounds in src[(signed long int)3]: SUCCESS
+[bobc_read_le32.pointer_dereference.24] line 73 dereference failure: invalid integer address in src[(signed long int)3]: SUCCESS
+
+/home/antigravity/bob-c/src/core/checked.h function bobc_write_le16
+[bobc_write_le16.pointer_dereference.1] line 77 dereference failure: pointer NULL in dst[(signed long int)0]: SUCCESS
+[bobc_write_le16.pointer_dereference.2] line 77 dereference failure: pointer invalid in dst[(signed long int)0]: SUCCESS
+[bobc_write_le16.pointer_dereference.3] line 77 dereference failure: deallocated dynamic object in dst[(signed long int)0]: SUCCESS
+[bobc_write_le16.pointer_dereference.4] line 77 dereference failure: dead object in dst[(signed long int)0]: SUCCESS
+[bobc_write_le16.pointer_dereference.5] line 77 dereference failure: pointer outside object bounds in dst[(signed long int)0]: SUCCESS
+[bobc_write_le16.pointer_dereference.6] line 77 dereference failure: invalid integer address in dst[(signed long int)0]: SUCCESS
+[bobc_write_le16.pointer_dereference.7] line 78 dereference failure: pointer NULL in dst[(signed long int)1]: SUCCESS
+[bobc_write_le16.pointer_dereference.8] line 78 dereference failure: pointer invalid in dst[(signed long int)1]: SUCCESS
+[bobc_write_le16.pointer_dereference.9] line 78 dereference failure: deallocated dynamic object in dst[(signed long int)1]: SUCCESS
+[bobc_write_le16.pointer_dereference.10] line 78 dereference failure: dead object in dst[(signed long int)1]: SUCCESS
+[bobc_write_le16.pointer_dereference.11] line 78 dereference failure: pointer outside object bounds in dst[(signed long int)1]: SUCCESS
+[bobc_write_le16.pointer_dereference.12] line 78 dereference failure: invalid integer address in dst[(signed long int)1]: SUCCESS
+
+/home/antigravity/bob-c/src/core/checked.h function bobc_write_le32
+[bobc_write_le32.pointer_dereference.1] line 65 dereference failure: pointer NULL in dst[(signed long int)0]: SUCCESS
+[bobc_write_le32.pointer_dereference.2] line 65 dereference failure: pointer invalid in dst[(signed long int)0]: SUCCESS
+[bobc_write_le32.pointer_dereference.3] line 65 dereference failure: deallocated dynamic object in dst[(signed long int)0]: SUCCESS
+[bobc_write_le32.pointer_dereference.4] line 65 dereference failure: dead object in dst[(signed long int)0]: SUCCESS
+[bobc_write_le32.pointer_dereference.5] line 65 dereference failure: pointer outside object bounds in dst[(signed long int)0]: SUCCESS
+[bobc_write_le32.pointer_dereference.6] line 65 dereference failure: invalid integer address in dst[(signed long int)0]: SUCCESS
+[bobc_write_le32.pointer_dereference.25] line 65 dereference failure: pointer NULL in dst$link1[(signed long int)0]: SUCCESS
+[bobc_write_le32.pointer_dereference.26] line 65 dereference failure: pointer invalid in dst$link1[(signed long int)0]: SUCCESS
+[bobc_write_le32.pointer_dereference.27] line 65 dereference failure: deallocated dynamic object in dst$link1[(signed long int)0]: SUCCESS
+[bobc_write_le32.pointer_dereference.28] line 65 dereference failure: dead object in dst$link1[(signed long int)0]: SUCCESS
+[bobc_write_le32.pointer_dereference.29] line 65 dereference failure: pointer outside object bounds in dst$link1[(signed long int)0]: SUCCESS
+[bobc_write_le32.pointer_dereference.30] line 65 dereference failure: invalid integer address in dst$link1[(signed long int)0]: SUCCESS
+[bobc_write_le32.pointer_dereference.7] line 66 dereference failure: pointer NULL in dst[(signed long int)1]: SUCCESS
+[bobc_write_le32.pointer_dereference.8] line 66 dereference failure: pointer invalid in dst[(signed long int)1]: SUCCESS
+[bobc_write_le32.pointer_dereference.9] line 66 dereference failure: deallocated dynamic object in dst[(signed long int)1]: SUCCESS
+[bobc_write_le32.pointer_dereference.10] line 66 dereference failure: dead object in dst[(signed long int)1]: SUCCESS
+[bobc_write_le32.pointer_dereference.11] line 66 dereference failure: pointer outside object bounds in dst[(signed long int)1]: SUCCESS
+[bobc_write_le32.pointer_dereference.12] line 66 dereference failure: invalid integer address in dst[(signed long int)1]: SUCCESS
+[bobc_write_le32.pointer_dereference.31] line 66 dereference failure: pointer NULL in dst$link1[(signed long int)1]: SUCCESS
+[bobc_write_le32.pointer_dereference.32] line 66 dereference failure: pointer invalid in dst$link1[(signed long int)1]: SUCCESS
+[bobc_write_le32.pointer_dereference.33] line 66 dereference failure: deallocated dynamic object in dst$link1[(signed long int)1]: SUCCESS
+[bobc_write_le32.pointer_dereference.34] line 66 dereference failure: dead object in dst$link1[(signed long int)1]: SUCCESS
+[bobc_write_le32.pointer_dereference.35] line 66 dereference failure: pointer outside object bounds in dst$link1[(signed long int)1]: SUCCESS
+[bobc_write_le32.pointer_dereference.36] line 66 dereference failure: invalid integer address in dst$link1[(signed long int)1]: SUCCESS
+[bobc_write_le32.pointer_dereference.13] line 67 dereference failure: pointer NULL in dst[(signed long int)2]: SUCCESS
+[bobc_write_le32.pointer_dereference.14] line 67 dereference failure: pointer invalid in dst[(signed long int)2]: SUCCESS
+[bobc_write_le32.pointer_dereference.15] line 67 dereference failure: deallocated dynamic object in dst[(signed long int)2]: SUCCESS
+[bobc_write_le32.pointer_dereference.16] line 67 dereference failure: dead object in dst[(signed long int)2]: SUCCESS
+[bobc_write_le32.pointer_dereference.17] line 67 dereference failure: pointer outside object bounds in dst[(signed long int)2]: SUCCESS
+[bobc_write_le32.pointer_dereference.18] line 67 dereference failure: invalid integer address in dst[(signed long int)2]: SUCCESS
+[bobc_write_le32.pointer_dereference.37] line 67 dereference failure: pointer NULL in dst$link1[(signed long int)2]: SUCCESS
+[bobc_write_le32.pointer_dereference.38] line 67 dereference failure: pointer invalid in dst$link1[(signed long int)2]: SUCCESS
+[bobc_write_le32.pointer_dereference.39] line 67 dereference failure: deallocated dynamic object in dst$link1[(signed long int)2]: SUCCESS
+[bobc_write_le32.pointer_dereference.40] line 67 dereference failure: dead object in dst$link1[(signed long int)2]: SUCCESS
+[bobc_write_le32.pointer_dereference.41] line 67 dereference failure: pointer outside object bounds in dst$link1[(signed long int)2]: SUCCESS
+[bobc_write_le32.pointer_dereference.42] line 67 dereference failure: invalid integer address in dst$link1[(signed long int)2]: SUCCESS
+[bobc_write_le32.pointer_dereference.19] line 68 dereference failure: pointer NULL in dst[(signed long int)3]: SUCCESS
+[bobc_write_le32.pointer_dereference.20] line 68 dereference failure: pointer invalid in dst[(signed long int)3]: SUCCESS
+[bobc_write_le32.pointer_dereference.21] line 68 dereference failure: deallocated dynamic object in dst[(signed long int)3]: SUCCESS
+[bobc_write_le32.pointer_dereference.22] line 68 dereference failure: dead object in dst[(signed long int)3]: SUCCESS
+[bobc_write_le32.pointer_dereference.23] line 68 dereference failure: pointer outside object bounds in dst[(signed long int)3]: SUCCESS
+[bobc_write_le32.pointer_dereference.24] line 68 dereference failure: invalid integer address in dst[(signed long int)3]: SUCCESS
+[bobc_write_le32.pointer_dereference.43] line 68 dereference failure: pointer NULL in dst$link1[(signed long int)3]: SUCCESS
+[bobc_write_le32.pointer_dereference.44] line 68 dereference failure: pointer invalid in dst$link1[(signed long int)3]: SUCCESS
+[bobc_write_le32.pointer_dereference.45] line 68 dereference failure: deallocated dynamic object in dst$link1[(signed long int)3]: SUCCESS
+[bobc_write_le32.pointer_dereference.46] line 68 dereference failure: dead object in dst$link1[(signed long int)3]: SUCCESS
+[bobc_write_le32.pointer_dereference.47] line 68 dereference failure: pointer outside object bounds in dst$link1[(signed long int)3]: SUCCESS
+[bobc_write_le32.pointer_dereference.48] line 68 dereference failure: invalid integer address in dst$link1[(signed long int)3]: SUCCESS
+
+/home/antigravity/bob-c/src/kernel/glb_pack.c function bobc_glb_compute_total_size
+[bobc_glb_compute_total_size.overflow.1] line 20 arithmetic overflow on unsigned + in (uint64_t)json_len + j_pad: SUCCESS
+[bobc_glb_compute_total_size.overflow.2] line 21 arithmetic overflow on unsigned + in (uint64_t)bin_len + b_pad: SUCCESS
+[bobc_glb_compute_total_size.overflow.3] line 22 arithmetic overflow on unsigned + in 8ull + b_total: SUCCESS
+[bobc_glb_compute_total_size.overflow.4] line 23 arithmetic overflow on unsigned + in 12ull + 8ull + j_total: SUCCESS
+[bobc_glb_compute_total_size.overflow.5] line 23 arithmetic overflow on unsigned + in 12ull + 8ull + j_total + bin_chunk: SUCCESS
+
+/home/antigravity/bob-c/src/kernel/glb_pack.c function bobc_kernel_pack_glb
+[bobc_kernel_pack_glb.pointer_dereference.1] line 31 dereference failure: pointer NULL in writer->write: SUCCESS
+[bobc_kernel_pack_glb.pointer_dereference.2] line 31 dereference failure: pointer invalid in writer->write: SUCCESS
+[bobc_kernel_pack_glb.pointer_dereference.3] line 31 dereference failure: deallocated dynamic object in writer->write: SUCCESS
+[bobc_kernel_pack_glb.pointer_dereference.4] line 31 dereference failure: dead object in writer->write: SUCCESS
+[bobc_kernel_pack_glb.pointer_dereference.5] line 31 dereference failure: pointer outside object bounds in writer->write: SUCCESS
+[bobc_kernel_pack_glb.pointer_dereference.6] line 31 dereference failure: invalid integer address in writer->write: SUCCESS
+[bobc_kernel_pack_glb.overflow.1] line 40 arithmetic overflow on unsigned + in (uint64_t)json_len + (uint64_t)j_pad: SUCCESS
+[bobc_kernel_pack_glb.overflow.2] line 41 arithmetic overflow on unsigned + in (uint64_t)bin_len + (uint64_t)b_pad: SUCCESS
+
+** 0 of 231 failed (1 iterations)
+VERIFICATION SUCCESSFUL

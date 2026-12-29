@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bob-C — Local C23 & WebAssembly 3D Modeling Studio</title>
+<style>
+  :root {
+    --bg: #0f172a; --panel: #1e293b; --border: #334155;
+    --text: #f1f5f9; --muted: #94a3b8; --accent: #38bdf8;
+    --ok: #22c55e; --warn: #f59e0b; --err: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); display: flex; flex-direction: column; height: 100vh; }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: 0.02em; }
+  .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #0ea5e922; color: var(--accent); border: 1px solid #0ea5e955; }
+  .badge.ok { background: #22c55e22; color: var(--ok); border-color: #22c55e55; }
+  .badge.err { background: #ef444422; color: var(--err); border-color: #ef444455; }
+  select, button, input { background: #0f172a; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; font-size: 12px; cursor: pointer; }
+  button.primary { background: #0284c7; border-color: #38bdf8; font-weight: 600; }
+  button.danger { background: #991b1b; border-color: #ef4444; }
+  main { display: grid; grid-template-columns: 420px 1fr 310px; flex: 1; min-height: 0; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; grid-template-rows: 260px 320px auto; overflow-y: auto; } }
+  .pane { display: flex; flex-direction: column; border-right: 1px solid var(--border); min-height: 0; }
+  .pane-hd { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: #162033; border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 600; color: var(--muted); }
+  textarea { flex: 1; width: 100%; background: #0b1120; color: #e2e8f0; border: 0; padding: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; line-height: 1.5; resize: none; outline: none; }
+  .viewport-wrap { position: relative; flex: 1; display: flex; align-items: center; justify-content: center; background: #0b1222; overflow: hidden; }
+  canvas { max-width: 100%; max-height: 100%; cursor: grab; touch-action: none; border-radius: 4px; }
+  canvas:active { cursor: grabbing; }
+  .hud { position: absolute; left: 10px; bottom: 10px; background: #0f172acc; backdrop-filter: blur(6px); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; font-size: 11px; color: var(--muted); font-family: ui-monospace, monospace; }
+  .inspector { padding: 10px 12px; overflow-y: auto; flex: 1; font-size: 12px; }
+  .part-card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+  .diag { padding: 8px 12px; font-family: ui-monospace, monospace; font-size: 11.5px; border-top: 1px solid var(--border); background: #162033; max-height: 110px; overflow-y: auto; }
+  .diag.err { background: #450a0a; color: #fecaca; }
+  .exports { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px; border-top: 1px solid var(--border); }
+  .ref-box { border-top: 1px solid var(--border); padding: 8px 12px; max-height: 220px; overflow-y: auto; background: #0b1120; font-family: ui-monospace, monospace; font-size: 11px; white-space: pre-wrap; color: #cbd5e1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Bob-C Studio</h1>
+  <span id="tierBadge" class="badge">Loading WASM…</span>
+  <span id="revBadge" class="badge ok">Rev 0</span>
+  <select id="sampleSelect" aria-label="Sample Scene">
+    <option value="bracket">Bracket (4 Holes)</option>
+    <option value="plate160">160-Cut Plate</option>
+    <option value="gear">Involute Spur Gear</option>
+    <option value="mug">Coffee Mug</option>
+    <option value="pawn">Chess Pawn</option>
+    <option value="lbracket">L-Bracket</option>
+    <option value="enclosure">Beveled Enclosure</option>
+    <option value="subdiv">Catmull-Clark Blob</option>
+  </select>
+  <select id="viewSelect" aria-label="View Preset">
+    <option value="0">Orbit (Scene)</option>
+    <option value="7">2x2 Quad Studio</option>
+    <option value="1">Isometric</option>
+    <option value="2">Front (-Y)</option>
+    <option value="5">Right (+X)</option>
+    <option value="6">Top (+Z)</option>
+  </select>
+  <select id="modeSelect" aria-label="Render Mode">
+    <option value="0">Draft (Fast CPU)</option>
+    <option value="2">Wireframe</option>
+    <option value="3">Cross-Section</option>
+    <option value="1">Path Trace (PBR)</option>
+  </select>
+  <select id="backendSelect" aria-label="WASM Backend">
+    <option value="auto">WASM: Auto (SIMD128)</option>
+    <option value="scalar">WASM: Portable Scalar</option>
+  </select>
+  <button id="runBtn" class="primary">Run (Ctrl+Enter)</button>
+  <button id="cancelBtn" class="danger">Cancel</button>
+  <button id="copyJsonBtn" title="Copy structured scene report JSON for AI agents">Copy Agent JSON</button>
+</header>
+
+<main>
+  <section class="pane">
+    <div class="pane-hd">
+      <span>.pipe Script Editor (100% Local &amp; Offline)</span>
+      <span id="evalTime">—</span>
+    </div>
+    <textarea id="editor" spellcheck="false" aria-label="Bob-Pipe script editor"></textarea>
+    <div id="diagBox" class="diag">Ready. Zero server upload — everything runs locally in WebAssembly.</div>
+  </section>
+
+  <section class="pane">
+    <div class="pane-hd">
+      <span>Local WASM Viewport (Drag to Orbit, Wheel to Zoom)</span>
+      <span id="renderStatus">Idle</span>
+    </div>
+    <div class="viewport-wrap">
+      <canvas id="canvas" width="640" height="360"></canvas>
+      <div id="hud" class="hud">Backend: initializing…</div>
+    </div>
+    <div class="exports">
+      <button data-fmt="1" data-ext="glb" data-mime="model/gltf-binary">Export GLB</button>
+      <button data-fmt="3" data-ext="stl" data-mime="application/octet-stream">Export STL</button>
+      <button data-fmt="5" data-ext="obj" data-mime="text/plain">Export OBJ</button>
+      <button data-fmt="6" data-ext="3mf" data-mime="model/3mf">Export 3MF</button>
+      <button data-fmt="7" data-ext="step" data-mime="application/step">Export STEP</button>
+      <button data-fmt="16" data-ext="svg" data-mime="image/svg+xml">Blueprint SVG</button>
+      <button data-fmt="17" data-ext="png" data-mime="image/png">Render PNG</button>
+    </div>
+  </section>
+
+  <section class="pane" style="border-right:0">
+    <div class="pane-hd">
+      <span>Part Inspector &amp; Language Reference</span>
+      <input id="specSearch" type="search" placeholder="Search spec…" style="width:120px;padding:3px 6px">
+    </div>
+    <div id="inspector" class="inspector"></div>
+    <div id="refBox" class="ref-box">Loading language reference…</div>
+  </section>
+</main>
+
+<script type="module">
+const SAMPLES = {
+  bracket: `r = 0.5\nplate = box(4.0, 2.0, 0.4)\n  | bevel(vertical, 0.25, segs=6)\n  | cut(cyl(r, 0.6, segs=48))\n  | cut(cyl(0.22, 0.6, segs=24), at=[(1.4,0.5,0),(-1.4,0.5,0),(1.4,-0.5,0),(-1.4,-0.5,0)])\n  | mat("steel", metallic=1, roughness=0.25)\nlight("area", at=(-3,-4,5), look=(0,0,0), power=800, size=2)`,
+  plate160: `_hole = cyl(0.08, 0.5, segs=12)\n_pts = [(-7.5 + i * 1.0, -4.5 + j * 1.0, 0) for i in range(16) for j in range(10)]\nplate = box(17.0, 11.0, 0.2) | cut(_hole, at=_pts) | mat("aluminum")`,
+  gear: `spur = gear(18, module=0.18, h=0.35, bore=0.45) | mat("brass")`,
+  mug: `body = cyl(0.6, 1.4, segs=48, z0=0) | cut(cyl(0.48, 1.3, segs=48, z0=0.14))\nhandle = arc_tube(center=(0.55,0,0.7), rx=0.42, rz=0.27, start=-90, end=90, r=0.08)\nmug = body | add(handle) | mat("ceramic")`,
+  pawn: `body = revolve([(0.65,0.00),(0.65,0.20),(0.55,0.20),(0.28,0.70),(0.20,1.40),(0.36,1.40),(0.36,1.55),(0.20,1.55),(0.20,1.70)], segs=64)\nhead = sphere(0.38, at=(0,0,2.02))\npawn = body | add(head) | mat("walnut")`,
+  lbracket: `plate = box(2.0, 1.0, 0.4, at=(0, 0, -0.8))\nwall = box(0.4, 1.0, 2.0, at=(-0.8, 0, 0))\nh1 = cyl(0.25, 0.6, segs=32, at=(0.4, 0, -0.8))\nh2 = cyl(0.25, 0.6, segs=32, axis=x, at=(-0.8, 0, 0.4))\nbracket = plate | add(wall) | cut(h1) | cut(h2) | mat("red_plastic")`,
+  enclosure: `enclosure = box(2.4, 1.6, 1.0, z0=0) | bevel(vertical, 0.15, segs=3) | shell(0.15, open_top=true) | mat("blue_plastic")`,
+  subdiv: `blob = box(1, 1, 1) | add(box(0.5, 0.5, 1, at=(0,0,0.6))) | subsurf(2) | mat("ceramic")`
+};
+
+const editor = document.getElementById("editor");
+const canvas = document.getElementById("canvas");
+const ctx2d = canvas.getContext("2d");
+const tierBadge = document.getElementById("tierBadge");
+const revBadge = document.getElementById("revBadge");
+const diagBox = document.getElementById("diagBox");
+const evalTime = document.getElementById("evalTime");
+const renderStatus = document.getElementById("renderStatus");
+const hud = document.getElementById("hud");
+const inspector = document.getElementById("inspector");
+const refBox = document.getElementById("refBox");
+
+let worker = null;
+let rev = 0;
+let fullSpec = "";
+let orbitYaw = -0.75, orbitPitch = 0.55, orbitDist = 6.5;
+let dragging = false, lastX = 0, lastY = 0, pendingOrbit = false;
+let lastBlobUrl = null;
+let lastReport = null;
+
+function currentCam() {
+  const cp = Math.cos(orbitPitch), sp = Math.sin(orbitPitch);
+  return {
+    eye: [orbitDist * cp * Math.cos(orbitYaw), orbitDist * cp * Math.sin(orbitYaw), orbitDist * sp],
+    look: [0, 0, 0],
+    use: Number(document.getElementById("viewSelect").value) === 0
+  };
+}
+
+function bootWorker(preferSimd) {
+  if (worker) worker.terminate();
+  worker = new Worker("./worker.js");
+  worker.onmessage = (ev) => {
+    const m = ev.data;
+    if (m.type === "ready") {
+      tierBadge.textContent = `${m.tier} (${(m.wasmBytes/1024).toFixed(0)} KB)`;
+      fullSpec = m.spec;
+      refBox.textContent = fullSpec;
+      runEval();
+    } else if (m.type === "evaluated") {
+      if (m.rev !== rev) return;
+      evalTime.textContent = `${m.elapsedMs.toFixed(1)} ms`;
+      updateStats(m.stats);
+      if (m.report && m.report.ok) {
+        revBadge.textContent = `Valid Rev ${m.stats.validRev}`;
+        revBadge.className = "badge ok";
+        diagBox.className = "diag";
+        const warns = (m.report.warnings || []).join("\n");
+        diagBox.textContent = warns ? `Warnings:\n${warns}` : `OK — evaluated in ${m.elapsedMs.toFixed(1)} ms (cache hits: ${m.stats.cacheHits})`;
+        renderInspector(m.report);
+        triggerRender();
+      } else {
+        revBadge.textContent = `Showing Rev ${m.stats.validRev} (Edit Error)`;
+        revBadge.className = "badge err";
+        diagBox.className = "diag err";
+        diagBox.textContent = `Error line ${m.report.line || 1} col ${m.report.col || 1}: ${m.report.error || "eval failed"}${m.report.hint ? "\nHint: " + m.report.hint : ""}`;
+      }
+    } else if (m.type === "frame") {
+      if (m.rev !== rev) return;
+      const img = new ImageData(new Uint8ClampedArray(m.rgba), m.width, m.height);
+      if (canvas.width !== m.width || canvas.height !== m.height) { canvas.width = m.width; canvas.height = m.height; }
+      ctx2d.putImageData(img, 0, 0);
+      renderStatus.textContent = m.progress < 1 ? `${m.backend} ${(m.progress*100).toFixed(0)}%` : `${m.backend} ${m.elapsedMs ? m.elapsedMs.toFixed(1)+' ms' : 'done'}`;
+      if (m.stats) updateStats(m.stats);
+    } else if (m.type === "canceled") {
+      renderStatus.textContent = "Canceled";
+    } else if (m.type === "exported") {
+      if (lastBlobUrl) URL.revokeObjectURL(lastBlobUrl);
+      const blob = new Blob([m.bytes], { type: m.mime });
+      lastBlobUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = lastBlobUrl; a.download = m.filename; a.click();
+    } else if (m.type === "error") {
+      diagBox.className = "diag err"; diagBox.textContent = m.message;
+    }
+  };
+  worker.onerror = (err) => {
+    diagBox.className = "diag err";
+    diagBox.textContent = `Worker error: ${err.message || err}`;
+  };
+  worker.postMessage({ type: "init", preferSimd });
+}
+
+function updateStats(s) {
+  if (!s) return;
+  hud.textContent = `Backend: ${s.tier} | Peak: ${(s.peakBytes/1048576).toFixed(1)} MiB | Linear: ${(s.linearBytes/1048576).toFixed(0)} MiB | Cache hits: ${s.cacheHits}`;
+}
+
+function renderInspector(rep) {
+  lastReport = rep;
+  inspector.replaceChildren();
+  const parts = rep.parts || {};
+  for (const [name, p] of Object.entries(parts)) {
+    const div = document.createElement("div");
+    div.className = "part-card";
+
+    const title = document.createElement("strong");
+    title.textContent = name;
+    div.appendChild(title);
+    div.appendChild(document.createTextNode(" "));
+
+    const badge = document.createElement("span");
+    badge.className = `badge ${p.watertight ? "ok" : "err"}`;
+    badge.textContent = p.watertight ? "WT=ok" : "WT=NO";
+    div.appendChild(badge);
+    div.appendChild(document.createElement("br"));
+
+    const row1 = document.createTextNode(`Faces: ${p.faces} | Comp: ${p.components} | Genus: ${p.genus}`);
+    div.appendChild(row1);
+    div.appendChild(document.createElement("br"));
+
+    const wall = p.min_wall_thickness ? Number(p.min_wall_thickness).toFixed(3) : "\u2014";
+    const row2 = document.createTextNode(`Volume: ${Number(p.volume).toFixed(4)} | Wall~: ${wall} | Bores: ${p.bores ?? 0}`);
+    div.appendChild(row2);
+
+    inspector.appendChild(div);
+  }
+}
+
+function runEval() {
+  rev++;
+  worker.postMessage({ type: "eval", rev, source: editor.value, strict: true, critique: true });
+}
+
+function triggerRender() {
+  const mode = Number(document.getElementById("modeSelect").value);
+  const view = Number(document.getElementById("viewSelect").value);
+  worker.postMessage({ type: "render", rev, width: 640, height: 360, view, mode, spp: 8, cam: currentCam() });
+}
+
+editor.value = SAMPLES.bracket;
+document.getElementById("sampleSelect").addEventListener("change", (e) => {
+  editor.value = SAMPLES[e.target.value];
+  runEval();
+});
+document.getElementById("viewSelect").addEventListener("change", triggerRender);
+document.getElementById("modeSelect").addEventListener("change", triggerRender);
+document.getElementById("backendSelect").addEventListener("change", (e) => bootWorker(e.target.value === "auto"));
+document.getElementById("runBtn").addEventListener("click", runEval);
+document.getElementById("cancelBtn").addEventListener("click", () => worker.postMessage({ type: "cancel" }));
+document.getElementById("copyJsonBtn").addEventListener("click", async () => {
+  const payload = JSON.stringify({ script: editor.value, report: lastReport }, null, 2);
+  try {
+    await navigator.clipboard.writeText(payload);
+    diagBox.className = "diag";
+    diagBox.textContent = "Copied structured Agent JSON (script + geometric invariants) to clipboard.";
+  } catch {
+    diagBox.className = "diag";
+    diagBox.textContent = payload.slice(0, 600);
+  }
+});
+editor.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); runEval(); } });
+document.getElementById("specSearch").addEventListener("input", (e) => {
+  const q = e.target.value.trim().toLowerCase();
+  if (!q) { refBox.textContent = fullSpec; return; }
+  refBox.textContent = fullSpec.split("\n").filter(l => l.toLowerCase().includes(q)).join("\n") || "(no matching lines)";
+});
+
+document.querySelectorAll(".exports button").forEach(btn => {
+  btn.addEventListener("click", () => {
+    worker.postMessage({
+      type: "export",
+      fmtId: Number(btn.dataset.fmt),
+      filename: `bobc_model.${btn.dataset.ext}`,
+      mime: btn.dataset.mime,
+      sceneAll: true,
+      callouts: true
+    });
+  });
+});
+
+canvas.addEventListener("pointerdown", (e) => { dragging = true; lastX = e.clientX; lastY = e.clientY; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener("pointerup", () => { dragging = false; });
+canvas.addEventListener("pointermove", (e) => {
+  if (!dragging) return;
+  orbitYaw -= (e.clientX - lastX) * 0.01;
+  orbitPitch = Math.max(-1.4, Math.min(1.4, orbitPitch + (e.clientY - lastY) * 0.01));
+  lastX = e.clientX; lastY = e.clientY;
+  if (!pendingOrbit) {
+    pendingOrbit = true;
+    requestAnimationFrame(() => { pendingOrbit = false; triggerRender(); });
+  }
+});
+canvas.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  orbitDist = Math.max(1.2, Math.min(35.0, orbitDist * (e.deltaY > 0 ? 1.1 : 0.9)));
+  triggerRender();
+}, { passive: false });
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && worker) worker.postMessage({ type: "cancel" });
+});
+
+bootWorker(true);
+</script>
+</body>
+</html>

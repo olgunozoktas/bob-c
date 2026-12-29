@@ -1,0 +1,33 @@
+MIT License
+
+Copyright (c) 2026 Bob-C Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+Attribution & Third-Party Notices:
+- Bob-C is an independent portable ISO C23 / WebAssembly reimplementation of the
+  Bob 3D modeling, lighting, and rendering engine (https://github.com/Bndrwe/bob,
+  MIT License, pinned reference v1.3.3 / commit 7534cf796d80b7f8e25a39d527825c07d521bb35).
+- Compatibility features, craftsmanship diagnostics, CAD feature extraction,
+  orthographic blueprint callouts, GBNF grammar, and copy-on-write checkpoints
+  take inspiration from Sculta (https://github.com/wrong-nebula/sculta,
+  MIT License, pinned reference v0.6.0 / commit 933d7e1ba93dbe2df89582625d0ab3ccf46fffb8).
+- Formal kernel contracts adapt the Closed-solid and glTF-2.0 GLB layout
+  definitions from Bndrwe/bob/kernel/specs/Lib.antt (MIT License).

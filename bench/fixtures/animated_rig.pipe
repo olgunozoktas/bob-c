@@ -1,0 +1,2 @@
+rig = skeleton("biped", 1.7) | cycle("walk", t)
+torso = cyl(0.18, 0.65, segs=24, z0=0.85) | bind(rig, "spine")

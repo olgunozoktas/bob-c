@@ -1,0 +1,35 @@
+services:
+  native-test:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    entrypoint: ["/bin/bash", "-lc"]
+    command:
+      - |
+        ctest --test-dir /work/build/release --output-on-failure &&
+        ctest --test-dir /work/build/release-scalar --output-on-failure &&
+        /work/build/release/example_c_consumer &&
+        /work/build/release/example_cpp_consumer
+
+  web-test:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    entrypoint: ["/bin/bash", "-lc"]
+    command:
+      - |
+        bash /work/tools/build_wasm.sh &&
+        python3 -c '
+        import os, sys
+        for p in ("docs/index.html", "docs/worker.js", "docs/bobc_scalar.wasm", "docs/bobc_simd128.wasm"):
+            assert os.path.isfile(p) and os.path.getsize(p) > 0, f"missing {p}"
+        print("web-test static & wasm artifacts OK")
+        '
+
+  preview:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:8088:8088"
+    entrypoint: ["python3", "-m", "http.server", "8088", "--directory", "/work/docs", "--bind", "0.0.0.0"]

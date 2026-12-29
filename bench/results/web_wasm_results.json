@@ -1,0 +1,32 @@
+{
+  "cold_load_ms": 224.04,
+  "tier_simd_badge": "wasm-simd128 (313 KB)",
+  "eval_simd_text": "38.0 ms",
+  "hud_simd": "Backend: wasm-simd128 | Peak: 1.0 MiB | Linear: 16 MiB | Cache hits: 0",
+  "tier_scalar_badge": "wasm-scalar (318 KB)",
+  "eval_scalar_text": "7.2 ms",
+  "hud_scalar": "Backend: wasm-scalar | Peak: 1.0 MiB | Linear: 16 MiB | Cache hits: 0",
+  "canvas_nonzero_pixels": 230400,
+  "error_diag_shown": true,
+  "error_recovery_ms": 94.75,
+  "orbit_drag_total_ms": 106.0,
+  "cancel_ui_ms": 60.64,
+  "export_glb_bytes": 43944,
+  "export_svg_bytes": 233284,
+  "wasm_direct_bench": {
+    "simd128": {
+      "wasm_bytes": 320756,
+      "eval_p50_ms": 3.900000000372529,
+      "draft_640x360_p50_ms": 17.40000000037253,
+      "peak_bytes": 1227899
+    },
+    "scalar": {
+      "wasm_bytes": 325195,
+      "eval_p50_ms": 2.400000000372529,
+      "draft_640x360_p50_ms": 16.700000001117587,
+      "peak_bytes": 1227899
+    }
+  },
+  "console_errors": [],
+  "page_errors": []
+}

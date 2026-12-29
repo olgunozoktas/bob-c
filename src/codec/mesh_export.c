@@ -1,0 +1,886 @@
+#include "core/internal.h"
+
+/* =========================================================================
+ * Multi-Format 3D Exporters:
+ * GLB (via formally contracted bobc_kernel_pack_glb), glTF, STL (bin/ascii),
+ * OBJ, 3MF (valid stored ZIP + XML), STEP (AP214 faceted B-rep), USDA/USDZ,
+ * PLY, OFF, AMF, DAE (Collada), X3D, WRL (VRML), SVG
+ * ========================================================================= */
+
+static bobc_status_t w_str(bobc_writer_t *w, const char *s) {
+    return bobc_writer_write_all(w, (const uint8_t *)s, strlen(s));
+}
+
+static uint32_t zip_crc32(const uint8_t *data, size_t len) {
+    uint32_t c = 0xFFFFFFFFu;
+    for (size_t i = 0; i < len; ++i) {
+        c ^= data[i];
+        for (int k = 0; k < 8; ++k) c = (c & 1u) ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
+    }
+    return c ^ 0xFFFFFFFFu;
+}
+
+typedef struct {
+    const char *name;
+    const uint8_t *data;
+    size_t len;
+    uint32_t local_off;
+    uint32_t crc;
+} zip_entry_t;
+
+/* Pure C23 uncompressed ZIP writer (for 3MF & USDZ containers!) */
+static bobc_status_t write_stored_zip(bobc_writer_t *w, zip_entry_t *entries, uint32_t count) {
+    uint64_t start_off = w->bytes_written;
+    bobc_status_t st;
+    for (uint32_t i = 0; i < count; ++i) {
+        entries[i].local_off = (uint32_t)(w->bytes_written - start_off);
+        entries[i].crc = zip_crc32(entries[i].data, entries[i].len);
+        uint16_t nlen = (uint16_t)strlen(entries[i].name);
+        uint8_t lfh[30] = {0};
+        bobc_write_le32(lfh + 0,  0x04034B50u);
+        bobc_write_le16(lfh + 4,  20u);
+        bobc_write_le32(lfh + 14, entries[i].crc);
+        bobc_write_le32(lfh + 18, (uint32_t)entries[i].len);
+        bobc_write_le32(lfh + 22, (uint32_t)entries[i].len);
+        bobc_write_le16(lfh + 26, nlen);
+        if ((st = bobc_writer_write_all(w, lfh, 30)) != BOBC_OK) return st;
+        if ((st = bobc_writer_write_all(w, (const uint8_t *)entries[i].name, nlen)) != BOBC_OK) return st;
+        if ((st = bobc_writer_write_all(w, entries[i].data, entries[i].len)) != BOBC_OK) return st;
+    }
+    uint32_t cd_off = (uint32_t)(w->bytes_written - start_off);
+    for (uint32_t i = 0; i < count; ++i) {
+        uint16_t nlen = (uint16_t)strlen(entries[i].name);
+        uint8_t cdfh[46] = {0};
+        bobc_write_le32(cdfh + 0,  0x02014B50u);
+        bobc_write_le16(cdfh + 4,  20u);
+        bobc_write_le16(cdfh + 6,  20u);
+        bobc_write_le32(cdfh + 16, entries[i].crc);
+        bobc_write_le32(cdfh + 20, (uint32_t)entries[i].len);
+        bobc_write_le32(cdfh + 24, (uint32_t)entries[i].len);
+        bobc_write_le16(cdfh + 28, nlen);
+        bobc_write_le32(cdfh + 42, entries[i].local_off);
+        if ((st = bobc_writer_write_all(w, cdfh, 46)) != BOBC_OK) return st;
+        if ((st = bobc_writer_write_all(w, (const uint8_t *)entries[i].name, nlen)) != BOBC_OK) return st;
+    }
+    uint32_t cd_sz = (uint32_t)(w->bytes_written - start_off) - cd_off;
+    uint8_t eocd[22] = {0};
+    bobc_write_le32(eocd + 0,  0x06054B50u);
+    bobc_write_le16(eocd + 8,  (uint16_t)count);
+    bobc_write_le16(eocd + 10, (uint16_t)count);
+    bobc_write_le32(eocd + 12, cd_sz);
+    bobc_write_le32(eocd + 16, cd_off);
+    return bobc_writer_write_all(w, eocd, 22);
+}
+
+static void get_part_range(const bobc_scene_t *scene, const bobc_export_opts_t *opts, size_t *s, size_t *e) {
+    if (scene->part_count == 0) { *s = 0; *e = 0; return; }
+    if (opts->scene_all || opts->merge_single_mesh) { *s = 0; *e = scene->part_count; }
+    else { *s = scene->last_part_idx; *e = scene->last_part_idx + 1; }
+}
+
+static inline float srgb_to_lin(float c) {
+    return (c <= 0.04045f) ? (c / 12.92f) : (float)pow(((double)c + 0.055) / 1.055, 2.4);
+}
+
+static bool append_base64(bobc_buf_t *dst, const uint8_t *src, size_t len) {
+    static const char B64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    for (size_t i = 0; i < len; i += 3) {
+        uint32_t v = ((uint32_t)src[i]) << 16;
+        if (i + 1 < len) v |= ((uint32_t)src[i + 1]) << 8;
+        if (i + 2 < len) v |= (uint32_t)src[i + 2];
+        char out[4];
+        out[0] = B64[(v >> 18) & 63u];
+        out[1] = B64[(v >> 12) & 63u];
+        out[2] = (i + 1 < len) ? B64[(v >> 6) & 63u] : '=';
+        out[3] = (i + 2 < len) ? B64[v & 63u] : '=';
+        if (!bobc_buf_append(dst, out, 4)) return false;
+    }
+    return true;
+}
+
+static bool append_json_escaped(bobc_buf_t *b, const char *s) {
+    if (!bobc_buf_append(b, "\"", 1)) return false;
+    if (s) {
+        for (; *s; ++s) {
+            unsigned char c = (unsigned char)*s;
+            if (c == '"' || c == '\\') {
+                char esc[2] = { '\\', (char)c };
+                if (!bobc_buf_append(b, esc, 2)) return false;
+            } else if (c >= 0x20u) {
+                if (!bobc_buf_append(b, s, 1)) return false;
+            }
+        }
+    }
+    return bobc_buf_append(b, "\"", 1);
+}
+
+static inline float glb_norm_zero(float f) { return (f == 0.0f) ? 0.0f : f; }
+
+static inline uint32_t glb_f32_bits(float f) {
+    f = glb_norm_zero(f);
+    uint32_t u = 0;
+    memcpy(&u, &f, 4);
+    return u;
+}
+
+/* =========================================================================
+ * glTF 2.0 Binary (GLB) & JSON (glTF) Exporter — Z-up model units -> Y-up metres
+ * Game-engine optimized (Blender, Unity, Unreal Engine, Godot, Defold, Three.js):
+ *   - Crease-angle smooth vertex normals + shared (pos, normal, uv) deduplication
+ *   - Automatic TEXCOORD_0 UVs (authored unwrap or triplanar box projection)
+ *   - Automatic 16-bit UNSIGNED_SHORT indices when unique_verts <= 65534
+ *   - Full PBR metallic-roughness + emissiveFactor + alphaMode BLEND
+ * ========================================================================= */
+static bobc_status_t export_glb(
+    bobc_ctx_t *ctx, const bobc_scene_t *scene, const bobc_export_opts_t *opts, bobc_writer_t *writer, bool as_gltf_json)
+{
+    size_t sp = 0, ep = 0;
+    get_part_range(scene, opts, &sp, &ep);
+    double to_m = bobc_unit_to_meters(opts->has_unit_override ? opts->unit_override : scene->unit);
+
+    bobc_buf_t bin = {0}, json = {0};
+    bobc_buf_t bvs_json = {0}, accs_json = {0}, meshes_json = {0}, nodes_json = {0}, mats_json = {0};
+    bobc_status_t st = BOBC_OK;
+
+    if (!bobc_buf_init(&bin, ctx, 4096) || !bobc_buf_init(&json, ctx, 2048) ||
+        !bobc_buf_init(&bvs_json, ctx, 512) || !bobc_buf_init(&accs_json, ctx, 1024) ||
+        !bobc_buf_init(&meshes_json, ctx, 512) || !bobc_buf_init(&nodes_json, ctx, 512) ||
+        !bobc_buf_init(&mats_json, ctx, 512)) {
+        st = BOBC_ERR_OOM;
+        goto cleanup;
+    }
+
+    uint32_t bv_idx = 0, acc_idx = 0;
+    uint32_t emitted = 0;
+    for (size_t i = sp; i < ep; ++i) {
+        const bobc_mesh_t *m = scene->parts[i].mesh;
+        if (!m || m->tri_count == 0) continue;
+
+        uint32_t max_vc = 0, ic = 0, max_pos_len = 0, max_uv_len = 0, max_idx_len = 0;
+        if (!bobc_checked_mul_u32(m->tri_count, 3u, &max_vc) ||
+            !bobc_checked_mul_u32(max_vc, 12u, &max_pos_len) ||
+            !bobc_checked_mul_u32(max_vc, 8u, &max_uv_len) ||
+            !bobc_checked_mul_u32(max_vc, 4u, &max_idx_len)) {
+            st = BOBC_ERR_OVERFLOW;
+            goto cleanup;
+        }
+        ic = max_vc;
+
+        /* Precompute smooth vertex normals in glTF Y-up space when smooth_shading is active */
+        double *svnx = NULL, *svny = NULL, *svnz = NULL;
+        double cos_crease = cos(bobc_deg2rad(m->smooth_angle_deg > 0.0f ? (double)m->smooth_angle_deg : 45.0));
+        if (m->smooth_shading && m->vert_count > 0) {
+            svnx = (double *)bobc_calloc(ctx, m->vert_count, sizeof(double));
+            svny = (double *)bobc_calloc(ctx, m->vert_count, sizeof(double));
+            svnz = (double *)bobc_calloc(ctx, m->vert_count, sizeof(double));
+            if (svnx && svny && svnz) {
+                for (uint32_t t = 0; t < m->tri_count; ++t) {
+                    uint32_t a = m->i0[t], b = m->i1[t], c = m->i2[t];
+                    bobc_v3 pa = v3(m->vx[a] * to_m, m->vz[a] * to_m, -m->vy[a] * to_m);
+                    bobc_v3 pb = v3(m->vx[b] * to_m, m->vz[b] * to_m, -m->vy[b] * to_m);
+                    bobc_v3 pc = v3(m->vx[c] * to_m, m->vz[c] * to_m, -m->vy[c] * to_m);
+                    bobc_v3 cr = v3_cross(v3_sub(pb, pa), v3_sub(pc, pa));
+                    svnx[a] += cr.x; svny[a] += cr.y; svnz[a] += cr.z;
+                    svnx[b] += cr.x; svny[b] += cr.y; svnz[b] += cr.z;
+                    svnx[c] += cr.x; svny[c] += cr.y; svnz[c] += cr.z;
+                }
+                for (uint32_t v = 0; v < m->vert_count; ++v) {
+                    double l = sqrt(svnx[v]*svnx[v] + svny[v]*svny[v] + svnz[v]*svnz[v]);
+                    if (l > 1e-18) { svnx[v] /= l; svny[v] /= l; svnz[v] /= l; }
+                }
+            }
+        }
+
+        float *pos = (float *)bobc_alloc(ctx, (size_t)max_pos_len);
+        float *nrm = (float *)bobc_alloc(ctx, (size_t)max_pos_len);
+        float *uvs = (float *)bobc_alloc(ctx, (size_t)max_uv_len);
+        uint32_t *idx32 = (uint32_t *)bobc_alloc(ctx, (size_t)max_idx_len);
+        uint32_t hcap = 64u;
+        while (hcap < max_vc * 2u && hcap < (1u << 26)) hcap <<= 1u;
+        uint32_t *htab = (uint32_t *)bobc_alloc(ctx, (size_t)hcap * sizeof(uint32_t));
+        if (!pos || !nrm || !uvs || !idx32 || !htab) {
+            if (svnx) bobc_free(ctx, svnx, (size_t)m->vert_count * sizeof(double));
+            if (svny) bobc_free(ctx, svny, (size_t)m->vert_count * sizeof(double));
+            if (svnz) bobc_free(ctx, svnz, (size_t)m->vert_count * sizeof(double));
+            if (pos) bobc_free(ctx, pos, (size_t)max_pos_len);
+            if (nrm) bobc_free(ctx, nrm, (size_t)max_pos_len);
+            if (uvs) bobc_free(ctx, uvs, (size_t)max_uv_len);
+            if (idx32) bobc_free(ctx, idx32, (size_t)max_idx_len);
+            if (htab) bobc_free(ctx, htab, (size_t)hcap * sizeof(uint32_t));
+            st = BOBC_ERR_OOM;
+            goto cleanup;
+        }
+        memset(htab, 0xFF, (size_t)hcap * sizeof(uint32_t));
+        uint32_t hmask = hcap - 1u;
+        uint32_t vc = 0;
+
+        float mn[3] = { 1e30f, 1e30f, 1e30f }, mx[3] = { -1e30f, -1e30f, -1e30f };
+        for (uint32_t t = 0; t < m->tri_count; ++t) {
+            uint32_t ids[3] = { m->i0[t], m->i1[t], m->i2[t] };
+            bobc_v3 p[3];
+            for (int k = 0; k < 3; ++k) {
+                /* Z-up -> glTF Y-up: (x, z, -y) * to_m */
+                p[k] = v3(m->vx[ids[k]] * to_m, m->vz[ids[k]] * to_m, -m->vy[ids[k]] * to_m);
+            }
+            bobc_v3 fn = v3_norm(v3_cross(v3_sub(p[1], p[0]), v3_sub(p[2], p[0])));
+            double ax = fabs(fn.x), ay = fabs(fn.y), az = fabs(fn.z);
+            for (int k = 0; k < 3; ++k) {
+                uint32_t vid = ids[k];
+                float px = glb_norm_zero((float)p[k].x);
+                float py = glb_norm_zero((float)p[k].y);
+                float pz = glb_norm_zero((float)p[k].z);
+                bobc_v3 cn = fn;
+                if (svnx && svny && svnz) {
+                    bobc_v3 vn = v3(svnx[vid], svny[vid], svnz[vid]);
+                    if (v3_dot(vn, fn) >= cos_crease && v3_len2(vn) > 0.5) cn = vn;
+                }
+                float nx = glb_norm_zero((float)cn.x);
+                float ny = glb_norm_zero((float)cn.y);
+                float nz = glb_norm_zero((float)cn.z);
+                float tu = 0.0f, tv = 0.0f;
+                if (m->has_uvs && m->uv_u && m->uv_v) {
+                    tu = glb_norm_zero(m->uv_u[vid]);
+                    tv = glb_norm_zero(m->uv_v[vid]);
+                } else if (ax >= ay && ax >= az) {
+                    tu = glb_norm_zero(pz); tv = glb_norm_zero(py);
+                } else if (ay >= ax && ay >= az) {
+                    tu = glb_norm_zero(px); tv = glb_norm_zero(pz);
+                } else {
+                    tu = glb_norm_zero(px); tv = glb_norm_zero(py);
+                }
+
+                /* Deduplicate exact (pos, normal, uv) vertices for optimal GPU vertex cache & size */
+                uint64_t hk = bobc_hash_mix64(
+                    bobc_hash_mix64(((uint64_t)glb_f32_bits(px) << 32) | glb_f32_bits(py),
+                                    ((uint64_t)glb_f32_bits(pz) << 32) | glb_f32_bits(nx)),
+                    bobc_hash_mix64(((uint64_t)glb_f32_bits(ny) << 32) | glb_f32_bits(nz),
+                                    ((uint64_t)glb_f32_bits(tu) << 32) | glb_f32_bits(tv)));
+                uint32_t slot = (uint32_t)(hk & hmask);
+                uint32_t found = UINT32_MAX;
+                uint32_t probes = 0;
+                while (htab[slot] != UINT32_MAX && probes < 64u) {
+                    uint32_t e = htab[slot];
+                    if (pos[e*3+0] == px && pos[e*3+1] == py && pos[e*3+2] == pz &&
+                        nrm[e*3+0] == nx && nrm[e*3+1] == ny && nrm[e*3+2] == nz &&
+                        uvs[e*2+0] == tu && uvs[e*2+1] == tv) {
+                        found = e;
+                        break;
+                    }
+                    slot = (slot + 1u) & hmask;
+                    probes++;
+                }
+                if (found == UINT32_MAX) {
+                    found = vc++;
+                    pos[found*3+0] = px; pos[found*3+1] = py; pos[found*3+2] = pz;
+                    nrm[found*3+0] = nx; nrm[found*3+1] = ny; nrm[found*3+2] = nz;
+                    uvs[found*2+0] = tu; uvs[found*2+1] = tv;
+                    if (htab[slot] == UINT32_MAX) htab[slot] = found;
+                    if (px < mn[0]) mn[0] = px; if (px > mx[0]) mx[0] = px;
+                    if (py < mn[1]) mn[1] = py; if (py > mx[1]) mx[1] = py;
+                    if (pz < mn[2]) mn[2] = pz; if (pz > mx[2]) mx[2] = pz;
+                }
+                idx32[t * 3u + (uint32_t)k] = found;
+            }
+        }
+        if (svnx) bobc_free(ctx, svnx, (size_t)m->vert_count * sizeof(double));
+        if (svny) bobc_free(ctx, svny, (size_t)m->vert_count * sizeof(double));
+        if (svnz) bobc_free(ctx, svnz, (size_t)m->vert_count * sizeof(double));
+        bobc_free(ctx, htab, (size_t)hcap * sizeof(uint32_t));
+
+        uint32_t pos_len = vc * 12u;
+        uint32_t nrm_len = vc * 12u;
+        uint32_t uv_len  = vc * 8u;
+        bool use_u16 = (vc <= 65534u); /* Avoid 0xFFFF WebGL primitive-restart sentinel */
+        uint32_t idx_len = use_u16 ? (ic * 2u) : (ic * 4u);
+        uint16_t *idx16 = NULL;
+        if (use_u16) {
+            idx16 = (uint16_t *)bobc_alloc(ctx, (size_t)idx_len);
+            if (idx16) {
+                for (uint32_t k = 0; k < ic; ++k) idx16[k] = (uint16_t)idx32[k];
+            } else {
+                use_u16 = false;
+                idx_len = ic * 4u;
+            }
+        }
+
+        /* Append POS, NORMAL, TEXCOORD_0, INDICES to BIN with 4-byte alignment */
+        bool ok = true;
+        while (ok && (bin.len & 3u)) { uint8_t z = 0; ok = bobc_buf_append(&bin, &z, 1); }
+        size_t part_bin_need = (size_t)pos_len + (size_t)nrm_len + (size_t)uv_len + (size_t)idx_len + 4u;
+        if (ok && (bin.len > 4000000000u || part_bin_need > 4000000000u - bin.len)) {
+            if (idx16) bobc_free(ctx, idx16, (size_t)ic * 2u);
+            bobc_free(ctx, pos, (size_t)max_pos_len);
+            bobc_free(ctx, nrm, (size_t)max_pos_len);
+            bobc_free(ctx, uvs, (size_t)max_uv_len);
+            bobc_free(ctx, idx32, (size_t)max_idx_len);
+            st = BOBC_ERR_OVERFLOW;
+            goto cleanup;
+        }
+        uint32_t pos_off = (uint32_t)bin.len;
+        if (ok) ok = bobc_buf_append(&bin, pos, pos_len);
+
+        uint32_t nrm_off = (uint32_t)bin.len;
+        if (ok) ok = bobc_buf_append(&bin, nrm, nrm_len);
+
+        uint32_t uv_off = (uint32_t)bin.len;
+        if (ok) ok = bobc_buf_append(&bin, uvs, uv_len);
+
+        uint32_t idx_off = (uint32_t)bin.len;
+        if (ok) ok = bobc_buf_append(&bin, use_u16 ? (const void *)idx16 : (const void *)idx32, idx_len);
+        while (ok && (bin.len & 3u)) { uint8_t z = 0; ok = bobc_buf_append(&bin, &z, 1); }
+
+        if (idx16) bobc_free(ctx, idx16, (size_t)ic * 2u);
+        bobc_free(ctx, pos, (size_t)max_pos_len);
+        bobc_free(ctx, nrm, (size_t)max_pos_len);
+        bobc_free(ctx, uvs, (size_t)max_uv_len);
+        bobc_free(ctx, idx32, (size_t)max_idx_len);
+        if (!ok) { st = BOBC_ERR_OOM; goto cleanup; }
+
+        char tmp[640];
+        if (emitted > 0) {
+            ok = bobc_buf_append(&bvs_json, ",", 1) &&
+                 bobc_buf_append(&accs_json, ",", 1) &&
+                 bobc_buf_append(&meshes_json, ",", 1) &&
+                 bobc_buf_append(&nodes_json, ",", 1) &&
+                 bobc_buf_append(&mats_json, ",", 1);
+            if (!ok) { st = BOBC_ERR_OOM; goto cleanup; }
+        }
+
+        snprintf(tmp, sizeof(tmp),
+            "{\"buffer\":0,\"byteOffset\":%u,\"byteLength\":%u,\"target\":34962},"
+            "{\"buffer\":0,\"byteOffset\":%u,\"byteLength\":%u,\"target\":34962},"
+            "{\"buffer\":0,\"byteOffset\":%u,\"byteLength\":%u,\"target\":34962},"
+            "{\"buffer\":0,\"byteOffset\":%u,\"byteLength\":%u,\"target\":34963}",
+            pos_off, pos_len, nrm_off, nrm_len, uv_off, uv_len, idx_off, idx_len);
+        if (!bobc_buf_append(&bvs_json, tmp, strlen(tmp))) { st = BOBC_ERR_OOM; goto cleanup; }
+
+        snprintf(tmp, sizeof(tmp),
+            "{\"bufferView\":%u,\"componentType\":5126,\"count\":%u,\"type\":\"VEC3\",\"min\":[%.7g,%.7g,%.7g],\"max\":[%.7g,%.7g,%.7g]},"
+            "{\"bufferView\":%u,\"componentType\":5126,\"count\":%u,\"type\":\"VEC3\"},"
+            "{\"bufferView\":%u,\"componentType\":5126,\"count\":%u,\"type\":\"VEC2\"},"
+            "{\"bufferView\":%u,\"componentType\":%u,\"count\":%u,\"type\":\"SCALAR\"}",
+            bv_idx, vc, mn[0], mn[1], mn[2], mx[0], mx[1], mx[2],
+            bv_idx + 1u, vc, bv_idx + 2u, vc, bv_idx + 3u, use_u16 ? 5123u : 5125u, ic);
+        if (!bobc_buf_append(&accs_json, tmp, strlen(tmp))) { st = BOBC_ERR_OOM; goto cleanup; }
+
+        ok = bobc_buf_append(&meshes_json, "{\"name\":", 8) &&
+             append_json_escaped(&meshes_json, scene->parts[i].name);
+        snprintf(tmp, sizeof(tmp),
+            ",\"primitives\":[{\"attributes\":{\"POSITION\":%u,\"NORMAL\":%u,\"TEXCOORD_0\":%u},\"indices\":%u,\"material\":%u}]}",
+            acc_idx, acc_idx + 1u, acc_idx + 2u, acc_idx + 3u, emitted);
+        if (!ok || !bobc_buf_append(&meshes_json, tmp, strlen(tmp))) { st = BOBC_ERR_OOM; goto cleanup; }
+
+        ok = bobc_buf_append(&nodes_json, "{\"name\":", 8) &&
+             append_json_escaped(&nodes_json, scene->parts[i].name);
+        snprintf(tmp, sizeof(tmp), ",\"mesh\":%u}", emitted);
+        if (!ok || !bobc_buf_append(&nodes_json, tmp, strlen(tmp))) { st = BOBC_ERR_OOM; goto cleanup; }
+
+        float r = srgb_to_lin(m->mat.color[0]);
+        float g = srgb_to_lin(m->mat.color[1]);
+        float b = srgb_to_lin(m->mat.color[2]);
+        float a = m->mat.color[3];
+        bool is_blend = (a < 0.999f || m->mat.transmission > 0.05f);
+        if (m->mat.transmission > 0.05f && a > 0.95f) a = 1.0f - m->mat.transmission * 0.72f;
+        ok = bobc_buf_append(&mats_json, "{\"name\":", 8) &&
+             append_json_escaped(&mats_json, m->mat.name[0] ? m->mat.name : scene->parts[i].name);
+        snprintf(tmp, sizeof(tmp),
+            ",\"pbrMetallicRoughness\":{\"baseColorFactor\":[%.5g,%.5g,%.5g,%.5g],\"metallicFactor\":%.4g,\"roughnessFactor\":%.4g}",
+            r, g, b, a, m->mat.metallic, m->mat.roughness);
+        if (ok) ok = bobc_buf_append(&mats_json, tmp, strlen(tmp));
+        if (ok && m->mat.emission > 0.001f) {
+            float er = (float)bobc_clamp(srgb_to_lin(m->mat.emissive[0]) * m->mat.emission, 0.0, 1.0);
+            float eg = (float)bobc_clamp(srgb_to_lin(m->mat.emissive[1]) * m->mat.emission, 0.0, 1.0);
+            float eb = (float)bobc_clamp(srgb_to_lin(m->mat.emissive[2]) * m->mat.emission, 0.0, 1.0);
+            snprintf(tmp, sizeof(tmp), ",\"emissiveFactor\":[%.5g,%.5g,%.5g]", er, eg, eb);
+            ok = bobc_buf_append(&mats_json, tmp, strlen(tmp));
+        }
+        if (ok && is_blend) {
+            ok = bobc_buf_append(&mats_json, ",\"alphaMode\":\"BLEND\"", 20);
+        }
+        if (ok) ok = bobc_buf_append(&mats_json, "}", 1);
+        if (!ok) { st = BOBC_ERR_OOM; goto cleanup; }
+
+        bv_idx += 4u; acc_idx += 4u; emitted++;
+    }
+
+    /* Assemble glTF 2.0 JSON chunk */
+    const char *hdr = "{\"asset\":{\"version\":\"2.0\",\"generator\":\"Bob-C 1.0.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[";
+    if (!bobc_buf_append(&json, hdr, strlen(hdr))) { st = BOBC_ERR_OOM; goto cleanup; }
+    for (uint32_t k = 0; k < emitted; ++k) {
+        char nbuf[32];
+        snprintf(nbuf, sizeof(nbuf), "%s%u", k ? "," : "", k);
+        if (!bobc_buf_append(&json, nbuf, strlen(nbuf))) { st = BOBC_ERR_OOM; goto cleanup; }
+    }
+    char tail[256];
+    snprintf(tail, sizeof(tail), "]}],\"nodes\":[");
+    if (!bobc_buf_append(&json, tail, strlen(tail)) ||
+        !bobc_buf_append(&json, nodes_json.data, nodes_json.len) ||
+        !bobc_buf_append(&json, "],\"meshes\":[", 12) ||
+        !bobc_buf_append(&json, meshes_json.data, meshes_json.len) ||
+        !bobc_buf_append(&json, "],\"materials\":[", 15) ||
+        !bobc_buf_append(&json, mats_json.data, mats_json.len) ||
+        !bobc_buf_append(&json, "],\"accessors\":[", 15) ||
+        !bobc_buf_append(&json, accs_json.data, accs_json.len) ||
+        !bobc_buf_append(&json, "],\"bufferViews\":[", 17) ||
+        !bobc_buf_append(&json, bvs_json.data, bvs_json.len)) {
+        st = BOBC_ERR_OOM;
+        goto cleanup;
+    }
+
+    if (bin.len > 0) {
+        if (as_gltf_json) {
+            snprintf(tail, sizeof(tail), "],\"buffers\":[{\"byteLength\":%zu,\"uri\":\"data:application/octet-stream;base64,", bin.len);
+            if (!bobc_buf_append(&json, tail, strlen(tail)) ||
+                !append_base64(&json, bin.data, bin.len) ||
+                !bobc_buf_append(&json, "\"}]}", 4)) {
+                st = BOBC_ERR_OOM;
+                goto cleanup;
+            }
+        } else {
+            snprintf(tail, sizeof(tail), "],\"buffers\":[{\"byteLength\":%zu}]}", bin.len);
+            if (!bobc_buf_append(&json, tail, strlen(tail))) { st = BOBC_ERR_OOM; goto cleanup; }
+        }
+    } else {
+        if (!bobc_buf_append(&json, "]}", 2)) { st = BOBC_ERR_OOM; goto cleanup; }
+    }
+
+    if (as_gltf_json) {
+        st = writer->write(writer->user_data, json.data, json.len);
+    } else {
+        if (json.len > 4000000000u || bin.len > 4000000000u) {
+            st = BOBC_ERR_OVERFLOW;
+            goto cleanup;
+        }
+        st = bobc_kernel_pack_glb(json.data, (uint32_t)json.len, bin.data, (uint32_t)bin.len, writer);
+    }
+
+cleanup:
+    bobc_buf_free(&bvs_json);
+    bobc_buf_free(&accs_json);
+    bobc_buf_free(&meshes_json);
+    bobc_buf_free(&nodes_json);
+    bobc_buf_free(&mats_json);
+    bobc_buf_free(&bin);
+    bobc_buf_free(&json);
+    return st;
+}
+
+/* =========================================================================
+ * Binary & ASCII STL Exporter
+ * ========================================================================= */
+static bobc_status_t export_stl(const bobc_scene_t *scene, const bobc_export_opts_t *opts, bobc_writer_t *w, bool ascii) {
+    size_t sp = 0, ep = 0;
+    get_part_range(scene, opts, &sp, &ep);
+    bobc_status_t st;
+    if (ascii) {
+        if ((st = w_str(w, "solid bobc\n")) != BOBC_OK) return st;
+        char buf[256];
+        for (size_t i = sp; i < ep; ++i) {
+            const bobc_mesh_t *m = scene->parts[i].mesh;
+            if (!m) continue;
+            for (uint32_t t = 0; t < m->tri_count; ++t) {
+                bobc_v3 a = v3(m->vx[m->i0[t]], m->vy[m->i0[t]], m->vz[m->i0[t]]);
+                bobc_v3 b = v3(m->vx[m->i1[t]], m->vy[m->i1[t]], m->vz[m->i1[t]]);
+                bobc_v3 c = v3(m->vx[m->i2[t]], m->vy[m->i2[t]], m->vz[m->i2[t]]);
+                bobc_v3 n = v3_norm(v3_cross(v3_sub(b, a), v3_sub(c, a)));
+                snprintf(buf, sizeof(buf),
+                    "  facet normal %.7g %.7g %.7g\n    outer loop\n"
+                    "      vertex %.7g %.7g %.7g\n      vertex %.7g %.7g %.7g\n      vertex %.7g %.7g %.7g\n"
+                    "    endloop\n  endfacet\n",
+                    n.x, n.y, n.z, a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+                if ((st = w_str(w, buf)) != BOBC_OK) return st;
+            }
+        }
+        return w_str(w, "endsolid bobc\n");
+    }
+
+    uint32_t total = 0;
+    for (size_t i = sp; i < ep; ++i) if (scene->parts[i].mesh) total += scene->parts[i].mesh->tri_count;
+    uint8_t hdr[84] = {0};
+    memcpy(hdr, "Bob-C 1.0.0 binary STL", 22);
+    bobc_write_le32(hdr + 80, total);
+    if ((st = bobc_writer_write_all(w, hdr, 84)) != BOBC_OK) return st;
+
+    for (size_t i = sp; i < ep; ++i) {
+        const bobc_mesh_t *m = scene->parts[i].mesh;
+        if (!m) continue;
+        for (uint32_t t = 0; t < m->tri_count; ++t) {
+            bobc_v3 a = v3(m->vx[m->i0[t]], m->vy[m->i0[t]], m->vz[m->i0[t]]);
+            bobc_v3 b = v3(m->vx[m->i1[t]], m->vy[m->i1[t]], m->vz[m->i1[t]]);
+            bobc_v3 c = v3(m->vx[m->i2[t]], m->vy[m->i2[t]], m->vz[m->i2[t]]);
+            bobc_v3 n = v3_norm(v3_cross(v3_sub(b, a), v3_sub(c, a)));
+            float rec[12] = {
+                (float)n.x, (float)n.y, (float)n.z,
+                (float)a.x, (float)a.y, (float)a.z,
+                (float)b.x, (float)b.y, (float)b.z,
+                (float)c.x, (float)c.y, (float)c.z
+            };
+            uint8_t raw[50];
+            memcpy(raw, rec, 48);
+            raw[48] = 0; raw[49] = 0;
+            if ((st = bobc_writer_write_all(w, raw, 50)) != BOBC_OK) return st;
+        }
+    }
+    return BOBC_OK;
+}
+
+/* =========================================================================
+ * OBJ, PLY, OFF, 3MF, STEP, USDA/USDZ, AMF, DAE, X3D, WRL Exporters
+ * ========================================================================= */
+static bobc_status_t export_obj(const bobc_scene_t *scene, const bobc_export_opts_t *opts, bobc_writer_t *w) {
+    size_t sp = 0, ep = 0; get_part_range(scene, opts, &sp, &ep);
+    bobc_status_t st = w_str(w, "# Bob-C 1.0.0 OBJ export (game-ready v/vt/vn)\n");
+    if (st != BOBC_OK) return st;
+    uint32_t voff = 1, toff = 1, noff = 1;
+    char buf[256];
+    for (size_t i = sp; i < ep; ++i) {
+        const bobc_mesh_t *m = scene->parts[i].mesh;
+        if (!m || m->tri_count == 0) continue;
+        snprintf(buf, sizeof(buf), "o %s\n", scene->parts[i].name);
+        if ((st = w_str(w, buf)) != BOBC_OK) return st;
+        for (uint32_t v = 0; v < m->vert_count; ++v) {
+            snprintf(buf, sizeof(buf), "v %.9g %.9g %.9g\n", m->vx[v], m->vy[v], m->vz[v]);
+            if ((st = w_str(w, buf)) != BOBC_OK) return st;
+        }
+        bool has_uv = (m->has_uvs && m->uv_u && m->uv_v);
+        if (has_uv) {
+            for (uint32_t v = 0; v < m->vert_count; ++v) {
+                snprintf(buf, sizeof(buf), "vt %.6g %.6g\n", (double)m->uv_u[v], (double)m->uv_v[v]);
+                if ((st = w_str(w, buf)) != BOBC_OK) return st;
+            }
+        }
+        for (uint32_t t = 0; t < m->tri_count; ++t) {
+            uint32_t i0 = m->i0[t], i1 = m->i1[t], i2 = m->i2[t];
+            bobc_v3 a = v3(m->vx[i0], m->vy[i0], m->vz[i0]);
+            bobc_v3 b = v3(m->vx[i1], m->vy[i1], m->vz[i1]);
+            bobc_v3 c = v3(m->vx[i2], m->vy[i2], m->vz[i2]);
+            bobc_v3 n = v3_norm(v3_cross(v3_sub(b, a), v3_sub(c, a)));
+            snprintf(buf, sizeof(buf), "vn %.6g %.6g %.6g\n", n.x, n.y, n.z);
+            if ((st = w_str(w, buf)) != BOBC_OK) return st;
+            if (!has_uv) {
+                double ax = fabs(n.x), ay = fabs(n.y), az = fabs(n.z);
+                bobc_v3 ps[3] = { a, b, c };
+                for (int k = 0; k < 3; ++k) {
+                    double u = (ax >= ay && ax >= az) ? ps[k].y : ps[k].x;
+                    double vv = (az >= ax && az >= ay) ? ps[k].y : ps[k].z;
+                    snprintf(buf, sizeof(buf), "vt %.6g %.6g\n", u, vv);
+                    if ((st = w_str(w, buf)) != BOBC_OK) return st;
+                }
+                snprintf(buf, sizeof(buf), "f %u/%u/%u %u/%u/%u %u/%u/%u\n",
+                         i0 + voff, toff + t * 3u + 0u, noff + t,
+                         i1 + voff, toff + t * 3u + 1u, noff + t,
+                         i2 + voff, toff + t * 3u + 2u, noff + t);
+            } else {
+                snprintf(buf, sizeof(buf), "f %u/%u/%u %u/%u/%u %u/%u/%u\n",
+                         i0 + voff, i0 + toff, noff + t,
+                         i1 + voff, i1 + toff, noff + t,
+                         i2 + voff, i2 + toff, noff + t);
+            }
+            if ((st = w_str(w, buf)) != BOBC_OK) return st;
+        }
+        voff += m->vert_count;
+        toff += has_uv ? m->vert_count : (m->tri_count * 3u);
+        noff += m->tri_count;
+    }
+    return BOBC_OK;
+}
+
+static bobc_status_t export_ply(const bobc_scene_t *scene, const bobc_export_opts_t *opts, bobc_writer_t *w) {
+    size_t sp = 0, ep = 0; get_part_range(scene, opts, &sp, &ep);
+    uint32_t tv = 0, tt = 0;
+    for (size_t i = sp; i < ep; ++i) if (scene->parts[i].mesh) { tv += scene->parts[i].mesh->vert_count; tt += scene->parts[i].mesh->tri_count; }
+    char buf[256];
+    snprintf(buf, sizeof(buf), "ply\nformat ascii 1.0\nelement vertex %u\nproperty float x\nproperty float y\nproperty float z\nelement face %u\nproperty list uchar int vertex_indices\nend_header\n", tv, tt);
+    bobc_status_t st = w_str(w, buf); if (st != BOBC_OK) return st;
+    for (size_t i = sp; i < ep; ++i) {
+        const bobc_mesh_t *m = scene->parts[i].mesh; if (!m) continue;
+        for (uint32_t v = 0; v < m->vert_count; ++v) {
+            snprintf(buf, sizeof(buf), "%.9g %.9g %.9g\n", m->vx[v], m->vy[v], m->vz[v]);
+            if ((st = w_str(w, buf)) != BOBC_OK) return st;
+        }
+    }
+    uint32_t voff = 0;
+    for (size_t i = sp; i < ep; ++i) {
+        const bobc_mesh_t *m = scene->parts[i].mesh; if (!m) continue;
+        for (uint32_t t = 0; t < m->tri_count; ++t) {
+            snprintf(buf, sizeof(buf), "3 %u %u %u\n", m->i0[t] + voff, m->i1[t] + voff, m->i2[t] + voff);
+            if ((st = w_str(w, buf)) != BOBC_OK) return st;
+        }
+        voff += m->vert_count;
+    }
+    return BOBC_OK;
+}
+
+static bobc_status_t export_off(const bobc_scene_t *scene, const bobc_export_opts_t *opts, bobc_writer_t *w) {
+    size_t sp = 0, ep = 0; get_part_range(scene, opts, &sp, &ep);
+    uint32_t tv = 0, tt = 0;
+    for (size_t i = sp; i < ep; ++i) if (scene->parts[i].mesh) { tv += scene->parts[i].mesh->vert_count; tt += scene->parts[i].mesh->tri_count; }
+    char buf[128];
+    snprintf(buf, sizeof(buf), "OFF\n%u %u 0\n", tv, tt);
+    bobc_status_t st = w_str(w, buf); if (st != BOBC_OK) return st;
+    for (size_t i = sp; i < ep; ++i) {
+        const bobc_mesh_t *m = scene->parts[i].mesh; if (!m) continue;
+        for (uint32_t v = 0; v < m->vert_count; ++v) {
+            snprintf(buf, sizeof(buf), "%.9g %.9g %.9g\n", m->vx[v], m->vy[v], m->vz[v]);
+            if ((st = w_str(w, buf)) != BOBC_OK) return st;
+        }
+    }
+    uint32_t voff = 0;
+    for (size_t i = sp; i < ep; ++i) {
+        const bobc_mesh_t *m = scene->parts[i].mesh; if (!m) continue;
+        for (uint32_t t = 0; t < m->tri_count; ++t) {
+            snprintf(buf, sizeof(buf), "3 %u %u %u\n", m->i0[t] + voff, m->i1[t] + voff, m->i2[t] + voff);
+            if ((st = w_str(w, buf)) != BOBC_OK) return st;
+        }
+        voff += m->vert_count;
+    }
+    return BOBC_OK;
+}
+
+static bobc_status_t export_3mf(bobc_ctx_t *ctx, const bobc_scene_t *scene, const bobc_export_opts_t *opts, bobc_writer_t *w) {
+    size_t sp = 0, ep = 0; get_part_range(scene, opts, &sp, &ep);
+    double to_mm = bobc_unit_to_meters(opts->has_unit_override ? opts->unit_override : scene->unit) * 1000.0;
+    bobc_buf_t xml;
+    if (!bobc_buf_init(&xml, ctx, 4096)) return BOBC_ERR_OOM;
+
+    const char *hdr = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                      "<model unit=\"millimeter\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\">\n"
+                      " <resources>\n";
+    bobc_buf_append(&xml, hdr, strlen(hdr));
+    char buf[256];
+    uint32_t oid = 1;
+    for (size_t i = sp; i < ep; ++i) {
+        const bobc_mesh_t *m = scene->parts[i].mesh; if (!m || m->tri_count == 0) continue;
+        snprintf(buf, sizeof(buf), "  <object id=\"%u\" name=\"%s\" type=\"model\"><mesh><vertices>\n", oid, scene->parts[i].name);
+        bobc_buf_append(&xml, buf, strlen(buf));
+        for (uint32_t v = 0; v < m->vert_count; ++v) {
+            snprintf(buf, sizeof(buf), "   <vertex x=\"%.7g\" y=\"%.7g\" z=\"%.7g\"/>\n", m->vx[v]*to_mm, m->vy[v]*to_mm, m->vz[v]*to_mm);
+            bobc_buf_append(&xml, buf, strlen(buf));
+        }
+        bobc_buf_append(&xml, "  </vertices><triangles>\n", 25);
+        for (uint32_t t = 0; t < m->tri_count; ++t) {
+            snprintf(buf, sizeof(buf), "   <triangle v1=\"%u\" v2=\"%u\" v3=\"%u\"/>\n", m->i0[t], m->i1[t], m->i2[t]);
+            bobc_buf_append(&xml, buf, strlen(buf));
+        }
+        bobc_buf_append(&xml, "  </triangles></mesh></object>\n", 31);
+        oid++;
+    }
+    bobc_buf_append(&xml, " </resources>\n <build>\n", 23);
+    for (uint32_t k = 1; k < oid; ++k) {
+        snprintf(buf, sizeof(buf), "  <item objectid=\"%u\"/>\n", k);
+        bobc_buf_append(&xml, buf, strlen(buf));
+    }
+    bobc_buf_append(&xml, " </build>\n</model>\n", 19);
+
+    static const char CT[] = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"model\" ContentType=\"application/vnd.ms-package.3dmanufacturing-3dmodel+xml\"/></Types>";
+    static const char RELS[] = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Target=\"/3D/3dmodel.model\" Id=\"rel0\" Type=\"http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel\"/></Relationships>";
+
+    zip_entry_t ents[3] = {
+        { "[Content_Types].xml", (const uint8_t *)CT, sizeof(CT) - 1, 0, 0 },
+        { "_rels/.rels",         (const uint8_t *)RELS, sizeof(RELS) - 1, 0, 0 },
+        { "3D/3dmodel.model",    xml.data, xml.len, 0, 0 }
+    };
+    bobc_status_t st = write_stored_zip(w, ents, 3);
+    bobc_buf_free(&xml);
+    return st;
+}
+
+/* ISO-10303-21 AP214 Faceted B-Rep STEP Exporter (explicitly documented as faceted planar faces, mm) */
+static bobc_status_t export_step(const bobc_scene_t *scene, const bobc_export_opts_t *opts, bobc_writer_t *w) {
+    size_t sp = 0, ep = 0; get_part_range(scene, opts, &sp, &ep);
+    double to_mm = bobc_unit_to_meters(opts->has_unit_override ? opts->unit_override : scene->unit) * 1000.0;
+    bobc_status_t st = w_str(w,
+        "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Bob-C Faceted B-Rep STEP'),'2;1');\n"
+        "FILE_NAME('bobc.step','2026-12-28T00:00:00',('Bob-C'),('Bob-C'),'Bob-C 1.0.0','','');\n"
+        "FILE_SCHEMA(('AUTOMOTIVE_DESIGN'));\nENDSEC;\nDATA;\n"
+        "#1=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\n");
+    if (st != BOBC_OK) return st;
+
+    uint32_t eid = 10;
+    char buf[256];
+    for (size_t i = sp; i < ep; ++i) {
+        const bobc_mesh_t *m = scene->parts[i].mesh; if (!m || m->tri_count == 0) continue;
+        uint32_t v_start = eid;
+        for (uint32_t v = 0; v < m->vert_count; ++v) {
+            snprintf(buf, sizeof(buf), "#%u=CARTESIAN_POINT('',(%.7g,%.7g,%.7g));\n", eid++, m->vx[v]*to_mm, m->vy[v]*to_mm, m->vz[v]*to_mm);
+            if ((st = w_str(w, buf)) != BOBC_OK) return st;
+        }
+        uint32_t f_start = eid;
+        for (uint32_t t = 0; t < m->tri_count; ++t) {
+            uint32_t pl = eid++;
+            snprintf(buf, sizeof(buf), "#%u=POLY_LOOP('',(#%u,#%u,#%u));\n", pl, v_start + m->i0[t], v_start + m->i1[t], v_start + m->i2[t]);
+            if ((st = w_str(w, buf)) != BOBC_OK) return st;
+            uint32_t fob = eid++;
+            snprintf(buf, sizeof(buf), "#%u=FACE_OUTER_BOUND('',#%u,.T.);\n", fob, pl);
+            if ((st = w_str(w, buf)) != BOBC_OK) return st;
+            uint32_t ff = eid++;
+            snprintf(buf, sizeof(buf), "#%u=FACE_SURFACE('',#%u,.T.);\n", ff, fob);
+            if ((st = w_str(w, buf)) != BOBC_OK) return st;
+        }
+        uint32_t sh = eid++;
+        snprintf(buf, sizeof(buf), "#%u=CLOSED_SHELL('%s',(", sh, scene->parts[i].name);
+        if ((st = w_str(w, buf)) != BOBC_OK) return st;
+        for (uint32_t t = 0; t < m->tri_count; ++t) {
+            snprintf(buf, sizeof(buf), "%s#%u", t ? "," : "", f_start + t * 3u + 2u);
+            if ((st = w_str(w, buf)) != BOBC_OK) return st;
+        }
+        snprintf(buf, sizeof(buf), "));\n#%u=FACETED_BREP('%s',#%u);\n", eid++, scene->parts[i].name, sh);
+        if ((st = w_str(w, buf)) != BOBC_OK) return st;
+    }
+    return w_str(w, "ENDSEC;\nEND-ISO-10303-21;\n");
+}
+
+static bobc_status_t export_usda(bobc_ctx_t *ctx, const bobc_scene_t *scene, const bobc_export_opts_t *opts, bobc_writer_t *w, bool as_usdz) {
+    size_t sp = 0, ep = 0; get_part_range(scene, opts, &sp, &ep);
+    double to_m = bobc_unit_to_meters(opts->has_unit_override ? opts->unit_override : scene->unit);
+    bobc_buf_t txt;
+    if (!bobc_buf_init(&txt, ctx, 4096)) return BOBC_ERR_OOM;
+
+    const char *hdr = "#usda 1.0\n(\n    metersPerUnit = 1\n    upAxis = \"Y\"\n)\ndef Xform \"World\"\n{\n";
+    bobc_buf_append(&txt, hdr, strlen(hdr));
+    char buf[256];
+    for (size_t i = sp; i < ep; ++i) {
+        const bobc_mesh_t *m = scene->parts[i].mesh; if (!m || m->tri_count == 0) continue;
+        snprintf(buf, sizeof(buf), "  def Mesh \"%s\"\n  {\n    int[] faceVertexCounts = [", scene->parts[i].name);
+        bobc_buf_append(&txt, buf, strlen(buf));
+        for (uint32_t t = 0; t < m->tri_count; ++t) {
+            snprintf(buf, sizeof(buf), "%s3", t ? "," : "");
+            bobc_buf_append(&txt, buf, strlen(buf));
+        }
+        bobc_buf_append(&txt, "]\n    int[] faceVertexIndices = [", 32);
+        for (uint32_t t = 0; t < m->tri_count; ++t) {
+            snprintf(buf, sizeof(buf), "%s%u,%u,%u", t ? "," : "", m->i0[t], m->i1[t], m->i2[t]);
+            bobc_buf_append(&txt, buf, strlen(buf));
+        }
+        bobc_buf_append(&txt, "]\n    point3f[] points = [", 25);
+        for (uint32_t v = 0; v < m->vert_count; ++v) {
+            snprintf(buf, sizeof(buf), "%s(%.7g,%.7g,%.7g)", v ? "," : "", m->vx[v]*to_m, m->vz[v]*to_m, -m->vy[v]*to_m);
+            bobc_buf_append(&txt, buf, strlen(buf));
+        }
+        bobc_buf_append(&txt, "]\n  }\n", 6);
+    }
+    bobc_buf_append(&txt, "}\n", 2);
+
+    bobc_status_t st;
+    if (as_usdz) {
+        zip_entry_t ent = { "scene.usda", txt.data, txt.len, 0, 0 };
+        st = write_stored_zip(w, &ent, 1);
+    } else {
+        st = bobc_writer_write_all(w, txt.data, txt.len);
+    }
+    bobc_buf_free(&txt);
+    return st;
+}
+
+static bobc_status_t export_xml_mesh_fmt(const bobc_scene_t *scene, const bobc_export_opts_t *opts, bobc_writer_t *w, bobc_format_t fmt) {
+    size_t sp = 0, ep = 0; get_part_range(scene, opts, &sp, &ep);
+    double to_mm = bobc_unit_to_meters(opts->has_unit_override ? opts->unit_override : scene->unit) * 1000.0;
+    double to_m  = to_mm * 0.001;
+    char buf[256];
+    bobc_status_t st;
+
+    if (fmt == BOBC_FMT_AMF) {
+        if ((st = w_str(w, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<amf unit=\"millimeter\">\n")) != BOBC_OK) return st;
+        for (size_t i = sp; i < ep; ++i) {
+            const bobc_mesh_t *m = scene->parts[i].mesh; if (!m) continue;
+            snprintf(buf, sizeof(buf), " <object id=\"%zu\"><mesh><vertices>\n", i);
+            if ((st = w_str(w, buf)) != BOBC_OK) return st;
+            for (uint32_t v = 0; v < m->vert_count; ++v) {
+                snprintf(buf, sizeof(buf), "  <vertex><coordinates><x>%.7g</x><y>%.7g</y><z>%.7g</z></coordinates></vertex>\n", m->vx[v]*to_mm, m->vy[v]*to_mm, m->vz[v]*to_mm);
+                if ((st = w_str(w, buf)) != BOBC_OK) return st;
+            }
+            if ((st = w_str(w, " </vertices><volume>\n")) != BOBC_OK) return st;
+            for (uint32_t t = 0; t < m->tri_count; ++t) {
+                snprintf(buf, sizeof(buf), "  <triangle><v1>%u</v1><v2>%u</v2><v3>%u</v3></triangle>\n", m->i0[t], m->i1[t], m->i2[t]);
+                if ((st = w_str(w, buf)) != BOBC_OK) return st;
+            }
+            if ((st = w_str(w, " </volume></mesh></object>\n")) != BOBC_OK) return st;
+        }
+        return w_str(w, "</amf>\n");
+    }
+
+    if (fmt == BOBC_FMT_X3D) {
+        if ((st = w_str(w, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<X3D profile=\"Interchange\" version=\"3.3\"><Scene>\n")) != BOBC_OK) return st;
+        for (size_t i = sp; i < ep; ++i) {
+            const bobc_mesh_t *m = scene->parts[i].mesh; if (!m) continue;
+            if ((st = w_str(w, " <Shape><IndexedFaceSet coordIndex=\"")) != BOBC_OK) return st;
+            for (uint32_t t = 0; t < m->tri_count; ++t) {
+                snprintf(buf, sizeof(buf), "%u %u %u -1 ", m->i0[t], m->i1[t], m->i2[t]);
+                if ((st = w_str(w, buf)) != BOBC_OK) return st;
+            }
+            if ((st = w_str(w, "\"><Coordinate point=\"")) != BOBC_OK) return st;
+            for (uint32_t v = 0; v < m->vert_count; ++v) {
+                snprintf(buf, sizeof(buf), "%.7g %.7g %.7g ", m->vx[v]*to_m, m->vz[v]*to_m, -m->vy[v]*to_m);
+                if ((st = w_str(w, buf)) != BOBC_OK) return st;
+            }
+            if ((st = w_str(w, "\"/></IndexedFaceSet></Shape>\n")) != BOBC_OK) return st;
+        }
+        return w_str(w, "</Scene></X3D>\n");
+    }
+
+    if (fmt == BOBC_FMT_WRL) {
+        if ((st = w_str(w, "#VRML V2.0 utf8\n")) != BOBC_OK) return st;
+        for (size_t i = sp; i < ep; ++i) {
+            const bobc_mesh_t *m = scene->parts[i].mesh; if (!m) continue;
+            if ((st = w_str(w, "Shape { geometry IndexedFaceSet { coord Coordinate { point [\n")) != BOBC_OK) return st;
+            for (uint32_t v = 0; v < m->vert_count; ++v) {
+                snprintf(buf, sizeof(buf), " %.7g %.7g %.7g,\n", m->vx[v]*to_m, m->vz[v]*to_m, -m->vy[v]*to_m);
+                if ((st = w_str(w, buf)) != BOBC_OK) return st;
+            }
+            if ((st = w_str(w, "] } coordIndex [\n")) != BOBC_OK) return st;
+            for (uint32_t t = 0; t < m->tri_count; ++t) {
+                snprintf(buf, sizeof(buf), " %u %u %u -1,\n", m->i0[t], m->i1[t], m->i2[t]);
+                if ((st = w_str(w, buf)) != BOBC_OK) return st;
+            }
+            if ((st = w_str(w, "] } }\n")) != BOBC_OK) return st;
+        }
+        return BOBC_OK;
+    }
+
+    /* Collada DAE */
+    if ((st = w_str(w, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<COLLADA xmlns=\"http://www.collada.org/2005/11/COLLADASchema\" version=\"1.4.1\">\n<asset><up_axis>Y_UP</up_axis></asset>\n<library_geometries>\n")) != BOBC_OK) return st;
+    for (size_t i = sp; i < ep; ++i) {
+        const bobc_mesh_t *m = scene->parts[i].mesh; if (!m) continue;
+        snprintf(buf, sizeof(buf), " <geometry id=\"%s\"><mesh><source id=\"%s-pos\"><float_array id=\"%s-arr\" count=\"%u\">",
+                 scene->parts[i].name, scene->parts[i].name, scene->parts[i].name, m->vert_count * 3u);
+        if ((st = w_str(w, buf)) != BOBC_OK) return st;
+        for (uint32_t v = 0; v < m->vert_count; ++v) {
+            snprintf(buf, sizeof(buf), "%.7g %.7g %.7g ", m->vx[v]*to_m, m->vz[v]*to_m, -m->vy[v]*to_m);
+            if ((st = w_str(w, buf)) != BOBC_OK) return st;
+        }
+        snprintf(buf, sizeof(buf), "</float_array></source><triangles count=\"%u\"><p>", m->tri_count);
+        if ((st = w_str(w, buf)) != BOBC_OK) return st;
+        for (uint32_t t = 0; t < m->tri_count; ++t) {
+            snprintf(buf, sizeof(buf), "%u %u %u ", m->i0[t], m->i1[t], m->i2[t]);
+            if ((st = w_str(w, buf)) != BOBC_OK) return st;
+        }
+        if ((st = w_str(w, "</p></triangles></mesh></geometry>\n")) != BOBC_OK) return st;
+    }
+    return w_str(w, "</library_geometries>\n</COLLADA>\n");
+}
+
+bobc_status_t bobc_scene_export(
+    bobc_ctx_t *ctx, const bobc_scene_t *scene, const bobc_export_opts_t *opts, bobc_writer_t *writer)
+{
+    if (!ctx || !scene || !writer) return BOBC_ERR_INVALID_ARG;
+    bobc_export_opts_t o = opts ? *opts : bobc_export_opts_default();
+    switch (o.format) {
+        case BOBC_FMT_GLB:       return export_glb(ctx, scene, &o, writer, false);
+        case BOBC_FMT_GLTF:      return export_glb(ctx, scene, &o, writer, true);
+        case BOBC_FMT_STL:       return export_stl(scene, &o, writer, o.ascii);
+        case BOBC_FMT_STL_ASCII: return export_stl(scene, &o, writer, true);
+        case BOBC_FMT_OBJ:       return export_obj(scene, &o, writer);
+        case BOBC_FMT_PLY:       return export_ply(scene, &o, writer);
+        case BOBC_FMT_OFF:       return export_off(scene, &o, writer);
+        case BOBC_FMT_3MF:       return export_3mf(ctx, scene, &o, writer);
+        case BOBC_FMT_STEP:      return export_step(scene, &o, writer);
+        case BOBC_FMT_USDA:      return export_usda(ctx, scene, &o, writer, false);
+        case BOBC_FMT_USDZ:      return export_usda(ctx, scene, &o, writer, true);
+        case BOBC_FMT_AMF:
+        case BOBC_FMT_DAE:
+        case BOBC_FMT_X3D:
+        case BOBC_FMT_WRL:       return export_xml_mesh_fmt(scene, &o, writer, o.format);
+        case BOBC_FMT_SVG:       return bobc_export_svg_blueprint(ctx, scene, &o, writer);
+        default:                 return BOBC_ERR_UNSUPPORTED;
+    }
+}
