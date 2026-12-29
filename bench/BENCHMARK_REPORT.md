@@ -84,18 +84,19 @@
 | `vent_panel` | ok | 10 | 1.11 ms | 2.42 ms | 0.11 ms | 1.69 ms | 3.16 ms | 2.83x | 15.96x |
 | `washer` | ok | 1 | 1.51 ms | 2.74 ms | 0.29 ms | 2.71 ms | 5.32 ms | 3.51x | 9.32x |
 
-## 6. AI Agent Control Channel Latency & Throughput (5-Step CAD Loop, 20 Trials)
+## 6. AI Agent Control Channel Latency & Throughput (5-Step Parametric CAD Loop, 20 Trials)
 
-Workload: `5-step parametric CAD loop: eval(v1) -> eval(v2) -> verify(no_overlap) -> bom(mm) -> inspect/visibility`.
+Workload: `5-step parametric CAD loop (varying plate width `w` every trial -> real CSG + unchanged-part LRU cache reuse): eval(v1) -> eval(v2) -> verify(no_overlap+4-view visible) -> bom(mm) -> inspect`.
 
 | Control Channel | P50 (5-step loop) | P95 | Per-Op P50 | Throughput | Speedup vs Cold CLI | Best For |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| **Cold Static CLI (5 spawns)** | **9.685 ms** | 11.782 ms | 1.937 ms | **516 ops/s** | **1.00x** | One-off CI scripts & stateless shell |
-| **Persistent MCP stdio (5 sequential calls)** | **3.724 ms** | 3.939 ms | 0.745 ms | **1343 ops/s** | **2.60x** | Standard MCP hosts (Claude/Cursor/IDE) |
-| **Warm Loopback HTTP REST (`bobc serve`)** | **3.515 ms** | 4.061 ms | 0.703 ms | **1422 ops/s** | **2.75x** | Agents + live browser preview + Godot/Defold/cURL |
-| **Shell NDJSON (`bobc batch --root`)** | **2.525 ms** | 3.141 ms | 0.505 ms | **1980 ops/s** | **3.84x** | Zero-boilerplate fast CLI agents & pipes |
-| **MCP `batch` tool (1 JSON-RPC round-trip)** | **2.195 ms** | 2.290 ms | 0.439 ms | **2278 ops/s** | **4.41x** | Single-turn multi-step LLM workflows |
-| **Direct `libbobc.so` C ABI (`ctypes` FFI, eval+bounds)** | **0.368 ms** | 0.413 ms | 0.074 ms | **13582 ops/s** | **26.31x** | Blender / Unity / Unreal / Python zero-IPC |
+| **Cold Static CLI (5 spawns)** | **9.291 ms** | 9.690 ms | 1.858 ms | **538 ops/s** | **1.00x** | One-off CI scripts & stateless shell |
+| **Persistent MCP stdio (5 sequential calls)** | **3.939 ms** | 4.216 ms | 0.788 ms | **1269 ops/s** | **2.36x** | Standard MCP hosts (Claude/Cursor/IDE) |
+| **Warm Loopback HTTP REST (`bobc serve`)** | **4.448 ms** | 4.654 ms | 0.890 ms | **1124 ops/s** | **2.09x** | Agents + live browser preview + Godot/Defold/cURL |
+| **Shell NDJSON (`bobc batch --root`)** | **3.967 ms** | 4.226 ms | 0.793 ms | **1260 ops/s** | **2.34x** | Zero-boilerplate fast CLI agents & pipes |
+| **MCP `batch` tool (1 JSON-RPC round-trip)** | **3.572 ms** | 3.812 ms | 0.714 ms | **1400 ops/s** | **2.60x** | Single-turn multi-step LLM workflows |
+
+- **Zero-IPC Shared Library FFI (`libbobc.so` via Python `ctypes`, separate 2-eval parametric loop + bounds with varying `w`)**: **0.615 ms** P50 (**0.308 ms/eval**, **3251 evals/s**, P95 `0.689 ms`) — ideal for Blender, Unity, Unreal Engine, and Python hosts.
 
 ## 7. Honest Remaining Trade-offs & Strengths
 

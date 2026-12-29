@@ -3,7 +3,7 @@
   "specVersion": "1.5",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-29T23:19:37.505049+00:00",
+    "timestamp": "2026-12-29T23:29:55.096528+00:00",
     "component": {
       "bom-ref": "bob-c",
       "type": "application",
@@ -28,7 +28,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "35b14d7c0705c858e22cf6ff6bab57db1d82e908b2d0fa2aeffef7a15362d6e3"
+          "content": "c4936ab1025a7059c29a0bbd9b9821597bad44858b8a89ffd506c9c5879e82e2"
         }
       ],
       "licenses": [
@@ -45,7 +45,7 @@
         },
         {
           "name": "size_bytes",
-          "value": "629480"
+          "value": "629568"
         }
       ]
     },
@@ -86,7 +86,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3255ed7c62ae323b79e0d288fd85f2259f15137d0f917142e206d3d3060dc612"
+          "content": "cf20e9b93379483faed684baef6593ba689e97794f00f02d7d7bf25406a3f65b"
         }
       ],
       "licenses": [
@@ -103,7 +103,7 @@
         },
         {
           "name": "size_bytes",
-          "value": "616736"
+          "value": "616824"
         }
       ]
     },
@@ -115,7 +115,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a696ad9a7841816314bae217a990dfe3f5b2d1701198b53446b7bee0034eedee"
+          "content": "008e4c3bbc0b6fdad1bd3928a89b2613d0b94364d6d8497ea518e17fb424b9e3"
         }
       ],
       "licenses": [
@@ -132,7 +132,7 @@
         },
         {
           "name": "size_bytes",
-          "value": "747424"
+          "value": "751520"
         }
       ]
     },

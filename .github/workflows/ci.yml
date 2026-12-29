@@ -25,7 +25,7 @@ jobs:
             cxx: clang++
             preset: sanitizer
           - name: macOS Apple Silicon (ARM64 NEON)
-            os: macos-15
+            os: macos-latest
             cc: clang
             cxx: clang++
             preset: release

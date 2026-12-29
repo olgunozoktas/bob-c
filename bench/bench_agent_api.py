@@ -1,24 +1,26 @@
 #!/usr/bin/env python3
 """
-AI Agent Control Channel Benchmark for Bob-C.
-Compares end-to-end 5-step CAD iteration loop latency (P50/P95 ms & ops/sec)
-across all 6 control channels available to AI agents & game engines:
+AI Agent Control Channel Benchmark for Bob-C (Apples-to-Apples Parametric Iteration).
+Varies plate width `w` on EVERY iteration (2.40 + 0.01*i -> 2.80 + 0.01*i) so warm
+channels execute REAL CSG booleans on the edited part while reusing the LRU cache for
+the unchanged `boss` part (zero 100%-cache-hit bias!).
+
+Compares end-to-end 5-step CAD iteration loop latency (P50/P95 ms & ops/sec):
   1. Cold Static CLI (5 process spawns)
   2. Persistent MCP stdio (5 sequential JSON-RPC calls)
-  3. Persistent MCP stdio `batch` (1 JSON-RPC round-trip for all 5 steps)
+  3. Warm Loopback HTTP REST API (`bobc serve`: POST /api/eval x2, POST /api/verify, GET /api/bom, GET /api/state)
   4. Shell NDJSON `bobc batch` (1 warm process, 5 zero-boilerplate JSONL lines)
-  5. Warm Loopback HTTP REST API (`bobc serve`: POST /api/eval, POST /api/verify, GET /api/bom)
-  6. Direct In-Process `libbobc.so` ctypes FFI (zero IPC, zero serialization)
+  5. Persistent MCP stdio `batch` (1 JSON-RPC round-trip for all 5 steps)
+And separately measures:
+  6. Direct In-Process `libbobc.so` ctypes FFI (2-eval parametric loop + part bounds, zero-IPC)
 """
 from __future__ import annotations
 
 import ctypes
 import json
-import os
 import signal
 import statistics
 import subprocess
-import sys
 import tempfile
 import time
 import urllib.request
@@ -28,16 +30,21 @@ ROOT = Path(__file__).resolve().parent.parent
 RES_DIR = ROOT / "bench" / "results"
 OUT_JSON = RES_DIR / "agent_api_results.json"
 
-SCRIPT_V1 = (
-    'w = 2.4\n'
-    'plate = box(w, 1.6, 0.35) | cut(cyl(0.22, 0.6, at=(-0.6, 0, 0))) | cut(cyl(0.22, 0.6, at=(0.6, 0, 0))) | mat("aluminum")\n'
-    'boss = cyl(0.32, 0.5, at=(0, 0, 0.43)) | cut(cyl(0.14, 0.7, at=(0, 0, 0.43))) | mat("steel")\n'
-)
-SCRIPT_V2 = (
-    'w = 2.8\n'
-    'plate = box(w, 1.6, 0.35) | cut(cyl(0.22, 0.6, at=(-0.7, 0, 0))) | cut(cyl(0.22, 0.6, at=(0.7, 0, 0))) | mat("aluminum")\n'
-    'boss = cyl(0.32, 0.5, at=(0, 0, 0.43)) | cut(cyl(0.14, 0.7, at=(0, 0, 0.43))) | mat("steel")\n'
-)
+
+def make_scripts(step: int) -> tuple[str, str]:
+    w1 = 2.40 + 0.01 * step
+    w2 = 2.80 + 0.01 * step
+    s1 = (
+        f'w = {w1:.3f}\n'
+        'plate = box(w, 1.6, 0.35) | cut(cyl(0.22, 0.6, at=(-0.6, 0, 0))) | cut(cyl(0.22, 0.6, at=(0.6, 0, 0))) | mat("aluminum")\n'
+        'boss = cyl(0.32, 0.5, at=(0, 0, 0.43)) | cut(cyl(0.14, 0.7, at=(0, 0, 0.43))) | mat("steel")\n'
+    )
+    s2 = (
+        f'w = {w2:.3f}\n'
+        'plate = box(w, 1.6, 0.35) | cut(cyl(0.22, 0.6, at=(-0.7, 0, 0))) | cut(cyl(0.22, 0.6, at=(0.7, 0, 0))) | mat("aluminum")\n'
+        'boss = cyl(0.32, 0.5, at=(0, 0, 0.43)) | cut(cyl(0.14, 0.7, at=(0, 0, 0.43))) | mat("steel")\n'
+    )
+    return s1, s2
 
 
 def pct(vals: list[float], p: float) -> float:
@@ -66,18 +73,19 @@ def summarize(samples_ms: list[float], ops_per_iter: int = 5) -> dict:
 
 
 def bench_cold_static_cli(static_bin: Path, td: Path, warmup: int, iters: int) -> dict:
-    f1 = td / "v1.pipe"
-    f2 = td / "v2.pipe"
-    f1.write_text(SCRIPT_V1)
-    f2.write_text(SCRIPT_V2)
     samples = []
     for i in range(warmup + iters):
+        s1, s2 = make_scripts(i)
+        f1 = td / f"v1_{i}.pipe"
+        f2 = td / f"v2_{i}.pipe"
+        f1.write_text(s1)
+        f2.write_text(s2)
         t0 = time.perf_counter()
         subprocess.run([str(static_bin), "eval", "--json", str(f1)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         subprocess.run([str(static_bin), "eval", "--json", str(f2)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        subprocess.run([str(static_bin), "verify", "--no-overlap", "--json", str(f2)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run([str(static_bin), "verify", "--no-overlap", "--require-visible", "--json", str(f2)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         subprocess.run([str(static_bin), "bom", "--unit", "mm", "--json", str(f2)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        subprocess.run([str(static_bin), "eval", "--json", "--visibility", str(f2)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run([str(static_bin), "eval", "--json", str(f2)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         dt = (time.perf_counter() - t0) * 1000.0
         if i >= warmup:
             samples.append(dt)
@@ -99,17 +107,17 @@ def bench_mcp_sequential(bin_path: Path, td: Path, warmup: int, iters: int) -> d
             req_id += 1
             proc.stdin.write(json.dumps(payload) + "\n")
             proc.stdin.flush()
-            line = proc.stdout.readline()
-            return json.loads(line)
+            return json.loads(proc.stdout.readline())
 
         samples = []
         for i in range(warmup + iters):
+            s1, s2 = make_scripts(i)
             t0 = time.perf_counter()
-            r1 = call("eval", {"script": SCRIPT_V1})
-            r2 = call("eval", {"script": SCRIPT_V2})
-            r3 = call("verify", {"no_overlap": True})
+            r1 = call("eval", {"script": s1})
+            r2 = call("eval", {"script": s2})
+            r3 = call("verify", {"no_overlap": True, "require_visible": True})
             r4 = call("bom", {"unit": "mm"})
-            r5 = call("inspect", {"visibility": True})
+            r5 = call("inspect", {})
             dt = (time.perf_counter() - t0) * 1000.0
             assert not r1["result"].get("isError") and not r2["result"].get("isError")
             assert not r3["result"].get("isError") and not r4["result"].get("isError") and not r5["result"].get("isError")
@@ -129,18 +137,19 @@ def bench_mcp_batch(bin_path: Path, td: Path, warmup: int, iters: int) -> dict:
     )
     assert proc.stdin and proc.stdout
     try:
-        batch_args = {
-            "stop_on_error": True,
-            "calls": [
-                {"tool": "eval", "args": {"script": SCRIPT_V1}},
-                {"tool": "eval", "args": {"script": SCRIPT_V2}},
-                {"tool": "verify", "args": {"no_overlap": True}},
-                {"tool": "bom", "args": {"unit": "mm"}},
-                {"tool": "inspect", "args": {"visibility": True}},
-            ],
-        }
         samples = []
         for i in range(warmup + iters):
+            s1, s2 = make_scripts(i)
+            batch_args = {
+                "stop_on_error": True,
+                "calls": [
+                    {"tool": "eval", "args": {"script": s1}},
+                    {"tool": "eval", "args": {"script": s2}},
+                    {"tool": "verify", "args": {"no_overlap": True, "require_visible": True}},
+                    {"tool": "bom", "args": {"unit": "mm"}},
+                    {"tool": "inspect", "args": {}},
+                ],
+            }
             payload = {"jsonrpc": "2.0", "id": i + 1, "method": "tools/call", "params": {"name": "batch", "arguments": batch_args}}
             t0 = time.perf_counter()
             proc.stdin.write(json.dumps(payload) + "\n")
@@ -163,16 +172,17 @@ def bench_shell_ndjson(bin_path: Path, td: Path, warmup: int, iters: int) -> dic
         text=True, bufsize=1,
     )
     assert proc.stdin and proc.stdout
-    cmds = [
-        json.dumps({"cmd": "eval", "script": SCRIPT_V1}) + "\n",
-        json.dumps({"cmd": "eval", "script": SCRIPT_V2}) + "\n",
-        json.dumps({"cmd": "verify", "no_overlap": True}) + "\n",
-        json.dumps({"cmd": "bom", "unit": "mm"}) + "\n",
-        json.dumps({"cmd": "inspect", "visibility": True}) + "\n",
-    ]
     try:
         samples = []
         for i in range(warmup + iters):
+            s1, s2 = make_scripts(i)
+            cmds = [
+                json.dumps({"cmd": "eval", "script": s1, "json": True}) + "\n",
+                json.dumps({"cmd": "eval", "script": s2, "json": True}) + "\n",
+                json.dumps({"cmd": "verify", "no_overlap": True, "require_visible": True}) + "\n",
+                json.dumps({"cmd": "bom", "unit": "mm"}) + "\n",
+                json.dumps({"cmd": "inspect"}) + "\n",
+            ]
             t0 = time.perf_counter()
             for c in cmds:
                 proc.stdin.write(c)
@@ -190,7 +200,7 @@ def bench_shell_ndjson(bin_path: Path, td: Path, warmup: int, iters: int) -> dic
 
 def bench_http_rest(bin_path: Path, td: Path, warmup: int, iters: int) -> dict:
     f1 = td / "serve.pipe"
-    f1.write_text(SCRIPT_V1)
+    f1.write_text(make_scripts(0)[0])
     port = 18842
     srv = subprocess.Popen(
         [str(bin_path), "serve", str(f1), "--port", str(port)],
@@ -208,10 +218,11 @@ def bench_http_rest(bin_path: Path, td: Path, warmup: int, iters: int) -> dict:
         else:
             raise RuntimeError("bobc serve did not become ready")
 
-        b1 = SCRIPT_V1.encode("utf-8")
-        b2 = SCRIPT_V2.encode("utf-8")
         samples = []
         for i in range(warmup + iters):
+            s1, s2 = make_scripts(i)
+            b1 = s1.encode("utf-8")
+            b2 = s2.encode("utf-8")
             t0 = time.perf_counter()
             req1 = urllib.request.Request(f"{base}/api/eval", data=b1, method="POST")
             with urllib.request.urlopen(req1, timeout=5) as r:
@@ -235,7 +246,8 @@ def bench_http_rest(bin_path: Path, td: Path, warmup: int, iters: int) -> dict:
         srv.wait(timeout=3)
 
 
-def bench_libbobc_ctypes(lib_path: Path, warmup: int, iters: int) -> dict:
+def bench_libbobc_ctypes_2eval(lib_path: Path, warmup: int, iters: int) -> dict:
+    """Separate apples-to-apples 2-eval + bounds in-process FFI benchmark (varying `w` per iter)."""
     lib = ctypes.CDLL(str(lib_path))
     lib.bobc_ctx_create.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
     lib.bobc_ctx_create.restype = ctypes.c_void_p
@@ -256,13 +268,14 @@ def bench_libbobc_ctypes(lib_path: Path, warmup: int, iters: int) -> dict:
 
     ctx = lib.bobc_ctx_create(None, None)
     doc = lib.bobc_doc_create(ctx)
-    b1 = SCRIPT_V1.encode("utf-8")
-    b2 = SCRIPT_V2.encode("utf-8")
     bmin = (ctypes.c_double * 3)()
     bmax = (ctypes.c_double * 3)()
     try:
         samples = []
         for i in range(warmup + iters):
+            s1, s2 = make_scripts(i)
+            b1 = s1.encode("utf-8")
+            b2 = s2.encode("utf-8")
             t0 = time.perf_counter()
             assert lib.bobc_doc_set_source(doc, b1, len(b1)) == 0
             assert lib.bobc_doc_eval(doc, None, None) == 0
@@ -274,7 +287,7 @@ def bench_libbobc_ctypes(lib_path: Path, warmup: int, iters: int) -> dict:
             dt = (time.perf_counter() - t0) * 1000.0
             if i >= warmup:
                 samples.append(dt)
-        return summarize(samples, 5)
+        return summarize(samples, 2)
     finally:
         lib.bobc_doc_destroy(doc)
         lib.bobc_ctx_destroy(ctx)
@@ -293,28 +306,30 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="bobc_agent_bench_") as tdir:
         td = Path(tdir)
         res = {
-            "workload": "5-step parametric CAD loop: eval(v1) -> eval(v2) -> verify(no_overlap) -> bom(mm) -> inspect/visibility",
+            "workload": "5-step parametric CAD loop (varying plate width `w` every trial -> real CSG + unchanged-part LRU cache reuse): eval(v1) -> eval(v2) -> verify(no_overlap+4-view visible) -> bom(mm) -> inspect",
             "warmup": warmup,
             "iters": iters,
             "channels": {
                 "cold_static_cli": bench_cold_static_cli(bin_static, td, warmup, iters),
                 "mcp_5_calls": bench_mcp_sequential(bin_avx2, td, warmup, iters),
-                "mcp_batch_1_call": bench_mcp_batch(bin_avx2, td, warmup, iters),
-                "shell_ndjson_batch": bench_shell_ndjson(bin_avx2, td, warmup, iters),
                 "http_rest_api": bench_http_rest(bin_avx2, td, warmup, iters),
+                "shell_ndjson_batch": bench_shell_ndjson(bin_avx2, td, warmup, iters),
+                "mcp_batch_1_call": bench_mcp_batch(bin_avx2, td, warmup, iters),
             },
         }
+        base_p50 = res["channels"]["cold_static_cli"]["p50_ms"]
+        for k, v in res["channels"].items():
+            v["speedup_vs_cold_cli"] = round(base_p50 / max(v["p50_ms"], 1e-6), 2)
         if lib_shared.is_file():
-            res["channels"]["libbobc_ctypes_ffi"] = bench_libbobc_ctypes(lib_shared, warmup, iters)
-
-    base_p50 = res["channels"]["cold_static_cli"]["p50_ms"]
-    for k, v in res["channels"].items():
-        v["speedup_vs_cold_cli"] = round(base_p50 / max(v["p50_ms"], 1e-6), 2)
+            res["ffi_2eval"] = bench_libbobc_ctypes_2eval(lib_shared, warmup, iters)
 
     OUT_JSON.write_text(json.dumps(res, indent=2) + "\n")
     print(f"[bench_agent_api] Wrote {OUT_JSON}")
     for k, v in res["channels"].items():
         print(f"  {k:22s}: P50={v['p50_ms']:7.3f} ms | P95={v['p95_ms']:7.3f} ms | {v['ops_per_sec']:8.1f} ops/s | {v['speedup_vs_cold_cli']:6.2f}x vs Cold CLI")
+    if "ffi_2eval" in res:
+        f = res["ffi_2eval"]
+        print(f"  {'libbobc_ffi (2-eval)':22s}: P50={f['p50_ms']:7.3f} ms | P95={f['p95_ms']:7.3f} ms | {f['per_op_p50_ms']:.3f} ms/eval | {f['ops_per_sec']:8.1f} evals/s")
 
 
 if __name__ == "__main__":

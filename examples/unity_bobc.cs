@@ -26,15 +26,15 @@ namespace BobC
     {
         private const string LIB = "bobc";
 
-        [DllImport(LIB)] public static extern IntPtr bobc_ctx_create(IntPtr alloc, IntPtr budget);
-        [DllImport(LIB)] public static extern void bobc_ctx_destroy(IntPtr ctx);
-        [DllImport(LIB)] public static extern IntPtr bobc_doc_create(IntPtr ctx);
-        [DllImport(LIB)] public static extern void bobc_doc_destroy(IntPtr doc);
-        [DllImport(LIB)] public static extern int bobc_doc_set_source(IntPtr doc, byte[] src, UIntPtr len);
-        [DllImport(LIB)] public static extern int bobc_doc_eval(IntPtr doc, IntPtr opts, IntPtr job);
-        [DllImport(LIB)] public static extern IntPtr bobc_doc_scene(IntPtr doc);
-        [DllImport(LIB)] public static extern UIntPtr bobc_scene_part_count(IntPtr scene);
-        [DllImport(LIB)] public static extern int bobc_scene_part_mesh_view(IntPtr scene, UIntPtr idx, out BobcMeshView view);
+        [DllImport(LIB, CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr bobc_ctx_create(IntPtr alloc, IntPtr budget);
+        [DllImport(LIB, CallingConvention = CallingConvention.Cdecl)] public static extern void bobc_ctx_destroy(IntPtr ctx);
+        [DllImport(LIB, CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr bobc_doc_create(IntPtr ctx);
+        [DllImport(LIB, CallingConvention = CallingConvention.Cdecl)] public static extern void bobc_doc_destroy(IntPtr doc);
+        [DllImport(LIB, CallingConvention = CallingConvention.Cdecl)] public static extern int bobc_doc_set_source(IntPtr doc, byte[] src, UIntPtr len);
+        [DllImport(LIB, CallingConvention = CallingConvention.Cdecl)] public static extern int bobc_doc_eval(IntPtr doc, IntPtr opts, IntPtr job);
+        [DllImport(LIB, CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr bobc_doc_scene(IntPtr doc);
+        [DllImport(LIB, CallingConvention = CallingConvention.Cdecl)] public static extern UIntPtr bobc_scene_part_count(IntPtr scene);
+        [DllImport(LIB, CallingConvention = CallingConvention.Cdecl)] public static extern int bobc_scene_part_mesh_view(IntPtr scene, UIntPtr idx, out BobcMeshView view);
     }
 
     public class BobcProceduralAsset : MonoBehaviour
@@ -80,6 +80,8 @@ namespace BobC
         {
             int vc = (int)mv.vert_count;
             int tc = (int)mv.tri_count;
+            if (vc <= 0 || tc <= 0 || mv.vx == IntPtr.Zero || mv.tri_i0 == IntPtr.Zero)
+                return new Mesh();
             double[] vx = new double[vc], vy = new double[vc], vz = new double[vc];
             int[] i0 = new int[tc], i1 = new int[tc], i2 = new int[tc];
             Marshal.Copy(mv.vx, vx, 0, vc);

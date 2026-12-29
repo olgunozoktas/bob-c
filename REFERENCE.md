@@ -76,14 +76,14 @@ See `examples/c_consumer.c`, `examples/cpp_consumer.cpp`, `examples/blender_brid
 
 ## 5. Ultra-Fast AI Agent Control Channels (`batch`, `mcp`, `serve`, `libbobc`)
 
-1. **Shell NDJSON (`bobc batch [--root DIR] [--max-mem MB]`)**: Keeps one warm process + LRU cache alive, reading 1 compact JSON command per line (`{"cmd":"eval","script":"..."}`, `verify`, `bom`, `inspect`, `measure`, `tx`, `export`, `render`, `sweep`) and writing 1 JSONL response with `elapsed_ms` — **3.84x faster than cold CLI** with zero JSON-RPC framing overhead and canonical `--root` path sandboxing.
+1. **Shell NDJSON (`bobc batch [--root DIR] [--max-mem MB]`)**: Keeps one warm process + LRU cache alive, reading 1 compact JSON command per line (`{"cmd":"eval","script":"..."}`, `verify`, `bom`, `inspect`, `measure`, `tx`, `export`, `render`, `sweep`) and writing 1 strict single-line JSONL response with `elapsed_ms` — **2.34x faster than cold CLI** on varying-`w` real-CSG loops with zero JSON-RPC framing overhead and canonical `--root` path sandboxing.
 2. **Embedded Sandboxed 12-Tool MCP Server (`bobc mcp [--root DIR] [--max-mem MB]`)**: Runs over stdin/stdout with zero Node.js runtime, full recursive-descent JSON parsing, canonical path sandboxing, and automatic dual framing (newline JSON-RPC 2.0 AND case-insensitive `Content-Length: N\r\n\r\n`). Exposes **12 Agent-First tools**:
-   - `spec`, `eval`, `tx`, `inspect` (incl. 4-view `visibility`), `measure`, `verify` (DFM + `require_visible`), `bom`, `render` (2x SSAA + `transparent` + inline base64 PNG), `export`, `sweep`, `live_preview`, and **`batch`** (executes an entire `calls: [{tool, args}, ...]` pipeline in ONE single MCP round-trip, **4.41x faster than cold CLI**).
+   - `spec`, `eval`, `tx`, `inspect` (incl. 4-view `visibility`), `measure`, `verify` (DFM + `require_visible`), `bom`, `render` (2x SSAA + `transparent` + inline base64 PNG), `export`, `sweep`, `live_preview`, and **`batch`** (executes an entire `calls: [{tool, args}, ...]` pipeline in ONE single MCP round-trip, **2.60x faster than cold CLI** while saving 4 LLM turns).
 3. **Warm Loopback HTTP REST API (`bobc serve model.pipe --port 8765`)**:
    - `POST /api/eval` (raw `.pipe` body <= 2 MiB, zero JSON escaping; updates live browser preview simultaneously),
-   - `POST /api/verify?no_overlap=1&require_visible=1` (watertight + interference + visibility gate),
-   - `GET /api/bom?unit=mm` (Engineering BOM JSON), `GET /api/state`, `GET /api/model.glb`, `GET /api/model.stl`, `GET /api/drawing.svg`, `GET /api/render.png`.
-4. **Zero-IPC Shared Library FFI (`libbobc.so` / `libbobc.dylib` / `bobc.dll`)**: Direct in-process C ABI (`0.368 ms` for 5-step eval+query loop, **13,582 ops/s**).
+   - `POST /api/verify?no_overlap=1&require_visible=1` (watertight + interference + 4-view visibility gate),
+   - `GET /api/bom?unit=mm|cm|m|um|in|ft` (Engineering BOM JSON), `GET /api/state`, `GET /api/model.glb`, `GET /api/model.stl`, `GET /api/drawing.svg`, `GET /api/render.png`.
+4. **Zero-IPC Shared Library FFI (`libbobc.so` / `libbobc.dylib` / `bobc.dll`)**: Direct in-process C ABI (`0.615 ms` P50 for 2-eval varying-`w` parametric loop + bounds, **3,251 evals/s**).
 
 ## 6. Freestanding WebAssembly & Static Web Studio (`docs/`)
 

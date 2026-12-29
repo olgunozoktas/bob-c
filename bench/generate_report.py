@@ -171,7 +171,7 @@ def main():
     if os.path.isfile(AGENT_JSON):
         ag = json.load(open(AGENT_JSON))
         ch = ag.get("channels", {})
-        lines.append("## 6. AI Agent Control Channel Latency & Throughput (5-Step CAD Loop, 20 Trials)\n")
+        lines.append("## 6. AI Agent Control Channel Latency & Throughput (5-Step Parametric CAD Loop, 20 Trials)\n")
         lines.append(f"Workload: `{ag.get('workload', '')}`.\n")
         lines.append("| Control Channel | P50 (5-step loop) | P95 | Per-Op P50 | Throughput | Speedup vs Cold CLI | Best For |")
         lines.append("| --- | ---: | ---: | ---: | ---: | ---: | --- |")
@@ -181,7 +181,6 @@ def main():
             ("http_rest_api", "Warm Loopback HTTP REST (`bobc serve`)", "Agents + live browser preview + Godot/Defold/cURL"),
             ("shell_ndjson_batch", "Shell NDJSON (`bobc batch --root`)", "Zero-boilerplate fast CLI agents & pipes"),
             ("mcp_batch_1_call", "MCP `batch` tool (1 JSON-RPC round-trip)", "Single-turn multi-step LLM workflows"),
-            ("libbobc_ctypes_ffi", "Direct `libbobc.so` C ABI (`ctypes` FFI, eval+bounds)", "Blender / Unity / Unreal / Python zero-IPC"),
         ]
         for key, label, best_for in ch_meta:
             if key in ch:
@@ -190,6 +189,13 @@ def main():
                     f"| **{label}** | **{c['p50_ms']:.3f} ms** | {c['p95_ms']:.3f} ms | {c['per_op_p50_ms']:.3f} ms | "
                     f"**{c['ops_per_sec']:.0f} ops/s** | **{c['speedup_vs_cold_cli']:.2f}x** | {best_for} |"
                 )
+        if "ffi_2eval" in ag:
+            f = ag["ffi_2eval"]
+            lines.append("")
+            lines.append(
+                f"- **Zero-IPC Shared Library FFI (`libbobc.so` via Python `ctypes`, separate 2-eval parametric loop + bounds with varying `w`)**: "
+                f"**{f['p50_ms']:.3f} ms** P50 (**{f['per_op_p50_ms']:.3f} ms/eval**, **{f['ops_per_sec']:.0f} evals/s**, P95 `{f['p95_ms']:.3f} ms`) — ideal for Blender, Unity, Unreal Engine, and Python hosts."
+            )
         lines.append("")
 
     sculta_cli_ratio = sz["sculta_v060"] / sz["bobc_static"]

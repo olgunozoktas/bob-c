@@ -1,6 +1,6 @@
 # Bob-C -> Godot 4.x Live Procedural Asset Bridge (via warm loopback HTTP REST API)
 # Start Bob-C once:  bobc serve model.pipe --port 8765
-# Then call load_from_pipe(script) from any Node3D to hot-swap watertight PBR GLB assets!
+# Then call eval_and_load(pipe_script) from any Node3D to hot-swap watertight PBR GLB assets!
 class_name BobcLiveLoader
 extends Node3D
 

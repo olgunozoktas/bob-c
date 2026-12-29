@@ -28,17 +28,18 @@ Head-to-head on **20 balanced paired trials** against pinned **Bob v1.3.3** (`Bn
 | **`plate_160cuts` (160 holes, g=160)** | **11.73 ms** (**3.45 MiB** RAM) | **11.37 ms** (AVX2) | 44.23 ms (8.70 MiB) | 109.98 ms (12.55 MiB) |
 | **Peak RSS on `pipe_tee`** | **2.07 MiB** | — | 2.70 MiB | 5.89 MiB |
 
-### 2. AI Agent Control Channel Latency & Throughput (5-Step CAD Loop)
-Because standard turn-by-turn MCP adds round-trip overhead, Bob-C ships **four faster, sandboxed agent control channels** (measured across 20 trials on a 5-step `eval(v1) -> eval(v2) -> verify(no_overlap) -> bom(mm) -> inspect/visibility` loop via [`bench/bench_agent_api.py`](bench/bench_agent_api.py)):
+### 2. AI Agent Control Channel Latency & Throughput (5-Step Parametric CAD Loop)
+Measured across 20 trials varying plate width `w` on **every** iteration (executing real CSG booleans on the edited plate while reusing the warm LRU cache for the unchanged boss; 5-step `eval(v1) -> eval(v2) -> verify(no_overlap + 4-view visible) -> bom(mm) -> inspect` loop via [`bench/bench_agent_api.py`](bench/bench_agent_api.py)):
 
 | Control Channel | P50 (5-step loop) | P95 | Per-Op P50 | Throughput | Speedup vs Cold CLI | Best For |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| **Cold Static CLI (5 spawns)** | **9.685 ms** | 11.782 ms | 1.937 ms | **516 ops/s** | **1.00x** | One-off CI & stateless shell |
-| **Persistent MCP stdio (5 sequential calls)** | **3.724 ms** | 3.939 ms | 0.745 ms | **1,343 ops/s** | **2.60x** | Standard MCP hosts |
-| **Warm Loopback HTTP REST (`bobc serve`)** | **3.515 ms** | 4.061 ms | 0.703 ms | **1,422 ops/s** | **2.75x** | Agents + live browser UI + Godot/Defold/cURL |
-| **Shell NDJSON (`bobc batch --root`)** | **2.525 ms** | 3.141 ms | 0.505 ms | **1,980 ops/s** | **3.84x** | Fast shell agents (zero JSON-RPC boilerplate) |
-| **MCP `batch` tool (1 JSON-RPC round-trip)** | **2.195 ms** | 2.290 ms | 0.439 ms | **2,278 ops/s** | **4.41x** | Single-turn multi-step LLM workflows |
-| **Direct `libbobc.so` C ABI (`ctypes` FFI, eval+bounds)** | **0.368 ms** | 0.413 ms | 0.074 ms | **13,582 ops/s** | **26.31x** | Blender / Unity / Unreal / Python zero-IPC |
+| **Cold Static CLI (5 spawns)** | **9.291 ms** | 9.690 ms | 1.858 ms | **538 ops/s** | **1.00x** | One-off CI & stateless shell |
+| **Warm Loopback HTTP REST (`bobc serve`)** | **4.448 ms** | 4.654 ms | 0.890 ms | **1,124 ops/s** | **2.09x** | Agents + live browser UI + Godot/Defold/cURL |
+| **Shell NDJSON (`bobc batch --root`)** | **3.967 ms** | 4.226 ms | 0.793 ms | **1,260 ops/s** | **2.34x** | Fast shell agents (zero JSON-RPC boilerplate) |
+| **Persistent MCP stdio (5 sequential calls)** | **3.939 ms** | 4.216 ms | 0.788 ms | **1,269 ops/s** | **2.36x** | Standard MCP hosts |
+| **MCP `batch` tool (1 JSON-RPC round-trip)** | **3.572 ms** | 3.812 ms | 0.714 ms | **1,400 ops/s** | **2.60x** | Single-turn multi-step LLM workflows (saves 4 turns!) |
+
+- **Zero-IPC Shared Library FFI (`libbobc.so` via Python `ctypes`, separate 2-eval parametric loop + bounds with varying `w`)**: **0.615 ms** P50 (**0.308 ms/eval**, **3,251 evals/s**) — ideal for Blender, Unity, Unreal Engine, and Python hosts.
 
 ---
 
@@ -57,9 +58,9 @@ Because standard turn-by-turn MCP adds round-trip overhead, Bob-C ships **four f
 - **15+ Export Codecs**: GLB, glTF, STL (bin/ascii), OBJ, 3MF, STEP AP214, USDA, USDZ, PLY, OFF, AMF, DAE, X3D, WRL, and 3-view orthographic SVG with `--callouts` and ISO `--fit H7/g6` tolerances.
 
 ### Ultra-Fast Sandboxed AI Agent Interfaces
-- **Shell NDJSON (`bobc batch --root DIR --max-mem MB`)**: Keeps one warm process + LRU cache alive; reads 1 JSON command per line (`{"cmd":"eval","script":"..."}`, `verify`, `bom`, `inspect`, `export`, `render`, `sweep`) and replies with 1 JSONL line containing `elapsed_ms` — **3.84x faster than cold CLI** with zero JSON-RPC framing overhead and strict canonical `--root` path sandboxing.
-- **12-Tool Sandboxed MCP (`bobc mcp --root DIR --max-mem MB`)**: Zero Node.js, dual framing (newline JSON-RPC 2.0 & `Content-Length`), exposes `spec`, `eval`, `tx`, `inspect`, `measure`, `verify`, `bom`, `render` (2x SSAA + inline base64 PNG), `export`, `sweep`, `live_preview`, and **`batch`** (executes multi-step pipelines in **ONE** round-trip, **4.41x faster than cold CLI**).
-- **Warm Loopback HTTP REST API (`bobc serve model.pipe --port 8765`)**: `POST /api/eval` (raw `.pipe` body, zero JSON escaping), `POST /api/verify?no_overlap=1&require_visible=1`, `GET /api/bom?unit=mm`, `GET /api/model.glb`, `GET /api/render.png` — updates the live browser viewport simultaneously.
+- **Shell NDJSON (`bobc batch --root DIR --max-mem MB`)**: Keeps one warm process + LRU cache alive; reads 1 JSON command per line (`{"cmd":"eval","script":"..."}`, `verify`, `bom`, `inspect`, `export`, `render`, `sweep`) and replies with 1 strict single-line JSONL object containing `elapsed_ms` — **2.34x faster than cold CLI** with zero JSON-RPC framing overhead and strict canonical `--root` path sandboxing.
+- **12-Tool Sandboxed MCP (`bobc mcp --root DIR --max-mem MB`)**: Zero Node.js, dual framing (newline JSON-RPC 2.0 & `Content-Length`), exposes `spec`, `eval`, `tx`, `inspect`, `measure`, `verify`, `bom`, `render` (2x SSAA + inline base64 PNG), `export`, `sweep`, `live_preview`, and **`batch`** (executes multi-step pipelines in **ONE** round-trip, **2.60x faster than cold CLI** while saving 4 LLM turns).
+- **Warm Loopback HTTP REST API (`bobc serve model.pipe --port 8765`)**: `POST /api/eval` (raw `.pipe` body <= 2 MiB, zero JSON escaping), `POST /api/verify?no_overlap=1&require_visible=1` (4-view visibility + overlap gate), `GET /api/bom?unit=mm`, `GET /api/model.glb`, `GET /api/render.png` — updates the live browser viewport simultaneously.
 
 ---
 

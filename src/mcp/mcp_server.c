@@ -1547,8 +1547,25 @@ static bool mcp_exec_tool(
                         sink_json_str(&results, ctool ? ctool : "");
                         sink_printf(&results, ",\"ok\":%s,\"elapsed_ms\":%.3f,\"output\":", sub_err ? "false" : "true", ts_ms);
                         const char *sbuf = sub_out.buf ? sub_out.buf : "";
-                        if (sbuf[0] == '{' || sbuf[0] == '[') sink_puts(&results, sbuf);
-                        else sink_json_str(&results, sbuf);
+                        size_t slen_b = strlen(sbuf);
+                        while (slen_b > 0 && (sbuf[slen_b - 1] == '\n' || sbuf[slen_b - 1] == '\r' || sbuf[slen_b - 1] == ' ' || sbuf[slen_b - 1] == '\t')) slen_b--;
+                        bool raw_ok = false;
+                        if (slen_b > 0 && (sbuf[0] == '{' || sbuf[0] == '[') && !memchr(sbuf, '\n', slen_b) && !memchr(sbuf, '\r', slen_b)) {
+                            char *jtmp = (char *)malloc(slen_b + 1u);
+                            if (jtmp) {
+                                memcpy(jtmp, sbuf, slen_b); jtmp[slen_b] = '\0';
+                                jparse_t jp_chk = { jtmp, 0 };
+                                jval_t *jv_chk = jp_value(&jp_chk);
+                                while (*jp_chk.p == ' ' || *jp_chk.p == '\t' || *jp_chk.p == '\n' || *jp_chk.p == '\r') jp_chk.p++;
+                                if (jv_chk && *jp_chk.p == '\0') {
+                                    sink_write(&results, (const uint8_t *)jtmp, slen_b);
+                                    raw_ok = true;
+                                }
+                                jval_free(jv_chk);
+                                free(jtmp);
+                            }
+                        }
+                        if (!raw_ok) sink_json_str(&results, sbuf);
                         sink_puts(&results, "}");
                         free(sub_out.buf);
                         if (sub_img.buf && sub_img.len > 0) {
@@ -1680,6 +1697,70 @@ int bobc_mcp_run_stdio(void) {
     return bobc_mcp_run_stdio_opts(NULL, 0u);
 }
 
+/* Strict single-line JSON splicer: trims trailing whitespace/newlines, validates whole-string
+ * JSON with zero embedded CR/LF; falls back to JSON string escaping on non-JSON text. */
+static void sink_json_or_str(str_sink_t *dst, const char *s) {
+    if (!s || !s[0]) { sink_puts(dst, "\"\""); return; }
+    size_t len = strlen(s);
+    while (len > 0 && (s[len - 1] == '\n' || s[len - 1] == '\r' || s[len - 1] == ' ' || s[len - 1] == '\t')) {
+        len--;
+    }
+    if (len > 0 && (s[0] == '{' || s[0] == '[') && !memchr(s, '\n', len) && !memchr(s, '\r', len)) {
+        char *tmp = (char *)malloc(len + 1u);
+        if (tmp) {
+            memcpy(tmp, s, len);
+            tmp[len] = '\0';
+            jparse_t jp = { tmp, 0 };
+            jval_t *v = jp_value(&jp);
+            while (*jp.p == ' ' || *jp.p == '\t' || *jp.p == '\n' || *jp.p == '\r') jp.p++;
+            bool valid = (v != NULL && *jp.p == '\0');
+            jval_free(v);
+            if (valid) {
+                sink_write(dst, (const uint8_t *)tmp, len);
+                free(tmp);
+                return;
+            }
+            free(tmp);
+        }
+    }
+    sink_json_str(dst, s);
+}
+
+static char *read_ndjson_line(void) {
+    size_t cap = 4096u, len = 0u;
+    const size_t max_line = 16u * 1024u * 1024u;
+    char *buf = (char *)malloc(cap);
+    if (!buf) return NULL;
+    for (;;) {
+        int c = fgetc(stdin);
+        if (c == EOF) {
+            if (len == 0u) { free(buf); return NULL; }
+            break;
+        }
+        if (c == '\n') {
+            if (len == 0u) continue; /* skip blank lines */
+            break;
+        }
+        if (len + 2u >= cap) {
+            if (cap >= max_line) {
+                /* Drain rest of oversized line */
+                while ((c = fgetc(stdin)) != EOF && c != '\n') {}
+                buf[0] = '\0';
+                return buf;
+            }
+            size_t nc = cap * 2u;
+            if (nc > max_line) nc = max_line;
+            char *nb = (char *)realloc(buf, nc);
+            if (!nb) { free(buf); return NULL; }
+            buf = nb; cap = nc;
+        }
+        buf[len++] = (char)c;
+    }
+    while (len > 0u && buf[len - 1u] == '\r') len--;
+    buf[len] = '\0';
+    return buf;
+}
+
 /* Ultra-fast zero-boilerplate Shell NDJSON batch runner (`bobc batch [--root DIR] [--max-mem MB]`)
  * Input line: {"cmd":"eval","script":"..."} or {"tool":"verify","args":{...}}
  * Output line: {"ok":true,"cmd":"eval","elapsed_ms":0.42,"result":...} */
@@ -1701,12 +1782,14 @@ int bobc_batch_run_stdio_opts(const char *root_dir, size_t max_mem_mb) {
     memset(&prev_snap, 0, sizeof(prev_snap));
 
     for (;;) {
-        bool used_cl = false;
-        char *msg = read_mcp_message(&used_cl);
+        char *msg = read_ndjson_line();
         if (!msg) break;
-        jval_t *req = json_parse(msg);
+        jparse_t jp = { msg, 0 };
+        jval_t *req = jp_value(&jp);
+        while (*jp.p == ' ' || *jp.p == '\t' || *jp.p == '\n' || *jp.p == '\r') jp.p++;
+        bool valid_obj = (req != NULL && req->type == J_OBJ && *jp.p == '\0');
         free(msg);
-        if (!req || req->type != J_OBJ) {
+        if (!valid_obj) {
             printf("{\"ok\":false,\"error\":\"invalid JSON line\"}\n");
             fflush(stdout);
             jval_free(req);
@@ -1729,9 +1812,7 @@ int bobc_batch_run_stdio_opts(const char *root_dir, size_t max_mem_mb) {
         sink_printf(&line, "{\"ok\":%s,\"cmd\":", is_err ? "false" : "true");
         sink_json_str(&line, cmd ? cmd : "");
         sink_printf(&line, ",\"elapsed_ms\":%.3f,\"result\":", elapsed_ms);
-        const char *sbuf = out.buf ? out.buf : "";
-        if (sbuf[0] == '{' || sbuf[0] == '[') sink_puts(&line, sbuf);
-        else sink_json_str(&line, sbuf);
+        sink_json_or_str(&line, out.buf ? out.buf : "");
         if (img_b64.buf && img_b64.len > 0) {
             sink_puts(&line, ",\"image_png_base64\":\"");
             sink_write(&line, (const uint8_t *)img_b64.buf, img_b64.len);

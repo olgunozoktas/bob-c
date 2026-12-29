@@ -283,24 +283,42 @@ with tempfile.TemporaryDirectory() as td:
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/bom?unit=cm", timeout=5) as r:
                 bom_h = json.loads(r.read().decode())
                 assert bom_h["ok"] is True and bom_h["unit"] == "cm" and bom_h["total_mass_g"] > 1.0, bom_h
-            # Reject malformed HTTP & POST to non-POST endpoint
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/bom?unit=um", timeout=5) as r:
+                bom_um = json.loads(r.read().decode())
+                assert bom_um["ok"] is True and bom_um["unit"] == "um", bom_um
+            # Reject malformed HTTP, POST to non-POST endpoint, GET /api/eval -> 405, truncated POST -> 400, HEAD -> 0 body bytes
             with _sock.create_connection(("127.0.0.1", port), timeout=2) as s_bad:
                 s_bad.sendall(b"GARBAGE\r\n\r\n")
                 assert b"400 Bad Request" in s_bad.recv(256)
             with _sock.create_connection(("127.0.0.1", port), timeout=2) as s_post:
                 s_post.sendall(b"POST /api/state HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
                 assert b"405 Method Not Allowed" in s_post.recv(256)
+            with _sock.create_connection(("127.0.0.1", port), timeout=2) as s_get_ev:
+                s_get_ev.sendall(b"GET /api/eval HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+                assert b"405 Method Not Allowed" in s_get_ev.recv(256)
+            with _sock.create_connection(("127.0.0.1", port), timeout=2) as s_trunc:
+                s_trunc.sendall(b"POST /api/eval HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 100\r\n\r\na = box(1,1,1)")
+                s_trunc.shutdown(_sock.SHUT_WR)
+                assert b"400 Bad Request" in s_trunc.recv(512)
+            with _sock.create_connection(("127.0.0.1", port), timeout=2) as s_head:
+                s_head.sendall(b"HEAD /api/state HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+                raw_h = b""
+                while True:
+                    ch = s_head.recv(1024)
+                    if not ch: break
+                    raw_h += ch
+                assert b"200 OK" in raw_h and raw_h.split(b"\r\n\r\n", 1)[1] == b""
         finally:
             srv.send_signal(signal.SIGTERM)
             rc_srv = srv.wait(timeout=2)
             assert rc_srv == 0, f"bobc serve ({bpath}) did not exit cleanly on SIGTERM (rc={rc_srv})"
 
-    # Wave 8 MCP `batch` single-turn pipeline + nested batch rejection
+    # Wave 8 MCP `batch` single-turn pipeline + nested batch rejection + non-JSON brace text safety
     b_reqs = [
         {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"batch","arguments":{
             "stop_on_error": True,
             "calls": [
-                {"tool":"eval","args":{"script":"p = box(2,2,0.5) | cut(cyl(0.3,1)) | mat(\"steel\")"}},
+                {"tool":"eval","args":{"script":"p = box(2,2,0.5) | cut(cyl(0.3,1)) | mat(\"steel\")","json":True}},
                 {"tool":"verify","args":{"no_overlap":True,"require_visible":True}},
                 {"tool":"bom","args":{"unit":"mm"}},
                 {"tool":"export","args":{"out":"batched.glb"}}
@@ -318,9 +336,10 @@ with tempfile.TemporaryDirectory() as td:
     assert b1_obj["ok"] is True and b1_obj["executed"] == 4 and os.path.isfile(os.path.join(sb_dir, "batched.glb")), b1_obj
     assert b_res[2]["isError"] is True, "nested MCP batch must be rejected"
 
-    # Wave 8 Shell NDJSON `bobc batch --root` runner + sandbox enforcement
+    # Wave 8 Shell NDJSON `bobc batch --root` runner + json:true single-line framing + malformed line recovery + sandbox enforcement
     nd_lines = [
-        json.dumps({"cmd":"eval","script":"k = box(1,1,1) | mat(\"aluminum\")"}),
+        json.dumps({"cmd":"eval","script":"k = box(1,1,1) | mat(\"aluminum\")","json":True}),
+        "not valid json line",
         json.dumps({"cmd":"verify","no_overlap":True}),
         json.dumps({"cmd":"bom","unit":"cm"}),
         json.dumps({"cmd":"export","out":"ndjson_ok.glb"}),
@@ -329,9 +348,10 @@ with tempfile.TemporaryDirectory() as td:
     pnd = subprocess.run([bobc, "batch", "--root", sb_dir, "--max-mem", "128"], input="\n".join(nd_lines) + "\n", capture_output=True, text=True, timeout=15)
     assert pnd.returncode == 0, pnd.stderr
     nd_out = [json.loads(l) for l in pnd.stdout.strip().splitlines() if l.strip()]
-    assert len(nd_out) == 5 and all(nd_out[i]["ok"] is True for i in range(4)), nd_out
+    assert len(nd_out) == 6 and nd_out[0]["ok"] is True and nd_out[1]["ok"] is False, nd_out
+    assert all(nd_out[i]["ok"] is True for i in (2, 3, 4)), nd_out
     assert os.path.isfile(os.path.join(sb_dir, "ndjson_ok.glb"))
-    assert nd_out[4]["ok"] is False, "bobc batch --root MUST reject out-of-root escape"
+    assert nd_out[5]["ok"] is False, "bobc batch --root MUST reject out-of-root escape"
 
     # Wave 8 shared library libbobc.so ctypes bridge smoke test (Blender/Python zero-IPC)
     root_repo = os.path.dirname(os.path.dirname(os.path.dirname(bobc)))
