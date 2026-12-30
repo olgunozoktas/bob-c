@@ -196,6 +196,72 @@ hay_2 = cyl(0.55, 0.92, segs=18) | rot(0, 90, 18) | move(-6.0, -5.3, 0.55) | mat
 hay_3 = cyl(0.55, 0.92, segs=18) | rot(0, 90, -10) | move(-5.3, -5.1, 1.48) | mat("oak")
 fence_l = box(6.4, 0.08, 0.12, at=(-6.25, -7.4, 0.82)) | mat("oak")
 fence_r = box(6.4, 0.08, 0.12, at=( 5.75, -7.4, 0.82)) | mat("oak")
+''',
+
+    "mac_studio_desk": '''# Portable Apple Mac Studio + Studio Display Workstation (100% compatible with Bob-C, Bob v1.3.3 & Sculta v0.6.0)
+desk_top = box(1.26, 0.72, 0.042, at=(0.04, -0.04, -0.021)) | mat("walnut")
+desk_apron = box(1.16, 0.62, 0.036, at=(0.04, -0.04, -0.060)) | mat("walnut")
+runner_base = box(1.265, 0.44, 0.0035, at=(0.04, -0.05, 0.00175)) | mat("clay", color=(0.56, 0.16, 0.14), roughness=0.88)
+stripe_1 = box(1.266, 0.022, 0.0040, at=(0.04, -0.23, 0.0020)) | mat("oak", color=(0.74, 0.56, 0.24), roughness=0.88)
+stripe_2 = box(1.266, 0.020, 0.0040, at=(0.04, -0.07, 0.0020)) | mat("pine", color=(0.30, 0.36, 0.24), roughness=0.90)
+stripe_3 = box(1.266, 0.024, 0.0040, at=(0.04,  0.08, 0.0020)) | mat("oak", color=(0.74, 0.56, 0.24), roughness=0.88)
+
+# Apple Studio Display 27" + L-stand
+stand_foot = box(0.116, 0.148, 0.005, at=(-0.06, -0.04, 0.0065)) | mat("aluminum")
+stand_neck = box(0.114, 0.007, 0.215, at=(0, 0, 0.1075)) | rot(-6, 0, 0) | move(-0.06, 0.018, 0.008) | mat("aluminum")
+stand_hinge = box(0.112, 0.022, 0.042, at=(-0.06, 0.010, 0.225)) | mat("aluminum")
+
+disp_body = (
+    box(0.624, 0.017, 0.364, at=(-0.06, -0.013, 0.296))
+    | cut(box(0.616, 0.006, 0.356, at=(-0.06, -0.021, 0.296)))
+) | mat("aluminum")
+disp_bezel = box(0.618, 0.004, 0.358, at=(-0.06, -0.020, 0.296)) | mat("glass", color=(0.04, 0.04, 0.05), roughness=0.05)
+disp_screen = box(0.594, 0.002, 0.334, at=(-0.06, -0.0222, 0.296)) | mat("pine", color=(0.24, 0.36, 0.18), roughness=0.35)
+disp_tree1 = box(0.040, 0.0024, 0.314, at=(-0.29, -0.0230, 0.300)) | mat("walnut", color=(0.44, 0.22, 0.10), roughness=0.55)
+disp_tree2 = box(0.064, 0.0024, 0.318, at=( 0.01, -0.0230, 0.298)) | mat("walnut", color=(0.44, 0.22, 0.10), roughness=0.55)
+disp_tree3 = box(0.044, 0.0024, 0.310, at=( 0.17, -0.0230, 0.300)) | mat("walnut", color=(0.44, 0.22, 0.10), roughness=0.55)
+disp_ferns = box(0.588, 0.0026, 0.056, at=(-0.06, -0.0234, 0.161)) | mat("pine", color=(0.14, 0.44, 0.12), roughness=0.60)
+disp_dock = box(0.410, 0.0028, 0.020, at=(-0.05, -0.0238, 0.145)) | mat("ceramic", color=(0.82, 0.86, 0.90), roughness=0.25)
+
+# Apple Mac Studio unibody with real CSG front USB-C & SDXC cutouts
+ms_x = 0.215
+ms_y = -0.022
+ms_plinth = box(0.168, 0.168, 0.005, at=(ms_x, ms_y, 0.0065)) | mat("rubber")
+_ms_core = (
+    box(0.197, 0.145, 0.094, at=(ms_x, ms_y, 0.056))
+    | add(box(0.145, 0.197, 0.094, at=(ms_x, ms_y, 0.056)))
+    | add(cyl(0.026, 0.094, segs=20, at=(ms_x - 0.0725, ms_y - 0.0725, 0.056)))
+    | add(cyl(0.026, 0.094, segs=20, at=(ms_x + 0.0725, ms_y - 0.0725, 0.056)))
+    | add(cyl(0.026, 0.094, segs=20, at=(ms_x - 0.0725, ms_y + 0.0725, 0.056)))
+    | add(cyl(0.026, 0.094, segs=20, at=(ms_x + 0.0725, ms_y + 0.0725, 0.056)))
+)
+mac_studio = (
+    _ms_core
+    | cut(box(0.0036, 0.016, 0.0105, at=(ms_x - 0.056, ms_y - 0.0985, 0.026)))
+    | cut(box(0.0036, 0.016, 0.0105, at=(ms_x - 0.041, ms_y - 0.0985, 0.026)))
+    | cut(box(0.0260, 0.016, 0.0032, at=(ms_x - 0.012, ms_y - 0.0985, 0.026)))
+) | mat("aluminum")
+mac_led = sphere(0.0020, segs=12, rings=8, at=(ms_x + 0.072, ms_y - 0.0985, 0.026)) | mat("ceramic", color=(1.0, 1.0, 1.0), roughness=0.10)
+mac_logo = cyl(0.017, 0.001, segs=20, at=(ms_x, ms_y, 0.1035)) | mat("chrome")
+
+# Apple Magic Keyboard + Numeric Keypad
+kb_chassis = box(0.418, 0.114, 0.0075, at=(0, 0, 0.00375)) | rot(3.2, 0, 0) | move(-0.035, -0.215, 0.0045) | mat("aluminum")
+kb_row1 = box(0.240, 0.0155, 0.0032, at=(-0.118, -0.253, 0.0100)) | mat("ceramic")
+kb_row2 = box(0.240, 0.0155, 0.0032, at=(-0.118, -0.234, 0.0110)) | mat("ceramic")
+kb_row3 = box(0.240, 0.0155, 0.0032, at=(-0.118, -0.215, 0.0121)) | mat("ceramic")
+kb_row4 = box(0.240, 0.0155, 0.0032, at=(-0.118, -0.196, 0.0131)) | mat("ceramic")
+kb_row5 = box(0.240, 0.0155, 0.0032, at=(-0.118, -0.177, 0.0142)) | mat("ceramic")
+kb_nav  = box(0.052, 0.088,  0.0032, at=( 0.037, -0.215, 0.0120)) | mat("ceramic")
+kb_num  = box(0.074, 0.088,  0.0032, at=( 0.118, -0.215, 0.0120)) | mat("ceramic")
+
+# Mousepad & Apple Magic Mouse
+mousepad = box(0.235, 0.195, 0.0032, at=(0.305, -0.215, 0.0056)) | mat("rubber")
+mouse_dome = (
+    sphere(0.052, segs=24, rings=12, at=(0, 0, -0.028))
+    | intersect(box(0.056, 0.112, 0.022, at=(0, 0, 0.011)))
+    | rot(0, 0, -14)
+    | move(0.325, -0.210, 0.0075)
+) | mat("ceramic")
 '''
 }
 

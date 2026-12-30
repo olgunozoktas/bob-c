@@ -444,15 +444,15 @@ bobc_status_t bobc_scene_default_camera(const bobc_scene_t *scene, bobc_camera_t
     double dx = hi[0] - lo[0], dy = hi[1] - lo[1], dz = hi[2] - lo[2];
     double diag = sqrt(dx * dx + dy * dy + dz * dz);
     if (diag < 1e-4) diag = 1.0;
-    double dist = diag * 1.65;
+    double dist = diag * 1.12;
 
     memset(out_cam, 0, sizeof(*out_cam));
     out_cam->look[0] = cx; out_cam->look[1] = cy; out_cam->look[2] = cz;
-    out_cam->eye[0] = cx + dist * 0.65;
-    out_cam->eye[1] = cy - dist * 0.85;
-    out_cam->eye[2] = cz + dist * 0.55;
+    out_cam->eye[0] = cx + dist * 0.62;
+    out_cam->eye[1] = cy - dist * 0.88;
+    out_cam->eye[2] = cz + dist * 0.56;
     out_cam->up[0] = 0.0; out_cam->up[1] = 0.0; out_cam->up[2] = 1.0;
-    out_cam->fov_deg = 38.0;
+    out_cam->fov_deg = 36.0;
     out_cam->valid = true;
     return BOBC_OK;
 }

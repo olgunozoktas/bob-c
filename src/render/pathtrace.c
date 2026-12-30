@@ -496,9 +496,12 @@ static bobc_v3 trace_ray(
         bobc_v3 albedo;
         double metallic = 0.0, roughness = 0.6, trans = 0.0, ior = 1.5;
         if (hit_ground) {
-            int chk = ((int)floor(p.x * 2.0) + (int)floor(p.y * 2.0)) & 1;
-            albedo = chk ? v3(0.46, 0.48, 0.51) : v3(0.52, 0.54, 0.57);
-            roughness = 0.78;
+            /* Seamless soft studio cyclorama backdrop floor (zero harsh checkerboard noise) */
+            double r2 = p.x * p.x + p.y * p.y;
+            double fade = 1.0 / (1.0 + r2 * 0.04);
+            double g = 0.56 + 0.14 * fade;
+            albedo = v3(g, g, g * 1.015);
+            roughness = 0.86;
         } else {
             const bobc_material_t *mat = &scene->parts[part].mesh->mat;
             albedo = eval_procedural_albedo(acc, part, mat, p);
@@ -515,6 +518,23 @@ static bobc_v3 trace_ray(
         }
 
         /* Next-event estimation (direct lighting with fast early-out shadow rays) */
+        if (scene->light_count == 0 && bounce == 0) {
+            /* Built-in studio softbox key light with jittered soft-shadow cone (fast primary-bounce NEE) */
+            bobc_v3 key_dir = v3(0.451122026074 + (rng_f(rng) - 0.5) * 0.22,
+                                 -0.551371365202 + (rng_f(rng) - 0.5) * 0.22,
+                                 0.701745373893 + (rng_f(rng) - 0.5) * 0.14);
+            key_dir = v3_norm(key_dir);
+            double ndl = v3_dot(n, key_dir);
+            if (ndl > 0.0 && metallic < 0.95) {
+                if (!pt_intersect(acc, v3_add(p, v3_mul(n, 2e-4)), key_dir, 1e15, true, NULL, NULL, NULL)) {
+                    double k = ndl * 1.45 * (1.0 / BOBC_PI) * (1.0 - metallic) * (1.0 - trans * 0.8);
+                    radiance = v3_add(radiance, v3(
+                        throughput.x * albedo.x * 1.02 * k,
+                        throughput.y * albedo.y * 0.99 * k,
+                        throughput.z * albedo.z * 0.94 * k));
+                }
+            }
+        }
         for (size_t li = 0; li < scene->light_count; ++li) {
             const bobc_light_t *lt = &scene->lights[li];
             bobc_v3 ldir;
@@ -650,28 +670,42 @@ static void render_pt_tile(
     }
 }
 
-/* Optional 3x3 edge-preserving bilateral denoiser */
+/* 2-pass edge-preserving a-trous wavelet denoiser in perceptual tone space */
 static void bilateral_denoise(bobc_ctx_t *ctx, float *hdr, uint32_t w, uint32_t h) {
     size_t npix = (size_t)w * h;
     float *tmp = (float *)bobc_alloc(ctx, npix * 4u * sizeof(float));
     if (!tmp) return;
-    memcpy(tmp, hdr, npix * 4u * sizeof(float));
-    for (uint32_t y = 1; y + 1 < h; ++y) {
-        for (uint32_t x = 1; x + 1 < w; ++x) {
-            size_t c = (size_t)y * w + x;
-            float cr = tmp[c*4+0], cg = tmp[c*4+1], cb = tmp[c*4+2];
-            float sr = 0, sg = 0, sb = 0, sw = 0;
-            for (int dy = -1; dy <= 1; ++dy) {
-                for (int dx = -1; dx <= 1; ++dx) {
-                    size_t ni = (size_t)(y + dy) * w + (size_t)(x + dx);
-                    float nr = tmp[ni*4+0], ng = tmp[ni*4+1], nb = tmp[ni*4+2];
-                    float dr = nr - cr, dg = ng - cg, db = nb - cb;
-                    float wt = expf(-(dr*dr + dg*dg + db*db) * 18.0f - (float)(dx*dx + dy*dy) * 0.5f);
-                    sr += nr * wt; sg += ng * wt; sb += nb * wt; sw += wt;
+    static const int steps[2] = { 1, 2 };
+    static const float kw[3] = { 0.375f, 0.25f, 0.0625f };
+    for (int pass = 0; pass < 2; ++pass) {
+        int step = steps[pass];
+        float sigma_inv = (pass == 0) ? 32.0f : 42.0f;
+        memcpy(tmp, hdr, npix * 4u * sizeof(float));
+        for (uint32_t y = 0; y < h; ++y) {
+            for (uint32_t x = 0; x < w; ++x) {
+                size_t c = (size_t)y * w + x;
+                float cr = tmp[c*4+0], cg = tmp[c*4+1], cb = tmp[c*4+2];
+                /* Perceptual Reinhard compression for edge detection */
+                float pcr = cr / (1.0f + cr), pcg = cg / (1.0f + cg), pcb = cb / (1.0f + cb);
+                float sr = 0.0f, sg = 0.0f, sb = 0.0f, sw = 0.0f;
+                for (int dy = -2; dy <= 2; ++dy) {
+                    int ny = (int)y + dy * step;
+                    if (ny < 0) ny = 0; else if (ny >= (int)h) ny = (int)h - 1;
+                    float wy = kw[dy < 0 ? -dy : dy];
+                    for (int dx = -2; dx <= 2; ++dx) {
+                        int nx = (int)x + dx * step;
+                        if (nx < 0) nx = 0; else if (nx >= (int)w) nx = (int)w - 1;
+                        size_t ni = (size_t)ny * w + (size_t)nx;
+                        float nr = tmp[ni*4+0], ng = tmp[ni*4+1], nb = tmp[ni*4+2];
+                        float pnr = nr / (1.0f + nr), png = ng / (1.0f + ng), pnb = nb / (1.0f + nb);
+                        float dr = pnr - pcr, dg = png - pcg, db = pnb - pcb;
+                        float wt = wy * kw[dx < 0 ? -dx : dx] * expf(-(dr*dr + dg*dg + db*db) * sigma_inv);
+                        sr += nr * wt; sg += ng * wt; sb += nb * wt; sw += wt;
+                    }
                 }
-            }
-            if (sw > 1e-6f) {
-                hdr[c*4+0] = sr / sw; hdr[c*4+1] = sg / sw; hdr[c*4+2] = sb / sw;
+                if (sw > 1e-6f) {
+                    hdr[c*4+0] = sr / sw; hdr[c*4+1] = sg / sw; hdr[c*4+2] = sb / sw;
+                }
             }
         }
     }

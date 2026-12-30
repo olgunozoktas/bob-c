@@ -5,91 +5,121 @@
     "modern_villa": {
       "bobc_static": {
         "ok": true,
-        "p50_ms": 3.296,
-        "p95_ms": 4.027,
+        "p50_ms": 3.323,
+        "p95_ms": 3.845,
         "peak_rss_kb": 1736,
         "peak_rss_mib": 1.7
       },
       "bobc_avx2": {
         "ok": true,
-        "p50_ms": 4.211,
-        "p95_ms": 4.506,
-        "peak_rss_kb": 3340,
-        "peak_rss_mib": 3.26
+        "p50_ms": 4.21,
+        "p95_ms": 4.873,
+        "peak_rss_kb": 3452,
+        "peak_rss_mib": 3.37
       },
       "bob_v133": {
         "ok": true,
-        "p50_ms": 3.243,
-        "p95_ms": 3.627,
+        "p50_ms": 3.232,
+        "p95_ms": 3.587,
         "peak_rss_kb": 1740,
         "peak_rss_mib": 1.7
       },
       "sculta_v060": {
         "ok": true,
-        "p50_ms": 5.936,
-        "p95_ms": 6.412,
-        "peak_rss_kb": 4924,
-        "peak_rss_mib": 4.81
+        "p50_ms": 5.845,
+        "p95_ms": 6.537,
+        "peak_rss_kb": 4860,
+        "peak_rss_mib": 4.75
       }
     },
     "aframe_cabin": {
       "bobc_static": {
         "ok": true,
-        "p50_ms": 3.835,
-        "p95_ms": 4.02,
-        "peak_rss_kb": 1352,
-        "peak_rss_mib": 1.32
+        "p50_ms": 3.813,
+        "p95_ms": 4.129,
+        "peak_rss_kb": 1368,
+        "peak_rss_mib": 1.34
       },
       "bobc_avx2": {
         "ok": true,
         "p50_ms": 5.079,
-        "p95_ms": 5.426,
-        "peak_rss_kb": 3316,
-        "peak_rss_mib": 3.24
+        "p95_ms": 5.559,
+        "peak_rss_kb": 3272,
+        "peak_rss_mib": 3.2
       },
       "bob_v133": {
         "ok": true,
-        "p50_ms": 4.303,
-        "p95_ms": 4.593,
+        "p50_ms": 4.249,
+        "p95_ms": 4.742,
         "peak_rss_kb": 1484,
         "peak_rss_mib": 1.45
       },
       "sculta_v060": {
         "ok": true,
-        "p50_ms": 7.588,
-        "p95_ms": 8.389,
-        "peak_rss_kb": 5044,
-        "peak_rss_mib": 4.93
+        "p50_ms": 7.57,
+        "p95_ms": 8.416,
+        "peak_rss_kb": 4984,
+        "peak_rss_mib": 4.87
       }
     },
     "farm_game_pack": {
       "bobc_static": {
         "ok": true,
-        "p50_ms": 3.461,
-        "p95_ms": 3.884,
+        "p50_ms": 3.597,
+        "p95_ms": 4.384,
         "peak_rss_kb": 1864,
         "peak_rss_mib": 1.82
       },
       "bobc_avx2": {
         "ok": true,
-        "p50_ms": 4.251,
-        "p95_ms": 4.926,
-        "peak_rss_kb": 3244,
-        "peak_rss_mib": 3.17
+        "p50_ms": 4.458,
+        "p95_ms": 5.547,
+        "peak_rss_kb": 3424,
+        "peak_rss_mib": 3.34
       },
       "bob_v133": {
         "ok": true,
         "p50_ms": 3.667,
-        "p95_ms": 4.049,
+        "p95_ms": 4.309,
         "peak_rss_kb": 1996,
         "peak_rss_mib": 1.95
       },
       "sculta_v060": {
         "ok": true,
-        "p50_ms": 5.584,
-        "p95_ms": 6.097,
-        "peak_rss_kb": 5112,
-        "peak_rss_mib": 4.99
+        "p50_ms": 5.473,
+        "p95_ms": 5.885,
+        "peak_rss_kb": 5116,
+        "peak_rss_mib": 5.0
+      }
+    },
+    "mac_studio_desk": {
+      "bobc_static": {
+        "ok": true,
+        "p50_ms": 4.559,
+        "p95_ms": 6.805,
+        "peak_rss_kb": 1736,
+        "peak_rss_mib": 1.7
+      },
+      "bobc_avx2": {
+        "ok": true,
+        "p50_ms": 5.816,
+        "p95_ms": 7.652,
+        "peak_rss_kb": 3436,
+        "peak_rss_mib": 3.36
+      },
+      "bob_v133": {
+        "ok": true,
+        "p50_ms": 5.358,
+        "p95_ms": 7.623,
+        "peak_rss_kb": 2124,
+        "peak_rss_mib": 2.07
+      },
+      "sculta_v060": {
+        "ok": true,
+        "p50_ms": 9.456,
+        "p95_ms": 13.37,
+        "peak_rss_kb": 5028,
+        "peak_rss_mib": 4.91
       }
     }
   }

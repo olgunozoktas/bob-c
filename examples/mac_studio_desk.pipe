@@ -1,0 +1,222 @@
+# Apple Mac Studio + Studio Display 5K Workstation — Photorealistic Procedural 3D Scene
+# Modeled directly from reference photo: Studio Display 27" (Sequoia redwood forest + macOS Dock),
+# Mac Studio rounded aluminum unibody with CSG Thunderbolt/SDXC front ports & power LED,
+# Magic Keyboard with Numeric Keypad, Magic Mouse on dark mousepad, striped woven runner & walnut desk.
+# Units: meters (1.0 = 1m). 100% watertight solid geometry.
+
+# ---- 1. Dark Walnut Studio Table & Striped Woven Table Runner ----
+desk_top = box(1.26, 0.72, 0.042, at=(0.04, -0.04, -0.021)) | mat("walnut", color=(0.18, 0.11, 0.07), rough=0.64)
+desk_apron = box(1.16, 0.62, 0.036, at=(0.04, -0.04, -0.060)) | mat("walnut", color=(0.14, 0.08, 0.05), rough=0.70)
+
+# Woven multi-stripe table runner (crimson, ochre, terracotta, sage & cream stripes)
+runner_base = box(1.265, 0.44, 0.0035, at=(0.04, -0.05, 0.00175)) | mat("clay", color=(0.56, 0.16, 0.14), rough=0.90)
+runner_stripes_ochre = join([
+    box(1.266, 0.022, 0.0040, at=(0.04, -0.23, 0.0020)),
+    box(1.266, 0.018, 0.0040, at=(0.04, -0.14, 0.0020)),
+    box(1.266, 0.024, 0.0040, at=(0.04, -0.01, 0.0020)),
+    box(1.266, 0.020, 0.0040, at=(0.04,  0.11, 0.0020)),
+]) | mat("oak", color=(0.74, 0.56, 0.24), rough=0.90)
+
+runner_stripes_sage = join([
+    box(1.266, 0.016, 0.0041, at=(0.04, -0.19, 0.00205)),
+    box(1.266, 0.020, 0.0041, at=(0.04, -0.07, 0.00205)),
+    box(1.266, 0.018, 0.0041, at=(0.04,  0.06, 0.00205)),
+    box(1.266, 0.016, 0.0041, at=(0.04,  0.15, 0.00205)),
+]) | mat("pine", color=(0.30, 0.36, 0.24), rough=0.92)
+
+runner_stripes_cream = join([
+    box(1.266, 0.014, 0.0042, at=(0.04, -0.255, 0.0021)),
+    box(1.266, 0.012, 0.0042, at=(0.04, -0.105, 0.0021)),
+    box(1.266, 0.014, 0.0042, at=(0.04,  0.028, 0.0021)),
+    box(1.266, 0.014, 0.0042, at=(0.04,  0.172, 0.0021)),
+]) | mat("ceramic", color=(0.82, 0.76, 0.64), rough=0.92)
+
+# ---- 2. Apple Studio Display (27-inch 5K Aluminum Enclosure & L-Stand) ----
+# Brushed anodized silver aluminum L-shaped stand
+stand_foot = hull([
+    cyl(0.010, 0.005, segs=16, at=(-0.06 - 0.048, -0.04 - 0.064, 0.0065)),
+    cyl(0.010, 0.005, segs=16, at=(-0.06 + 0.048, -0.04 - 0.064, 0.0065)),
+    cyl(0.010, 0.005, segs=16, at=(-0.06 - 0.048, -0.04 + 0.064, 0.0065)),
+    cyl(0.010, 0.005, segs=16, at=(-0.06 + 0.048, -0.04 + 0.064, 0.0065)),
+]) | mat("aluminum", color=(0.82, 0.83, 0.85), rough=0.34)
+
+stand_neck = (
+    box(0.114, 0.008, 0.225, at=(0, 0, 0.1125))
+    | rot(-3, 0, 0)
+    | move(-0.06, 0.010, 0.006)
+) | mat("aluminum", color=(0.81, 0.82, 0.84), rough=0.32)
+
+stand_hinge = box(0.112, 0.024, 0.042, at=(-0.06, 0.004, 0.225)) | mat("aluminum", color=(0.76, 0.77, 0.79), rough=0.34)
+
+# Display outer aluminum housing (0.623m x 0.362m x 0.018m)
+disp_cx = -0.06
+disp_cy = -0.015
+disp_cz = 0.296
+disp_body = (
+    box(0.624, 0.017, 0.364, at=(disp_cx, disp_cy + 0.002, disp_cz))
+    | cut(box(0.616, 0.006, 0.356, at=(disp_cx, disp_cy - 0.006, disp_cz)))
+) | mat("aluminum", color=(0.83, 0.84, 0.86), rough=0.32)
+
+# Flush black glass front bezel
+disp_bezel = box(0.618, 0.004, 0.358, at=(disp_cx, disp_cy - 0.005, disp_cz)) | mat("plastic", color=(0.03, 0.03, 0.035), rough=0.08)
+
+# Top-center webcam lens dot
+webcam_dot = cyl(0.0028, 0.003, segs=16) | rot(90, 0, 0) | move(disp_cx, disp_cy - 0.0072, disp_cz + 0.172) | mat("glass", color=(0.14, 0.18, 0.26), rough=0.05)
+
+# Active glowing screen: macOS Sequoia redwood forest wallpaper + menu bar + Dock
+screen_backdrop = box(0.594, 0.002, 0.334, at=(disp_cx, disp_cy - 0.0072, disp_cz)) | mat("plastic", color=(0.16, 0.26, 0.12), rough=0.22, emissive=0.45)
+
+# Sunlit golden forest mist glow behind redwood trunks
+screen_sunlight = join([
+    box(0.11, 0.002, 0.24, at=(disp_cx - 0.09, disp_cy - 0.0078, disp_cz + 0.02)),
+    box(0.09, 0.002, 0.22, at=(disp_cx + 0.10, disp_cy - 0.0078, disp_cz + 0.01)),
+]) | mat("plastic", color=(0.86, 0.68, 0.36), rough=0.25, emissive=0.65)
+
+# Tall sunlit Sequoia redwood tree trunks inside screen
+screen_redwoods = join([
+    box(0.036, 0.0022, 0.315, at=(disp_cx - 0.235, disp_cy - 0.0082, disp_cz + 0.004)),
+    box(0.024, 0.0022, 0.295, at=(disp_cx - 0.155, disp_cy - 0.0082, disp_cz + 0.008)),
+    box(0.042, 0.0022, 0.315, at=(disp_cx - 0.025, disp_cy - 0.0082, disp_cz + 0.004)),
+    box(0.068, 0.0022, 0.318, at=(disp_cx + 0.075, disp_cy - 0.0082, disp_cz + 0.002)),
+    box(0.044, 0.0022, 0.312, at=(disp_cx + 0.235, disp_cy - 0.0082, disp_cz + 0.004)),
+]) | mat("plastic", color=(0.40, 0.19, 0.08), rough=0.35, emissive=0.32)
+
+# Lush green fern undergrowth along lower forest floor
+screen_ferns = join([
+    box(0.588, 0.0024, 0.056, at=(disp_cx, disp_cy - 0.0086, disp_cz - 0.135)),
+    box(0.24,  0.0024, 0.042, at=(disp_cx - 0.15, disp_cy - 0.0087, disp_cz - 0.095)),
+    box(0.20,  0.0024, 0.038, at=(disp_cx + 0.16, disp_cy - 0.0087, disp_cz - 0.102)),
+]) | mat("plastic", color=(0.12, 0.38, 0.09), rough=0.35, emissive=0.38)
+
+# macOS top menu bar & desktop folder icons
+screen_menubar = box(0.594, 0.0025, 0.009, at=(disp_cx, disp_cy - 0.0088, disp_cz + 0.162)) | mat("plastic", color=(0.10, 0.12, 0.14), rough=0.25, emissive=0.18)
+screen_folders = join([
+    box(0.015, 0.0026, 0.012, at=(disp_cx + 0.275, disp_cy - 0.0090, disp_cz + 0.108)),
+    box(0.015, 0.0026, 0.012, at=(disp_cx + 0.275, disp_cy - 0.0090, disp_cz + 0.068)),
+]) | mat("plastic", color=(0.95, 0.72, 0.16), rough=0.25, emissive=0.85)
+
+# macOS Dock translucent bar & glowing app icons
+dock_bar = box(0.410, 0.0026, 0.022, at=(disp_cx + 0.01, disp_cy - 0.0090, disp_cz - 0.151)) | mat("plastic", color=(0.18, 0.22, 0.26), rough=0.22, emissive=0.35)
+dock_icons_blue = join([
+    box(0.013, 0.0028, 0.013, at=(disp_cx - 0.180 + i * 0.044, disp_cy - 0.0094, disp_cz - 0.151))
+    for i in range(9)
+]) | mat("plastic", color=(0.18, 0.62, 0.98), rough=0.20, emissive=0.95)
+
+dock_icons_warm = join([
+    box(0.013, 0.0028, 0.013, at=(disp_cx - 0.158 + i * 0.044, disp_cy - 0.0094, disp_cz - 0.151))
+    for i in range(8)
+]) | mat("plastic", color=(0.96, 0.36, 0.22), rough=0.20, emissive=0.95)
+
+dock_icons_green = join([
+    box(0.013, 0.0028, 0.013, at=(disp_cx - 0.136 + i * 0.088, disp_cy - 0.0094, disp_cz - 0.151))
+    for i in range(4)
+]) | mat("plastic", color=(0.22, 0.84, 0.38), rough=0.20, emissive=0.95)
+
+# ---- 3. Apple Mac Studio (Rounded Brushed Aluminum Unibody + CSG Front Ports) ----
+ms_x = 0.215
+ms_y = -0.022
+ms_w = 0.197
+ms_h = 0.094
+ms_r = 0.026
+ms_off = ms_w / 2 - ms_r
+
+# Dark recessed bottom intake plinth (authentic Mac Studio floating shadow gap)
+mac_studio_plinth = hull([
+    cyl(0.022, 0.005, segs=18, at=(ms_x - ms_off + 0.008, ms_y - ms_off + 0.008, 0.0065)),
+    cyl(0.022, 0.005, segs=18, at=(ms_x + ms_off - 0.008, ms_y - ms_off + 0.008, 0.0065)),
+    cyl(0.022, 0.005, segs=18, at=(ms_x - ms_off + 0.008, ms_y + ms_off - 0.008, 0.0065)),
+    cyl(0.022, 0.005, segs=18, at=(ms_x + ms_off - 0.008, ms_y + ms_off - 0.008, 0.0065)),
+]) | mat("rubber", color=(0.05, 0.05, 0.06), rough=0.75)
+
+# Rounded-square anodized aluminum chassis with REAL CSG front USB-C & SDXC cutouts
+_ms_shell = hull([
+    cyl(ms_r, ms_h, segs=24, at=(ms_x - ms_off, ms_y - ms_off, 0.009 + ms_h / 2)),
+    cyl(ms_r, ms_h, segs=24, at=(ms_x + ms_off, ms_y - ms_off, 0.009 + ms_h / 2)),
+    cyl(ms_r, ms_h, segs=24, at=(ms_x - ms_off, ms_y + ms_off, 0.009 + ms_h / 2)),
+    cyl(ms_r, ms_h, segs=24, at=(ms_x + ms_off, ms_y + ms_off, 0.009 + ms_h / 2)),
+])
+
+_port_usbc_1 = box(0.0036, 0.016, 0.0105, at=(ms_x - 0.056, ms_y - ms_w / 2, 0.026))
+_port_usbc_2 = box(0.0036, 0.016, 0.0105, at=(ms_x - 0.041, ms_y - ms_w / 2, 0.026))
+_port_sdxc   = box(0.0260, 0.016, 0.0032, at=(ms_x - 0.012, ms_y - ms_w / 2, 0.026))
+
+mac_studio_body = (
+    _ms_shell
+    | cut(_port_usbc_1)
+    | cut(_port_usbc_2)
+    | cut(_port_sdxc)
+) | mat("aluminum", color=(0.84, 0.85, 0.87), rough=0.35)
+
+# Dark interior backing inside the front ports + tiny glowing white power LED
+mac_studio_ports_bg = box(0.088, 0.004, 0.016, at=(ms_x - 0.032, ms_y - ms_w / 2 + 0.007, 0.026)) | mat("rubber", color=(0.02, 0.02, 0.03), rough=0.85)
+mac_studio_led = cyl(0.0018, 0.0025, segs=12) | rot(90, 0, 0) | move(ms_x + 0.072, ms_y - ms_w / 2 + 0.0005, 0.026) | mat("plastic", color=(1.0, 0.99, 0.95), emissive=2.8)
+
+# Top glossy Apple emblem silhouette (subtle bright specular mark on Mac Studio lid)
+mac_studio_logo = join([
+    cyl(0.017, 0.0008, segs=24, at=(ms_x, ms_y, 0.009 + ms_h + 0.0004)),
+    box(0.006, 0.010, 0.0008, at=(ms_x + 0.004, ms_y + 0.021, 0.009 + ms_h + 0.0004)) | rot(0, 0, -28),
+]) | mat("chrome", color=(0.97, 0.98, 0.99), rough=0.10)
+
+# Rear black Thunderbolt & power cables looping behind stand
+rear_cables = join([
+    cyl(0.0032, 0.24, segs=12) | rot(0, 90, 12) | move(0.06, 0.095, 0.010),
+    cyl(0.0032, 0.22, segs=12) | rot(0, 90, -18) | move(0.04, 0.078, 0.010),
+    cyl(0.0028, 0.20, segs=12) | rot(0, 90, -25) | move(0.38, -0.05, 0.008),
+]) | mat("rubber", color=(0.06, 0.06, 0.07), rough=0.62)
+
+# ---- 4. Apple Magic Keyboard with Numeric Keypad ----
+kb_x = -0.035
+kb_y = -0.215
+kb_chassis = (
+    box(0.418, 0.114, 0.0075, at=(0, 0, 0.00375))
+    | rot(3.2, 0, 0)
+    | move(kb_x, kb_y, 0.0045)
+) | mat("aluminum", color=(0.83, 0.84, 0.86), rough=0.34)
+
+# Sculpted rows of crisp white keycaps (Main QWERTY + Nav cluster + Numpad)
+kb_keys = join([
+    # 5 rows of main QWERTY keys (13 keys per row)
+    box(0.0155, 0.0155, 0.0032, at=(kb_x - 0.190 + c * 0.0182, kb_y - 0.038 + r * 0.0188, 0.0100 + r * 0.00105))
+    for r in range(5) for c in range(13)
+] + [
+    # Spacebar
+    box(0.095, 0.0155, 0.0032, at=(kb_x - 0.082, kb_y - 0.038, 0.0102)),
+    # Navigation & Arrow cluster
+    box(0.052, 0.034, 0.0030, at=(kb_x + 0.072, kb_y + 0.025, 0.0135)),
+    box(0.052, 0.032, 0.0030, at=(kb_x + 0.072, kb_y - 0.028, 0.0108)),
+] + [
+    # Numeric keypad on right (4 cols x 5 rows)
+    box(0.0155, 0.0155, 0.0032, at=(kb_x + 0.124 + c * 0.0185, kb_y - 0.038 + r * 0.0188, 0.0100 + r * 0.00105))
+    for r in range(5) for c in range(4)
+]) | mat("ceramic", color=(0.95, 0.95, 0.96), rough=0.38)
+
+# ---- 5. Matte Black Mousepad & Apple Magic Mouse ----
+mp_x = 0.305
+mp_y = -0.215
+mousepad = hull([
+    cyl(0.014, 0.0032, segs=16, at=(mp_x - 0.104, mp_y - 0.082, 0.0056)),
+    cyl(0.014, 0.0032, segs=16, at=(mp_x + 0.104, mp_y - 0.082, 0.0056)),
+    cyl(0.014, 0.0032, segs=16, at=(mp_x - 0.104, mp_y + 0.082, 0.0056)),
+    cyl(0.014, 0.0032, segs=16, at=(mp_x + 0.104, mp_y + 0.082, 0.0056)),
+]) | mat("rubber", color=(0.07, 0.075, 0.085), rough=0.86)
+
+# Apple Magic Mouse: sleek arched glossy white glass top over aluminum lower skirt
+mm_x = 0.325
+mm_y = -0.210
+mouse_base = (
+    ellipsoid(0.027, 0.055, 0.008, segs=24, rings=12)
+    | intersect(box(0.070, 0.130, 0.010, at=(0, 0, 0.003)))
+    | rot(0, 0, -14)
+    | move(mm_x, mm_y, 0.008)
+) | mat("aluminum", color=(0.82, 0.83, 0.85), rough=0.30)
+
+mouse_dome = (
+    ellipsoid(0.0285, 0.057, 0.019, segs=28, rings=14)
+    | intersect(box(0.070, 0.130, 0.030, at=(0, 0, 0.017)))
+    | rot(0, 0, -14)
+    | move(mm_x, mm_y, 0.0095)
+) | mat("ceramic", color=(0.96, 0.96, 0.97), rough=0.10)
+
+# ---- 6. Bright Daylight Window & Studio Photography HDRI Lighting ----
+world(top=(0.74, 0.80, 0.88), horizon=(0.92, 0.94, 0.97), bottom=(0.24, 0.22, 0.20), sun=(-0.35, 0.72, 0.60), sun_strength=2.2)
+camera(at=(0.14, -1.08, 0.38), look=(0.05, -0.04, 0.18), fov=36)

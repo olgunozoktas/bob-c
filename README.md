@@ -5,8 +5,8 @@
 [![Live Docs & Charts](https://img.shields.io/badge/Docs%20%26%20Charts-GitHub%20Pages-10b981.svg)](https://olgunozoktas.github.io/bob-c/showcase.html)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-> **Live Public Site, 60 FPS 3D WebGL Viewer & Browser Studio (Zero Node.js):**
-> - **[60 FPS Interactive 3D WebGL Viewer](https://olgunozoktas.github.io/bob-c/viewer3d.html)** (orbit Modern Villa, A-Frame Cabin & Farm Game Pack live in 3D!)
+> **Live Public Site, 60 FPS PBR 3D WebGL Viewer & Browser Studio (Zero Node.js):**
+> - **[60 FPS Photorealistic PBR 3D WebGL Viewer](https://olgunozoktas.github.io/bob-c/viewer3d.html)** (orbit Mac Studio + Studio Display 5K, Modern Villa, A-Frame Cabin & Farm Game Pack with Cook-Torrance GGX PBR + IBL reflections!)
 > - **[Public Docs, 3D Gallery & Benchmark Charts](https://olgunozoktas.github.io/bob-c/showcase.html)**
 > - **[Interactive Freestanding WASM 3D Studio](https://olgunozoktas.github.io/bob-c/)** (edit `.pipe` code & export GLB/STL/OBJ/STEP locally in your browser!)
 
@@ -19,14 +19,19 @@ Runs natively across **Linux (x86_64/ARM64)**, **macOS (Apple Silicon NEON + Int
 
 ---
 
-## Procedural 3D Showcase (Architecture & Game Assets)
+## Procedural 3D Showcase (Photo-to-3D, Architecture & Game Assets)
 
-All 3 scenes below are written in pure `.pipe` code, evaluated in **2–8 ms** with **100% watertight** topology, PBR CPU path-traced by Bob-C, and exported to 16-bit indexed GLB + LOD1/LOD2 for Blender, Unity, Unreal Engine, Godot & Defold:
+All 4 scenes below are written in pure `.pipe` code, evaluated in **2–8 ms** with **100% watertight** topology, PBR CPU path-traced by Bob-C, and exported to 16-bit indexed GLB + LOD1/LOD2 for Blender, Unity, Unreal Engine, Godot & Defold:
 
-| [Modern Mediterranean Villa](examples/modern_villa.pipe) (`28/28 WT`, `2.45 ms`) | [Nordic A-Frame Cabin](examples/aframe_cabin.pipe) (`14/14 WT`, `2.11 ms`) | [Farm Game 3D Asset Pack](examples/farm_game_pack.pipe) (`30/30 WT`, `8.51 ms`) |
-| :---: | :---: | :---: |
-| ![Modern Villa PBR](docs/assets/modern_villa_pbr.jpg) | ![A-Frame Cabin PBR](docs/assets/aframe_cabin_pbr.jpg) | ![Farm Game Pack PBR](docs/assets/farm_game_pack_pbr.jpg) |
-| Pool, pergola, glass balcony, solar roof & trees ([3D Viewer](https://olgunozoktas.github.io/bob-c/viewer3d.html?model=villa) · [Studio](https://olgunozoktas.github.io/bob-c/?sample=villa)) | Hollow A-frame shell, stone chimney & firepit ([3D Viewer](https://olgunozoktas.github.io/bob-c/viewer3d.html?model=cabin) · [Studio](https://olgunozoktas.github.io/bob-c/?sample=cabin)) | Red barn, silo, windmill, tractor, pumpkins & fence ([3D Viewer](https://olgunozoktas.github.io/bob-c/viewer3d.html?model=farm) · [Studio](https://olgunozoktas.github.io/bob-c/?sample=farm)) |
+| [Mac Studio + Studio Display 5K](examples/mac_studio_desk.pipe) (`33/33 WT`, `4.37 ms`) | [Modern Mediterranean Villa](examples/modern_villa.pipe) (`28/28 WT`, `2.45 ms`) |
+| :---: | :---: |
+| ![Mac Studio + Display PBR](docs/assets/mac_studio_desk_pbr.jpg) | ![Modern Villa PBR](docs/assets/modern_villa_pbr.jpg) |
+| Photo-to-3D workstation: Studio Display, Mac Studio CSG USB-C/SDXC ports, Magic Keyboard & Mouse ([3D PBR Viewer](https://olgunozoktas.github.io/bob-c/viewer3d.html?model=mac)) | Two-story concrete & glass villa, pool, pergola, solar roof & trees ([3D PBR Viewer](https://olgunozoktas.github.io/bob-c/viewer3d.html?model=villa)) |
+
+| [Nordic A-Frame Cabin](examples/aframe_cabin.pipe) (`14/14 WT`, `2.11 ms`) | [Farm Game 3D Asset Pack](examples/farm_game_pack.pipe) (`30/30 WT`, `8.51 ms`) |
+| :---: | :---: |
+| ![A-Frame Cabin PBR](docs/assets/aframe_cabin_pbr.jpg) | ![Farm Game Pack PBR](docs/assets/farm_game_pack_pbr.jpg) |
+| Hollow A-frame shell, glazed gable, stone chimney & firepit ([3D PBR Viewer](https://olgunozoktas.github.io/bob-c/viewer3d.html?model=cabin)) | Red barn, silo, windmill, tractor, hay bales, pumpkins & fence ([3D PBR Viewer](https://olgunozoktas.github.io/bob-c/viewer3d.html?model=farm)) |
 
 ---
 
@@ -36,7 +41,7 @@ Generated deterministically via [`bench/generate_charts.py`](bench/generate_char
 
 ![Bob-C Modeling Performance vs Bob v1.3.3 and Sculta v0.6.0](docs/assets/bench_speed_geomean.svg)
 
-![Real-World 3D Scenes Benchmark: Modern Villa, A-Frame Cabin & Farm Game Pack](docs/assets/bench_realworld_scenes.svg)
+![Real-World 3D Scenes Benchmark: Mac Studio, Modern Villa, A-Frame Cabin & Farm Game Pack](docs/assets/bench_realworld_scenes.svg)
 
 ![AI Agent Control Channel Latency and Throughput](docs/assets/bench_agent_channels.svg)
 
@@ -66,6 +71,16 @@ Measured across 20 trials varying plate width `w` on **every** iteration (execut
 | **MCP `batch` tool (1 JSON-RPC round-trip)** | **3.572 ms** | 3.812 ms | 0.714 ms | **1,400 ops/s** | **2.60x** | Single-turn multi-step LLM workflows (saves 4 turns!) |
 
 - **Zero-IPC Shared Library FFI (`libbobc.so` via Python `ctypes`, separate 2-eval parametric loop + bounds with varying `w`)**: **0.615 ms** P50 (**0.308 ms/eval**, **3,251 evals/s**) — ideal for Blender, Unity, Unreal Engine, and Python hosts.
+
+### 3. Real-World 3D Scenes: Bob-C vs Bob v1.3.3 vs Sculta v0.6.0 (20 Paired Trials + Exact Child Peak RAM)
+Identical portable `.pipe` scripts (`bench/fixtures/scenes_portable/`) verified on all three engines (`bench/bench_realworld_scenes.py` + `posix_spawnp`/`wait4(2)` Peak RSS):
+
+| Real-World Scene | Bob-C Static (musl) | Bob v1.3.3 (musl) | Sculta v0.6.0 (musl) | Bob-C Advantage |
+| --- | ---: | ---: | ---: | --- |
+| **Mac Studio + Studio Display 5K** | **4.56 ms** · **1.70 MiB** | 5.36 ms · 2.07 MiB | 9.46 ms · 4.91 MiB | **1.18x vs Bob · 2.07x & 2.89x less RAM vs Sculta** |
+| **Modern Villa (Pool + Pergola)** | **3.32 ms** · **1.70 MiB** | 3.23 ms · 1.70 MiB | 5.84 ms · 4.75 MiB | **Lowest RAM · 1.76x & 2.79x less RAM vs Sculta** |
+| **Nordic A-Frame Cabin** | **3.81 ms** · **1.34 MiB** | 4.25 ms · 1.45 MiB | 7.57 ms · 4.87 MiB | **1.12x vs Bob · 1.99x & 3.63x less RAM vs Sculta** |
+| **Farm Game 3D Asset Pack** | **3.60 ms** · **1.82 MiB** | 3.67 ms · 1.95 MiB | 5.47 ms · 5.00 MiB | **1.02x vs Bob · 1.52x & 2.75x less RAM vs Sculta** |
 
 ---
 

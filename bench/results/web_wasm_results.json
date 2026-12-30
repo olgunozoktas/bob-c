@@ -1,29 +1,29 @@
 {
-  "cold_load_ms": 203.59,
+  "cold_load_ms": 225.15,
   "tier_simd_badge": "wasm-simd128 (330 KB)",
-  "eval_simd_text": "31.3 ms",
+  "eval_simd_text": "36.0 ms",
   "hud_simd": "Backend: wasm-simd128 | Peak: 1.0 MiB | Linear: 16 MiB | Cache hits: 0",
   "tier_scalar_badge": "wasm-scalar (335 KB)",
-  "eval_scalar_text": "3.7 ms",
+  "eval_scalar_text": "5.3 ms",
   "hud_scalar": "Backend: wasm-scalar | Peak: 1.0 MiB | Linear: 16 MiB | Cache hits: 0",
   "canvas_nonzero_pixels": 230400,
   "error_diag_shown": true,
-  "error_recovery_ms": 79.68,
-  "orbit_drag_total_ms": 103.81,
-  "cancel_ui_ms": 66.46,
+  "error_recovery_ms": 86.42,
+  "orbit_drag_total_ms": 106.88,
+  "cancel_ui_ms": 78.04,
   "export_glb_bytes": 28724,
   "export_svg_bytes": 233284,
   "wasm_direct_bench": {
     "simd128": {
       "wasm_bytes": 337845,
-      "eval_p50_ms": 2.699999999254942,
-      "draft_640x360_p50_ms": 15.399999998509884,
+      "eval_p50_ms": 3.199999999254942,
+      "draft_640x360_p50_ms": 14.800000000745058,
       "peak_bytes": 1227899
     },
     "scalar": {
       "wasm_bytes": 342623,
-      "eval_p50_ms": 1.5,
-      "draft_640x360_p50_ms": 15.800000000745058,
+      "eval_p50_ms": 2.5,
+      "draft_640x360_p50_ms": 19.5,
       "peak_bytes": 1227899
     }
   },

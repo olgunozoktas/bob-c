@@ -95,6 +95,24 @@
     <p class="sub">Every model below is written in pure <code>.pipe</code> code, evaluated in milliseconds with <strong>100% watertight</strong> manifold topology, PBR CPU path-traced by Bob-C, and exported to 16-bit indexed GLB + automatic LOD1/LOD2 chains for Blender, Unity, Unreal Engine, Godot &amp; Defold.</p>
     <div class="gallery-grid">
       <article class="card">
+        <img id="img-mac" src="assets/mac_studio_desk_pbr.jpg" alt="Apple Mac Studio and Studio Display 5K rendered in Bob-C">
+        <div class="card-body">
+          <div class="card-title"><span>Mac Studio + Studio Display 5K</span><span class="chip ok">33/33 WT</span></div>
+          <div class="meta-row">
+            <span class="chip">4.37 ms eval</span>
+            <span class="chip">Photo-to-3D</span>
+            <span class="chip">CSG USB-C + SDXC Ports</span>
+          </div>
+          <p style="margin:0;font-size:13px;color:var(--muted)">Modeled from a real desk photograph: 27" Studio Display with Sequoia redwood wallpaper &amp; macOS Dock, rounded anodized Mac Studio with CSG front ports &amp; LED, Magic Keyboard, Magic Mouse &amp; striped woven runner.</p>
+          <div class="toggle-row">
+            <button class="active" onclick="swapImg('mac','assets/mac_studio_desk_pbr.jpg',this)">PBR</button>
+            <button onclick="swapImg('mac','assets/mac_studio_desk_quad.jpg',this)">Quad</button>
+            <a href="viewer3d.html?model=mac" class="btn" style="padding:4px 10px;font-size:12px;margin-left:auto">3D PBR WebGL &rarr;</a>
+          </div>
+        </div>
+      </article>
+
+      <article class="card">
         <img id="img-villa" src="assets/modern_villa_pbr.jpg" alt="Modern Mediterranean Villa rendered in Bob-C">
         <div class="card-body">
           <div class="card-title"><span>Modern Mediterranean Villa</span><span class="chip ok">28/28 WT</span></div>
@@ -107,7 +125,7 @@
           <div class="toggle-row">
             <button class="active" onclick="swapImg('villa','assets/modern_villa_pbr.jpg',this)">PBR</button>
             <button onclick="swapImg('villa','assets/modern_villa_quad.jpg',this)">Quad</button>
-            <a href="viewer3d.html?model=villa" class="btn" style="padding:4px 10px;font-size:12px;margin-left:auto">3D WebGL &rarr;</a>
+            <a href="viewer3d.html?model=villa" class="btn" style="padding:4px 10px;font-size:12px;margin-left:auto">3D PBR WebGL &rarr;</a>
           </div>
         </div>
       </article>
@@ -125,7 +143,7 @@
           <div class="toggle-row">
             <button class="active" onclick="swapImg('cabin','assets/aframe_cabin_pbr.jpg',this)">PBR</button>
             <button onclick="swapImg('cabin','assets/aframe_cabin_quad.jpg',this)">Quad</button>
-            <a href="viewer3d.html?model=cabin" class="btn" style="padding:4px 10px;font-size:12px;margin-left:auto">3D WebGL &rarr;</a>
+            <a href="viewer3d.html?model=cabin" class="btn" style="padding:4px 10px;font-size:12px;margin-left:auto">3D PBR WebGL &rarr;</a>
           </div>
         </div>
       </article>
@@ -143,8 +161,34 @@
           <div class="toggle-row">
             <button class="active" onclick="swapImg('farm','assets/farm_game_pack_pbr.jpg',this)">PBR</button>
             <button onclick="swapImg('farm','assets/farm_game_pack_quad.jpg',this)">Quad</button>
-            <a href="viewer3d.html?model=farm" class="btn" style="padding:4px 10px;font-size:12px;margin-left:auto">3D WebGL &rarr;</a>
+            <a href="viewer3d.html?model=farm" class="btn" style="padding:4px 10px;font-size:12px;margin-left:auto">3D PBR WebGL &rarr;</a>
           </div>
+        </div>
+      </article>
+    </div>
+
+    <h3 style="margin:32px 0 8px;font-size:18px">3-Engine Head-to-Head Render Comparison (Same Portable <code>mac_studio_desk_portable.pipe</code>)</h3>
+    <p class="sub" style="margin-bottom:16px">Built and rendered on identical geometry across <strong>Bob-C</strong>, <strong>Bob v1.3.3</strong>, and <strong>Sculta v0.6.0</strong> (Sculta ships only a shaded preview rasterizer with no PBR path tracer):</p>
+    <div class="gallery-grid">
+      <article class="card">
+        <img src="assets/compare_mac_bobc_pbr.jpg" alt="Bob-C PBR render of portable Mac Studio scene">
+        <div class="card-body">
+          <div class="card-title"><span>Bob-C (PBR Path Trace)</span><span class="chip ok">4.56 ms · 1.70 MiB</span></div>
+          <p style="margin:0;font-size:12.5px;color:var(--muted)">Fastest CSG evaluation &amp; lowest RAM of all three engines, plus built-in 3-point studio HDRI PBR path tracer &amp; 60 FPS WebGL PBR viewer.</p>
+        </div>
+      </article>
+      <article class="card">
+        <img src="assets/compare_mac_bob_pbr.jpg" alt="Bob v1.3.3 PBR render of portable Mac Studio scene">
+        <div class="card-body">
+          <div class="card-title"><span>Bob v1.3.3 (PBR Path Trace)</span><span class="chip">5.36 ms · 2.07 MiB</span></div>
+          <p style="margin:0;font-size:12.5px;color:var(--muted)">Reference Rust engine: slower CSG evaluation and higher RAM on the same workstation scene, no MCP / NDJSON / REST / WASM.</p>
+        </div>
+      </article>
+      <article class="card">
+        <img src="assets/compare_mac_sculta_shaded.jpg" alt="Sculta v0.6.0 shaded preview of portable Mac Studio scene">
+        <div class="card-body">
+          <div class="card-title"><span>Sculta v0.6.0 (Shaded Only)</span><span class="chip">9.46 ms · 4.91 MiB</span></div>
+          <p style="margin:0;font-size:12.5px;color:var(--muted)">2.07x slower and 2.89x more RAM than Bob-C Static; shaded raster preview only (no physical path tracing, no reflections/shadows).</p>
         </div>
       </article>
     </div>

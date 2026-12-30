@@ -201,13 +201,15 @@ def chart_footprint(bench: dict) -> str:
 
 def chart_realworld_scenes(rw: dict) -> str:
     scenes = rw["scenes"]
-    w, h = 860, 410
+    w, h = 860, 515
     x0, bw = 240, 390
     labels = [
+        ("mac_studio_desk", "Mac Studio + Studio Display 5K Workstation (Photo-to-3D)"),
         ("modern_villa", "Modern Villa (2-Story + Pool + Pergola)"),
         ("aframe_cabin", "Nordic A-Frame Cabin (Roof + Firepit + Pines)"),
         ("farm_game_pack", "Farm Game Pack (Barn + Silo + Windmill + Tractor)"),
     ]
+    labels = [(k, t) for k, t in labels if k in scenes]
     engines = [
         ("bobc_static", "Bob-C Static (musl)", "url(#g_emerald)"),
         ("bob_v133",    "Bob v1.3.3 (musl)",   "url(#g_amber)"),
