@@ -1,13 +1,16 @@
-# Pure Automatic 1-Line Photo-to-3D Watertight Relief from Raw User Photograph
-# Converts the raw RGB PNG directly into a 100% watertight, UV-mapped, textured 3D solid!
+# Smooth Depth-Mapped Photo-to-3D Watertight Relief from User Photograph
+# Uses `relief(color_photo, depth=depth_map)` for a clean 3D sculptural diorama:
+# flat Studio Display screen, protruding Mac Studio cube, sloping desk, raised keyboard & Magic Mouse!
 
 mac_photo_3d = (
-    relief("examples/assets/mac_photo_full.png", w=1.20, max_h=0.11, base_h=0.035, res=96)
-    | rot(82, 0, 0)
-    | move(0, 0, 0.38)
+    relief("examples/assets/mac_photo_full.png",
+           depth="examples/assets/mac_photo_depth.png",
+           w=1.20, max_h=0.11, base_h=0.032, res=104)
+    | rot(86, 0, 0)
+    | move(0, 0, 0.39)
 )
 
-frame_base = box(1.24, 0.18, 0.035, at=(0, 0.02, 0.0175)) | mat("walnut", rough=0.55)
+frame_base = box(1.24, 0.24, 0.032, at=(0, -0.02, 0.016)) | mat("walnut", rough=0.55)
 
 world(top=(0.76, 0.82, 0.90), horizon=(0.94, 0.95, 0.97), bottom=(0.22, 0.22, 0.24), sun=(0.45, -0.60, 0.70), sun_strength=2.0)
-camera(at=(0.48, -1.42, 0.56), look=(0.0, 0.0, 0.36), fov=34)
+camera(at=(0.42, -1.42, 0.50), look=(0.0, 0.0, 0.38), fov=34)

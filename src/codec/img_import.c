@@ -607,12 +607,13 @@ static inline double rgba_luma(const float rgba[4]) {
  * Watertight Image-to-3D Solid Builders (Guaranteed B=0, NM=0, Outward Vol>0)
  * ========================================================================= */
 
-/* 1. relief(img, w, d, max_h, base_h, res, invert) — Watertight 3D Heightfield / Lithophane */
+/* 1. relief(img, depth_img, w, d, max_h, base_h, res, invert, depth_mode) — Watertight 3D Relief / Depth Solid */
 bobc_mesh_t *bobc_prim_relief(
-    bobc_ctx_t *ctx, const bobc_texture_t *img,
-    double w, double d, double max_h, double base_h, int res, bool invert)
+    bobc_ctx_t *ctx, const bobc_texture_t *img, const bobc_texture_t *depth_img,
+    double w, double d, double max_h, double base_h, int res, bool invert, bool depth_mode)
 {
     if (!ctx || !img || !img->rgba || img->width == 0 || img->height == 0) return NULL;
+    const bobc_texture_t *hsrc = depth_img ? depth_img : img;
     if (w <= 1e-6) w = 1.0;
     double aspect = (double)img->height / (double)img->width;
     if (d <= 1e-6) d = w * aspect;
@@ -633,45 +634,69 @@ bobc_mesh_t *bobc_prim_relief(
 
     bobc_mesh_t *m = bobc_mesh_new(ctx, vcap, tcap);
     if (!m) return NULL;
+    m->smooth_shading = true;
+    m->smooth_angle_deg = 65.0;
     m->uv_u = (float *)bobc_calloc(ctx, vcap, sizeof(float));
     m->uv_v = (float *)bobc_calloc(ctx, vcap, sizeof(float));
     if (m->uv_u && m->uv_v) m->has_uvs = true;
 
-    /* Sample & smooth heightfield */
+    /* Sample heightfield from depth map (if provided) or image luminance / smart perspective depth heuristic */
     double *hgrid = (double *)bobc_alloc(ctx, (size_t)top_n * sizeof(double));
     if (!hgrid) { bobc_mesh_release(m); return NULL; }
     for (uint32_t j = 0; j <= ny; ++j) {
-        double v_img = 1.0 - (double)j / (double)ny;
+        double v_img = 1.0 - (double)j / (double)ny; /* 0 = top of image, 1 = bottom */
         for (uint32_t i = 0; i <= nx; ++i) {
             double u_img = (double)i / (double)nx;
             float px[4];
-            bobc_texture_sample_bilinear(img, u_img, v_img, px);
-            double lum = rgba_luma(px) * (double)px[3];
-            if (invert) lum = 1.0 - lum;
-            hgrid[(size_t)j * (nx + 1u) + i] = base_h + lum * max_h;
+            bobc_texture_sample_bilinear(hsrc, u_img, v_img, px);
+            double val;
+            if (depth_img) {
+                val = rgba_luma(px);
+            } else if (depth_mode) {
+                /* Pure-C23 single-photo depth heuristic: perspective floor prior + center foreground + sky suppression */
+                double lum = rgba_luma(px);
+                double y_near = v_img * v_img; /* bottom of photo is closer to camera */
+                double cx = u_img - 0.5, cy = v_img - 0.52;
+                double center_fg = exp(-(cx * cx * 4.5 + cy * cy * 5.0));
+                double sky_far = (1.0 - v_img) * (1.0 - v_img) * lum;
+                val = bobc_clamp(0.58 * y_near + 0.34 * center_fg + 0.14 * lum - 0.32 * sky_far, 0.0, 1.0);
+            } else {
+                val = rgba_luma(px) * (double)px[3];
+            }
+            if (invert) val = 1.0 - val;
+            hgrid[(size_t)j * (nx + 1u) + i] = base_h + val * max_h;
         }
     }
-    /* Gentle 1-pass 3x3 smoothing for clean print/render relief surfaces */
+    /* Multi-pass edge-preserving smoothing to prevent spiky/crumpled-foil artifacts */
     double *hsmooth = (double *)bobc_alloc(ctx, (size_t)top_n * sizeof(double));
     if (hsmooth) {
-        for (uint32_t j = 0; j <= ny; ++j) {
-            for (uint32_t i = 0; i <= nx; ++i) {
-                double sum = 0.0, wsum = 0.0;
-                for (int dy = -1; dy <= 1; ++dy) {
-                    int jj = (int)j + dy;
-                    if (jj < 0 || jj > (int)ny) continue;
-                    for (int dx = -1; dx <= 1; ++dx) {
-                        int ii = (int)i + dx;
-                        if (ii < 0 || ii > (int)nx) continue;
-                        double wt = (dx == 0 && dy == 0) ? 4.0 : ((dx == 0 || dy == 0) ? 2.0 : 1.0);
-                        sum += hgrid[(size_t)jj * (nx + 1u) + (size_t)ii] * wt;
-                        wsum += wt;
+        int passes = depth_img ? 2 : (depth_mode ? 5 : 3);
+        double range_inv = depth_img ? (45.0 / (max_h * max_h + 1e-9)) : (8.0 / (max_h * max_h + 1e-9));
+        for (int p = 0; p < passes; ++p) {
+            for (uint32_t j = 0; j <= ny; ++j) {
+                for (uint32_t i = 0; i <= nx; ++i) {
+                    double hc = hgrid[(size_t)j * (nx + 1u) + i];
+                    double sum = 0.0, wsum = 0.0;
+                    for (int dy = -1; dy <= 1; ++dy) {
+                        int jj = (int)j + dy;
+                        if (jj < 0 || jj > (int)ny) continue;
+                        for (int dx = -1; dx <= 1; ++dx) {
+                            int ii = (int)i + dx;
+                            if (ii < 0 || ii > (int)nx) continue;
+                            double hn = hgrid[(size_t)jj * (nx + 1u) + (size_t)ii];
+                            double dh = hn - hc;
+                            double sw = (dx == 0 && dy == 0) ? 4.0 : ((dx == 0 || dy == 0) ? 2.0 : 1.0);
+                            double rw = depth_img ? exp(-dh * dh * range_inv) : 1.0;
+                            double wt = sw * rw;
+                            sum += hn * wt;
+                            wsum += wt;
+                        }
                     }
+                    hsmooth[(size_t)j * (nx + 1u) + i] = sum / wsum;
                 }
-                hsmooth[(size_t)j * (nx + 1u) + i] = sum / wsum;
             }
+            memcpy(hgrid, hsmooth, (size_t)top_n * sizeof(double));
         }
-        memcpy(hgrid, hsmooth, (size_t)top_n * sizeof(double));
         bobc_free(ctx, hsmooth, (size_t)top_n * sizeof(double));
     }
 

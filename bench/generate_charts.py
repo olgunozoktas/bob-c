@@ -242,17 +242,18 @@ def chart_realworld_scenes(rw: dict) -> str:
 
 def chart_img23d(im: dict) -> str:
     cases = im["cases"]
-    w, h = 860, 340
-    x0, bw = 275, 340
+    x0, bw = 288, 326
     order = [
-        ("silhouette_logo",    "silhouette() Apple Logo (2,976 tris)",     "url(#g_emerald)"),
-        ("image_revolve_vase", "image_revolve() Vase (3,392 tris)",        "url(#g_emerald)"),
-        ("visual_hull_mac",    "visual_hull() 2-View CSG (5,032 tris)",    "url(#g_sky)"),
-        ("relief_64",          "relief() Photo res=64 (5,878 tris)",       "url(#g_sky)"),
-        ("relief_96",          "relief() Photo res=96 (12,654 tris)",      "url(#g_purple)"),
-        ("mac_studio_photo3d", "Full Photo-to-3D Mac Studio (21p, 4 PNG)", "url(#g_amber)"),
+        ("silhouette_logo",    "silhouette() Apple Logo (2,976 tris)",       "url(#g_emerald)"),
+        ("image_revolve_vase", "image_revolve() Vase (3,392 tris)",          "url(#g_emerald)"),
+        ("visual_hull_mac",    "visual_hull() 2-View CSG (5,032 tris)",      "url(#g_sky)"),
+        ("relief_64",          "relief() Photo res=64 (5,878 tris)",         "url(#g_sky)"),
+        ("relief_auto_depth",  "relief(mode=\"depth\") res=96 (12,654 tris)", "url(#g_purple)"),
+        ("relief_depth_map",   "relief(depth=map) res=104 (14,760 tris)",    "url(#g_purple)"),
+        ("mac_studio_photo3d", "Full Photo-to-3D Mac Studio (21p, 4 PNG)",   "url(#g_amber)"),
     ]
     rows = [(k, lbl, fl) for k, lbl, fl in order if k in cases]
+    w, h = 860, 146 + len(rows) * 32
     max_ms = max(cases[k]["bobc_static"]["p50_ms"] for k, _, _ in rows) * 1.08
     parts = []
     y = 92
@@ -260,15 +261,15 @@ def chart_img23d(im: dict) -> str:
         d = cases[k]["bobc_static"]
         bar_w = max(10.0, (d["p50_ms"] / max_ms) * bw)
         note = f'{d["p50_ms"]:.2f} ms P50  |  {d["peak_rss_mib"]:.2f} MiB RAM  |  100% WT'
-        parts.append(f'<text x="28" y="{y + 16}" fill="#e2e8f0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="600">{lbl}</text>')
+        parts.append(f'<text x="28" y="{y + 16}" fill="#e2e8f0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11.8" font-weight="600">{lbl}</text>')
         parts.append(f'<rect x="{x0}" y="{y}" width="{bw}" height="22" rx="6" fill="#1e293b"/>')
         parts.append(f'<rect x="{x0}" y="{y}" width="{bar_w:.1f}" height="22" rx="6" fill="{fl}"/>')
         parts.append(f'<text x="{x0 + bar_w + 10:.1f}" y="{y + 16}" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11" font-weight="600">{note}</text>')
         y += 32
-    parts.append('<text x="28" y="316" fill="#94a3b8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11.5">Zero external deps (pure ISO C23 PNG/PPM/BMP decoder + RFC 1951 inflate). Bob v1.3.3 &amp; Sculta v0.6.0: unsupported.</text>')
+    parts.append(f'<text x="28" y="{h - 22}" fill="#94a3b8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11.5">Zero external deps (pure ISO C23 PNG/PPM/BMP decoder + RFC 1951 inflate + depth-map smoothing). Bob v1.3.3 &amp; Sculta v0.6.0: unsupported.</text>')
     return svg_wrap(
         w, h,
-        "Native C23 Zero-Dependency Image-to-3D &amp; Textured Photo-to-3D Performance",
+        "Native C23 Zero-Dependency Image-to-3D &amp; Smooth Depth-Mapped Relief Performance",
         "15 Cold Static CLI trials + exact wait4(2) Peak RSS — all outputs verified 100% watertight (B=0, NM=0)",
         "\n  ".join(parts),
     )

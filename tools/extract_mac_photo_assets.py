@@ -69,6 +69,58 @@ def main() -> None:
         vd.line([(64 - r, y), (64 + r, y)], fill=(255, 255, 255, 255))
     vase.save(OUT / "vase_profile.png", optimize=True)
 
+    # 8. Physically accurate smooth 3D depth map for mac_photo_full.png (520x332 grayscale PNG)
+    from PIL import ImageFilter
+    dw, dh = 520, 332
+    dm = Image.new("L", (dw, dh), 24)
+    dd = ImageDraw.Draw(dm)
+    # Smooth perspective ramp from far window (top) down to back edge of desk (eliminates horizon cliff)
+    desk_y0 = int(dh * 0.57)
+    for y in range(0, desk_y0):
+        t = y / max(1, desk_y0 - 1)
+        val = int(24 + (t * t) * 72)  # 24 -> 96 smoothly
+        dd.line([(0, y), (dw, y)], fill=val)
+    # Smoothly sloping desk plane (y=0.57 -> 96, y=1.0 -> 216)
+    for y in range(desk_y0, dh):
+        t = (y - desk_y0) / max(1, dh - desk_y0 - 1)
+        val = int(96 + t * 120)
+        dd.line([(0, y), (dw, y)], fill=val)
+    # Flat Studio Display 5K bezel + screen plane (tightly fitted inside black bezel, zero wallpaper bleed!)
+    dd.polygon([
+        (int(dw * 0.132), int(dh * 0.062)),
+        (int(dw * 0.722), int(dh * 0.052)),
+        (int(dw * 0.726), int(dh * 0.598)),
+        (int(dw * 0.138), int(dh * 0.614)),
+    ], fill=136)
+    # Studio Display L-stand neck & base foot
+    dd.rectangle((int(dw * 0.366), int(dh * 0.602), int(dw * 0.502), int(dh * 0.764)), fill=146)
+    for y in range(int(dh * 0.752), int(dh * 0.834)):
+        t = (y - int(dh * 0.752)) / max(1, int(dh * 0.082))
+        dd.line([(int(dw * 0.366), y), (int(dw * 0.518), y)], fill=int(148 + t * 30))
+    # Protruding 3D Apple Mac Studio (top lid + front vertical aluminum face)
+    dd.rounded_rectangle((int(dw * 0.590), int(dh * 0.612), int(dw * 0.796), int(dh * 0.812)), radius=14, fill=186)
+    dd.rounded_rectangle((int(dw * 0.596), int(dh * 0.668), int(dw * 0.796), int(dh * 0.812)), radius=10, fill=204)
+    # Raised Apple Magic Keyboard wedge (clean subtle height above desk)
+    dd.polygon([
+        (int(dw * 0.236), int(dh * 0.832)),
+        (int(dw * 0.670), int(dh * 0.828)),
+        (int(dw * 0.688), int(dh * 0.926)),
+        (int(dw * 0.232), int(dh * 0.932)),
+    ], fill=226)
+    # Mousepad & smoothly arched Magic Mouse dome
+    dd.polygon([
+        (int(dw * 0.696), int(dh * 0.830)),
+        (int(dw * 0.918), int(dh * 0.828)),
+        (int(dw * 0.966), int(dh * 0.942)),
+        (int(dw * 0.722), int(dh * 0.946)),
+    ], fill=216)
+    mx0, my0, mx1, my1 = int(dw * 0.808), int(dh * 0.834), int(dw * 0.892), int(dh * 0.908)
+    for k in range(6):
+        ins = k * 2
+        dd.ellipse((mx0 + ins, my0 + ins, mx1 - ins, my1 - ins), fill=min(252, 224 + k * 5))
+    dm = dm.filter(ImageFilter.GaussianBlur(radius=7.5))
+    dm.save(OUT / "mac_photo_depth.png", optimize=True)
+
     for p in sorted(OUT.glob("*.png")):
         print(f"  {p.name:22s}: {p.stat().st_size // 1024:4d} KB")
 

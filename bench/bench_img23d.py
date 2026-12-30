@@ -25,10 +25,12 @@ RSS_PROBE = "/tmp/bobc_rss_probe"
 CASES = {
     "relief_64": 'm = relief("examples/assets/mac_photo_full.png", w=1.2, max_h=0.12, base_h=0.03, res=64)\n',
     "relief_96": 'm = relief("examples/assets/mac_photo_full.png", w=1.2, max_h=0.12, base_h=0.03, res=96)\n',
+    "relief_auto_depth": 'm = relief("examples/assets/mac_photo_full.png", mode="depth", w=1.2, max_h=0.11, base_h=0.032, res=96)\n',
+    "relief_depth_map": "@examples/mac_photo_relief.pipe",
     "silhouette_logo": 'm = silhouette("examples/assets/mac_apple_logo.png", w=0.10, h=0.01, res=48)\n',
     "image_revolve_vase": 'm = image_revolve("examples/assets/vase_profile.png", h=0.25, segs=32)\n',
     "visual_hull_mac": 'm = visual_hull("examples/assets/mac_front_mask.png", "examples/assets/mac_side_mask.png", w=0.20, d=0.20, h=0.10, res=24)\n',
-    "mac_studio_photo3d": None,  # uses examples/mac_studio_photo3d.pipe directly
+    "mac_studio_photo3d": "@examples/mac_studio_photo3d.pipe",
 }
 
 
@@ -50,8 +52,8 @@ def main() -> None:
     out = {"trials": trials, "cases": {}}
 
     for cname, src in CASES.items():
-        if src is None:
-            fpath = ROOT / "examples" / "mac_studio_photo3d.pipe"
+        if src.startswith("@"):
+            fpath = ROOT / src[1:]
         else:
             fpath = FIX_DIR / f"{cname}.pipe"
             fpath.write_text(src)

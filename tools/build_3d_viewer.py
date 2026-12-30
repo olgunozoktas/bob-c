@@ -85,6 +85,7 @@ def parse_glb_scene(glb_path: Path, min_parts: int = 1) -> dict:
         mname = mesh.get("name") or mesh_names.get(mi, f"part_{mi}")
         for prim in mesh.get("primitives", []):
             pos_raw, pos_acc = read_acc(prim["attributes"]["POSITION"])
+            nrm_raw, _ = read_acc(prim["attributes"]["NORMAL"]) if "NORMAL" in prim["attributes"] else (b"", None)
             idx_raw, idx_acc = read_acc(prim["indices"])
             vc = pos_acc["count"]
             ic = idx_acc["count"]
@@ -139,6 +140,8 @@ def parse_glb_scene(glb_path: Path, min_parts: int = 1) -> dict:
                 "v": base64.b64encode(pos_raw).decode("ascii"),
                 "i": base64.b64encode(idx_raw).decode("ascii"),
             }
+            if nrm_raw:
+                part_obj["n"] = base64.b64encode(nrm_raw).decode("ascii")
             if uv_b64:
                 part_obj["u"] = uv_b64
             parts.append(part_obj)
@@ -439,70 +442,41 @@ const SCENES = __SCENES_JSON__;
       const idx = p.i32
         ? new Uint32Array(ib.buffer, ib.byteOffset, ib.byteLength / 4)
         : new Uint16Array(ib.buffer, ib.byteOffset, ib.byteLength / 2);
+      const nrmSrc = p.n ? (() => { const nb = b64ToBytes(p.n); return new Float32Array(nb.buffer, nb.byteOffset, nb.byteLength / 4); })() : null;
       const uvSrc = p.u ? (() => { const ub = b64ToBytes(p.u); return new Float32Array(ub.buffer, ub.byteOffset, ub.byteLength / 4); })() : null;
       const tc = p.tc;
       totalTris += tc;
-
-      const fNorms = new Float32Array(tc * 3);
-      const vMap = new Map();
-      const doSmooth = tc <= 2500;
-      for (let t = 0; t < tc; t++) {
-        const i0 = idx[t * 3] * 3, i1 = idx[t * 3 + 1] * 3, i2 = idx[t * 3 + 2] * 3;
-        const x0 = verts[i0], y0 = verts[i0 + 1], z0 = verts[i0 + 2];
-        const x1 = verts[i1], y1 = verts[i1 + 1], z1 = verts[i1 + 2];
-        const x2 = verts[i2], y2 = verts[i2 + 1], z2 = verts[i2 + 2];
-        const ux = x1 - x0, uy = y1 - y0, uz = z1 - z0;
-        const vx = x2 - x0, vy = y2 - y0, vz = z2 - z0;
-        let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-        const nl = Math.hypot(nx, ny, nz) || 1.0;
-        fNorms[t * 3] = nx / nl; fNorms[t * 3 + 1] = ny / nl; fNorms[t * 3 + 2] = nz / nl;
-        for (let k = 0; k < 3; k++) {
-          const vi = idx[t * 3 + k] * 3;
-          const vx0 = verts[vi], vy0 = verts[vi + 1], vz0 = verts[vi + 2];
-          if (vx0 < minX) minX = vx0; if (vy0 < minY) minY = vy0; if (vz0 < minZ) minZ = vz0;
-          if (vx0 > maxX) maxX = vx0; if (vy0 > maxY) maxY = vy0; if (vz0 > maxZ) maxZ = vz0;
-          if (doSmooth) {
-            const hk = `${Math.round(vx0 * 2000)},${Math.round(vy0 * 2000)},${Math.round(vz0 * 2000)}`;
-            let arr = vMap.get(hk);
-            if (!arr) { arr = []; vMap.set(hk, arr); }
-            arr.push(t);
-          }
-        }
-      }
 
       const posArr = new Float32Array(tc * 9);
       const normArr = new Float32Array(tc * 9);
       const uvArr = new Float32Array(tc * 6);
       for (let t = 0; t < tc; t++) {
-        const fnx = fNorms[t * 3], fny = fNorms[t * 3 + 1], fnz = fNorms[t * 3 + 2];
+        let fnx = 0, fny = 1, fnz = 0;
+        if (!nrmSrc) {
+          const i0 = idx[t * 3] * 3, i1 = idx[t * 3 + 1] * 3, i2 = idx[t * 3 + 2] * 3;
+          const ux = verts[i1] - verts[i0], uy = verts[i1 + 1] - verts[i0 + 1], uz = verts[i1 + 2] - verts[i0 + 2];
+          const vx = verts[i2] - verts[i0], vy = verts[i2 + 1] - verts[i0 + 1], vz = verts[i2 + 2] - verts[i0 + 2];
+          fnx = uy * vz - uz * vy; fny = uz * vx - ux * vz; fnz = ux * vy - uy * vx;
+          const nl = Math.hypot(fnx, fny, fnz) || 1.0;
+          fnx /= nl; fny /= nl; fnz /= nl;
+        }
         for (let k = 0; k < 3; k++) {
           const rawVi = idx[t * 3 + k];
           const vi = rawVi * 3;
           const vx0 = verts[vi], vy0 = verts[vi + 1], vz0 = verts[vi + 2];
+          if (vx0 < minX) minX = vx0; if (vy0 < minY) minY = vy0; if (vz0 < minZ) minZ = vz0;
+          if (vx0 > maxX) maxX = vx0; if (vy0 > maxY) maxY = vy0; if (vz0 > maxZ) maxZ = vz0;
           const o = (t * 3 + k) * 3;
           posArr[o] = vx0; posArr[o + 1] = vy0; posArr[o + 2] = vz0;
+          if (nrmSrc) {
+            normArr[o] = nrmSrc[vi]; normArr[o + 1] = nrmSrc[vi + 1]; normArr[o + 2] = nrmSrc[vi + 2];
+          } else {
+            normArr[o] = fnx; normArr[o + 1] = fny; normArr[o + 2] = fnz;
+          }
           if (uvSrc) {
             uvArr[(t * 3 + k) * 2] = uvSrc[rawVi * 2];
             uvArr[(t * 3 + k) * 2 + 1] = uvSrc[rawVi * 2 + 1];
           }
-          let snx = fnx, sny = fny, snz = fnz;
-          if (doSmooth) {
-            const hk = `${Math.round(vx0 * 2000)},${Math.round(vy0 * 2000)},${Math.round(vz0 * 2000)}`;
-            const adj = vMap.get(hk);
-            if (adj && adj.length > 1 && adj.length < 32) {
-              snx = 0; sny = 0; snz = 0;
-              for (let a = 0; a < adj.length; a++) {
-                const at = adj[a] * 3;
-                const anx = fNorms[at], any = fNorms[at + 1], anz = fNorms[at + 2];
-                if (anx * fnx + any * fny + anz * fnz >= COS_CREASE) {
-                  snx += anx; sny += any; snz += anz;
-                }
-              }
-              const sl = Math.hypot(snx, sny, snz) || 1.0;
-              snx /= sl; sny /= sl; snz /= sl;
-            }
-          }
-          normArr[o] = snx; normArr[o + 1] = sny; normArr[o + 2] = snz;
         }
       }
 

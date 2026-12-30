@@ -1799,11 +1799,26 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
         bobc_mesh_t *m = NULL;
         if (strcmp(name, "relief") == 0) {
             double w = val_as_num(arg_get(&eff, 1, "w", "width"), 1.0);
-            double d = val_as_num(arg_get(&eff, 2, "d", "depth"), 0.0);
+            double d = val_as_num(arg_get(&eff, 2, "d", "depth_y"), 0.0);
             double max_h = val_as_num(arg_get(&eff, 3, "max_h", "h"), 0.12 * w);
             double base_h = val_as_num(arg_kw(&eff, "base_h", "base"), 0.02 * w);
             int res = (int)val_as_num(arg_kw(&eff, "res", NULL), 64.0);
-            m = bobc_prim_relief(ev->ctx, tex0, w, d, max_h, base_h, res, inv);
+            const val_t *dmv = arg_kw(&eff, "depth", "depth_map");
+            bobc_texture_t *dtex = NULL;
+            if (dmv && dmv->kind == VAL_STR && dmv->u.str && dmv->u.str[0]) {
+                uint8_t *raw_d = NULL; size_t len_d = 0;
+                if (ev->ctx->assets.load(ev->ctx->assets.user_data, dmv->u.str, &raw_d, &len_d) == BOBC_OK && raw_d) {
+                    dtex = bobc_texture_decode_bytes(ev->ctx, raw_d, len_d);
+                    if (ev->ctx->assets.release) ev->ctx->assets.release(ev->ctx->assets.user_data, raw_d, len_d);
+                }
+                if (!dtex) {
+                    eval_fail(ev, BOBC_ERR_IO, line, col, "failed to load/decode relief depth map", dmv->u.str);
+                    return val_none();
+                }
+            }
+            const val_t *mv = arg_kw(&eff, "mode", NULL);
+            bool depth_mode = (mv && mv->kind == VAL_STR && strcmp(mv->u.str, "depth") == 0);
+            m = bobc_prim_relief(ev->ctx, tex0, dtex, w, d, max_h, base_h, res, inv, depth_mode);
             const val_t *txv = arg_kw(&eff, "textured", NULL);
             if (m && (!txv || val_truthy(txv))) {
                 m->mat.tex = tex0;

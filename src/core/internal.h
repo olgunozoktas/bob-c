@@ -608,7 +608,7 @@ bobc_texture_t *bobc_texture_decode_bytes(bobc_ctx_t *ctx, const uint8_t *data, 
 bobc_texture_t *bobc_texture_retain(bobc_texture_t *t);
 void bobc_texture_release(bobc_texture_t *t);
 void bobc_texture_sample_bilinear(const bobc_texture_t *t, double u, double v, float out_rgba[4]);
-bobc_mesh_t *bobc_prim_relief(bobc_ctx_t *ctx, const bobc_texture_t *img, double w, double d, double max_h, double base_h, int res, bool invert);
+bobc_mesh_t *bobc_prim_relief(bobc_ctx_t *ctx, const bobc_texture_t *img, const bobc_texture_t *depth_img, double w, double d, double max_h, double base_h, int res, bool invert, bool depth_mode);
 bobc_mesh_t *bobc_prim_silhouette(bobc_ctx_t *ctx, const bobc_texture_t *img, double w, double h_extrude, double thresh, bool invert, int res);
 bobc_mesh_t *bobc_prim_image_revolve(bobc_ctx_t *ctx, const bobc_texture_t *img, double h, int segs, double thresh, bool invert);
 bobc_mesh_t *bobc_prim_visual_hull(bobc_ctx_t *ctx, const bobc_texture_t *front, const bobc_texture_t *side, double w, double d, double h, double thresh, bool invert, int res);
