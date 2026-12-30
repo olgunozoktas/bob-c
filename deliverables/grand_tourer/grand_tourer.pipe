@@ -1,0 +1,267 @@
+# Bob-C Phase 9 Hero Asset #10: Sculpted Mid-Engine Grand Tourer Supercar (v2 Polished)
+# Proves ALL 6 Khronos glTF 2.0 Extensions + Embedded Cameras[] + Packed ORM + PNG Dedup:
+#   - KHR_materials_clearcoat    (Rosso Corsa metallic clearcoat paint + carbon aero)
+#   - KHR_materials_transmission + KHR_materials_ior (Panoramic ior=1.52 glass canopy & lenses)
+#   - KHR_materials_anisotropy   (Brushed forged 5-twin-spoke alloy wheels + titanium quad exhaust + TANGENT)
+#   - KHR_materials_sheen        (Alcantara velvet bucket seats, dash & sport steering wheel)
+#   - KHR_lights_punctual        (3-point automotive studio lighting rig exported into GLB)
+#   - glTF 2.0 cameras[]         (Calibrated 34-deg studio hero camera node)
+#   - Packed ORM + PNG Dedup     (Weathered low-profile tires & carbon aero deduplicated)
+#   - 8-Channel 'tourer_showcase' clip (Dihedral scissor doors + front Ackermann steer + 4-wheel spin)
+# Units: meters (Z-up, Forward = +Y, Ground = Z 0.0000m, Length 4.46m, Width 1.96m, Height 1.15m).
+
+world(top=(0.14, 0.16, 0.22), horizon=(0.34, 0.37, 0.43), bottom=(0.06, 0.07, 0.09), sun=(3.0, 3.5, 4.2), sun_strength=1.35)
+ground(color=(0.18, 0.19, 0.22), roughness=0.34, metallic=0.08)
+light("area", at=(4.2, 4.0, 3.6), look=(0.0, 0.0, 0.60), color=(1.0, 0.96, 0.90), power=42, size=3.0)
+light("area", at=(-4.0, 2.2, 2.8), look=(0.0, 0.0, 0.55), color=(0.74, 0.86, 1.0), power=24, size=2.6)
+light("area", at=(0.4, -4.6, 2.4), look=(0.0, 0.0, 0.65), color=(1.0, 0.84, 0.72), power=22, size=2.2)
+camera(eye=(4.20, 3.85, 1.62), look=(0.0, 0.05, 0.54), fov=34)
+
+# ==================== DIMENSIONS (Exact Ground Contact Z = 0.0000m) ====================
+r_wheel  = 0.340   # Outer tire radius -> axle height z_axle = 0.340m -> tire bottom at Z = 0.0000m!
+w_tire_f = 0.270
+w_tire_r = 0.310
+y_front  =  1.340
+y_rear   = -1.280
+x_track  =  0.845
+
+# ==================== 1. SCULPTED AERODYNAMIC BODY SHELL (ROSSO CORSA CLEARCOAT) ====================
+# Sleek continuous mid-engine wedge central body (YZ plane, extruded along X)
+_center_body = polygon([
+    (-2.14, 0.22), (-2.18, 0.68), (-1.92, 0.84), (-1.10, 0.90),
+    (-0.52, 0.86), ( 0.68, 0.79), ( 1.24, 0.72), ( 1.72, 0.60),
+    ( 2.08, 0.44), ( 2.22, 0.29), ( 2.16, 0.16), ( 1.72, 0.14),
+    ( 0.96, 0.14), (-0.88, 0.14), (-1.70, 0.16)
+], h=1.24, plane="yz")
+
+# Smooth 11-point circular wheel-arch cutouts (radius 0.380m around y_front=1.34 & y_rear=-1.28, z=0.34)
+_fender_f_prof = polygon([
+    (0.58, 0.22), (0.64, 0.77), (0.94, 0.80), (1.28, 0.81), (1.60, 0.75),
+    (1.88, 0.62), (2.12, 0.45), (2.21, 0.29), (2.06, 0.18), (1.72, 0.18),
+    (1.71, 0.34), (1.69, 0.46), (1.64, 0.56), (1.56, 0.64), (1.46, 0.70),
+    (1.34, 0.72), (1.22, 0.70), (1.12, 0.64), (1.04, 0.56), (0.99, 0.46),
+    (0.96, 0.34), (0.95, 0.20)
+], h=0.35, plane="yz")
+
+_fender_r_prof = polygon([
+    (-2.14, 0.26), (-2.16, 0.74), (-1.88, 0.86), (-1.56, 0.92), (-1.22, 0.93),
+    (-0.88, 0.89), (-0.64, 0.84), (-0.64, 0.22), (-0.89, 0.22),
+    (-0.90, 0.34), (-0.93, 0.46), (-0.98, 0.56), (-1.06, 0.64), (-1.16, 0.70),
+    (-1.28, 0.72), (-1.40, 0.70), (-1.50, 0.64), (-1.58, 0.56), (-1.63, 0.46),
+    (-1.66, 0.34), (-1.67, 0.22)
+], h=0.38, plane="yz")
+
+_fenders = join(
+    _fender_f_prof | move(-0.785, 0, 0),
+    _fender_f_prof | move( 0.785, 0, 0),
+    _fender_r_prof | move(-0.780, 0, 0),
+    _fender_r_prof | move( 0.780, 0, 0)
+)
+
+# Roof canopy spine, flush A-pillars & sculpted fastback flying buttresses
+_roof_cap = polygon([
+    (-0.90, 1.10), (-0.40, 1.15), (0.26, 1.13), (0.56, 1.06),
+    ( 0.42, 1.02), (-0.74, 1.03)
+], h=1.08, plane="yz")
+_buttress_one = polygon([
+    (-1.82, 0.84), (-0.74, 1.10), (-0.44, 1.10), (-1.24, 0.84)
+], h=0.14, plane="yz")
+_apillar_one = tube([(0.57, 0.84, 0.76), (0.53, 0.46, 1.05)], r=0.032, segs=16)
+
+# Subtle sculpted front hood strake hugging the nose slope (-17 deg pitches nose down toward +Y!)
+_hood_ridge = box(0.68, 0.86, 0.036) | bevel("all", 0.016, 2) | rot(-17, 0, 0) | move(0, 1.44, 0.655)
+
+body_shell = join(
+    _center_body, _fenders, _roof_cap,
+    _buttress_one | move(-0.55, 0, 0), _buttress_one | move(0.55, 0, 0),
+    _apillar_one, _apillar_one | scale(-1, 1, 1), _hood_ridge
+) | unwrap("box", scale=1.2) | smooth(40) | pivot(0, 0, 0.56) \
+  | mat(color=(0.74, 0.05, 0.07), metallic=0.52, roughness=0.14, clearcoat=1.0)
+
+# ==================== 2. CARBON-FIBER AERO KIT (SPLITTER, SKIRTS, DIFFUSER & SWAN-NECK WING) ====================
+_splitter = box(1.94, 0.44, 0.036) | bevel("all", 0.012, 1) | move(0, 2.06, 0.145)
+_skirt_l  = box(0.18, 1.72, 0.075) | bevel("all", 0.016, 1) | move(-0.88, 0.02, 0.175)
+_skirt_r  = box(0.18, 1.72, 0.075) | bevel("all", 0.016, 1) | move( 0.88, 0.02, 0.175)
+_diffuser = join(
+    box(1.76, 0.42, 0.18) | bevel("all", 0.018, 1) | move(0, -2.02, 0.21),
+    box(0.024, 0.36, 0.14) | move(-0.52, -2.08, 0.20),
+    box(0.024, 0.36, 0.14) | move(-0.22, -2.08, 0.20),
+    box(0.024, 0.36, 0.14) | move( 0.22, -2.08, 0.20),
+    box(0.024, 0.36, 0.14) | move( 0.52, -2.08, 0.20)
+)
+_front_grille = box(1.38, 0.12, 0.14) | bevel("all", 0.014, 1) | move(0, 2.15, 0.24)
+# Recessed dark carbon headlight buckets flush along sloped nose fenders (-31 deg follows fender crest)
+_hl_bucket_l = box(0.28, 0.34, 0.044) | bevel("all", 0.010, 1) | rot(-31, 0,  6) | move(-0.78, 1.90, 0.595)
+_hl_bucket_r = box(0.28, 0.34, 0.044) | bevel("all", 0.010, 1) | rot(-31, 0, -6) | move( 0.78, 1.90, 0.595)
+_rear_louvers = join(
+    box(0.92, 0.10, 0.022) | rot(-14, 0, 0) | move(0, -1.12, 0.92),
+    box(0.90, 0.10, 0.022) | rot(-14, 0, 0) | move(0, -1.32, 0.90),
+    box(0.86, 0.10, 0.022) | rot(-14, 0, 0) | move(0, -1.52, 0.88),
+    box(0.82, 0.10, 0.022) | rot(-14, 0, 0) | move(0, -1.72, 0.86)
+)
+# Active rear carbon GT wing with twin swan-neck pylons & endplates
+_wing_blade   = box(1.86, 0.28, 0.036) | bevel("all", 0.012, 2) | rot(7, 0, 0) | move(0, -2.02, 1.04)
+_wing_end_l   = box(0.024, 0.36, 0.16) | bevel("all", 0.008, 1) | move(-0.93, -2.02, 1.01)
+_wing_end_r   = box(0.024, 0.36, 0.16) | bevel("all", 0.008, 1) | move( 0.93, -2.02, 1.01)
+_wing_pylon_l = box(0.032, 0.22, 0.24) | bevel("all", 0.006, 1) | rot(-18, 0, 0) | move(-0.46, -1.94, 0.91)
+_wing_pylon_r = box(0.032, 0.22, 0.24) | bevel("all", 0.006, 1) | rot(-18, 0, 0) | move( 0.46, -1.94, 0.91)
+
+aero_carbon = join(
+    _splitter, _skirt_l, _skirt_r, _diffuser, _front_grille, _hl_bucket_l, _hl_bucket_r,
+    _rear_louvers, _wing_blade, _wing_end_l, _wing_end_r, _wing_pylon_l, _wing_pylon_r
+) | unwrap("box", scale=3.5) | smooth(34) | pivot(0, 0, 0.56) | parent("body_shell") \
+  | mat(color=(0.08, 0.09, 0.11), color2=(0.16, 0.17, 0.20), shader="checker", scale=24.0,
+        metallic=0.25, roughness=0.22, clearcoat=0.88, bump=0.016)
+
+# ==================== 3. ALCANTARA VELVET COCKPIT INTERIOR (KHR_materials_sheen) ====================
+_seat_one = join(
+    box(0.42, 0.46, 0.10) | bevel("all", 0.022, 2) | move(0, -0.05, 0.40),
+    box(0.40, 0.12, 0.56) | bevel("all", 0.024, 2) | rot(-18, 0, 0) | move(0, -0.32, 0.66),
+    box(0.24, 0.09, 0.18) | bevel("all", 0.020, 2) | move(0, -0.39, 0.95)
+)
+_console = box(0.22, 1.02, 0.26) | bevel("all", 0.020, 2) | move(0, 0.06, 0.46)
+_dash    = box(1.18, 0.34, 0.20) | bevel("all", 0.024, 2) | move(0, 0.58, 0.72)
+_swheel  = join(
+    torus(0.145, 0.018, 28, 12) | rot(72, 0, 0) | move(-0.34, 0.36, 0.74),
+    cylinder(0.038, 0.12, 16) | rot(72, 0, 0) | move(-0.34, 0.43, 0.72)
+)
+
+cockpit_alcantara = join(
+    _seat_one | move(-0.34, 0, 0),
+    _seat_one | move( 0.34, 0, 0),
+    _console, _dash, _swheel
+) | unwrap("box", scale=2.0) | smooth(38) | pivot(0, 0, 0.56) | parent("body_shell") \
+  | mat(color=(0.14, 0.11, 0.12), metallic=0.04, roughness=0.82, sheen=0.88, bump=0.018)
+
+# ==================== 4. PANORAMIC REFRACTIVE GLASS CANOPY (KHR_transmission + KHR_ior) ====================
+_canopy_prof = polygon([
+    (-0.82, 0.85), (-0.70, 1.06), (-0.28, 1.12), (0.30, 1.10),
+    ( 0.88, 0.77), ( 0.72, 0.75), ( 0.24, 1.05), (-0.64, 1.01), (-0.76, 0.85)
+], h=1.16, plane="yz")
+_side_glass_l = polygon([(-0.46, 0.80), (-0.22, 1.07), (0.28, 1.05), (0.58, 0.82)], h=0.025, plane="yz") | move(-0.60, 0, 0)
+_side_glass_r = polygon([(-0.46, 0.80), (-0.22, 1.07), (0.28, 1.05), (0.58, 0.82)], h=0.025, plane="yz") | move( 0.60, 0, 0)
+
+canopy_glass = join(_canopy_prof, _side_glass_l, _side_glass_r) \
+    | smooth(48) | pivot(0, 0, 0.56) | parent("body_shell") \
+    | mat(color=(0.82, 0.90, 0.96), transmission=0.88, ior=1.52, roughness=0.02, clearcoat=0.95)
+
+# ==================== 5. ARTICULATED DIHEDRAL SCISSOR DOORS + MIRRORS ====================
+door_hinge_l = anchor(at=(-0.82, 0.62, 0.62), parent="body_shell")
+door_hinge_r = anchor(at=( 0.82, 0.62, 0.62), parent="body_shell")
+
+_door_panel = polygon([
+    (-0.62, 0.24), (-0.64, 0.78), (0.64, 0.74), (0.62, 0.24)
+], h=0.14, plane="yz")
+_door_scoop = box(0.08, 0.42, 0.26) | bevel("all", 0.014, 1) | move(-0.06, -0.44, 0.50)
+_mirror_l   = join(
+    box(0.14, 0.07, 0.030) | move(-0.10, 0.48, 0.82),
+    box(0.14, 0.09, 0.065) | bevel("all", 0.018, 2) | move(-0.17, 0.46, 0.84)
+)
+_mirror_r   = join(
+    box(0.14, 0.07, 0.030) | move( 0.10, 0.48, 0.82),
+    box(0.14, 0.09, 0.065) | bevel("all", 0.018, 2) | move( 0.17, 0.46, 0.84)
+)
+
+door_l = join(_door_panel | move(-0.84, 0, 0), _door_scoop | move(-0.84, 0, 0), _mirror_l | move(-0.82, 0, 0)) \
+    | unwrap("box", scale=1.4) | smooth(36) | pivot(-0.82, 0.62, 0.62) | parent("door_hinge_l") \
+    | mat(color=(0.74, 0.05, 0.07), metallic=0.52, roughness=0.14, clearcoat=1.0)
+
+door_r = join(_door_panel | move( 0.84, 0, 0), _door_scoop | scale(-1, 1, 1) | move(0.84, 0, 0), _mirror_r | move(0.82, 0, 0)) \
+    | unwrap("box", scale=1.4) | smooth(36) | pivot( 0.82, 0.62, 0.62) | parent("door_hinge_r") \
+    | mat(color=(0.74, 0.05, 0.07), metallic=0.52, roughness=0.14, clearcoat=1.0)
+
+# ==================== 6. BRUSHED TITANIUM QUAD EXHAUST + FLUSH SWEPT LED DRL & TAIL LIGHTBAR ====================
+exhaust_tips = join(
+    cylinder(0.052, 0.18, 24) | rot(90, 0, 0) | move(-0.40, -2.20, 0.30),
+    cylinder(0.052, 0.18, 24) | rot(90, 0, 0) | move(-0.26, -2.20, 0.30),
+    cylinder(0.052, 0.18, 24) | rot(90, 0, 0) | move( 0.26, -2.20, 0.30),
+    cylinder(0.052, 0.18, 24) | rot(90, 0, 0) | move( 0.40, -2.20, 0.30)
+) | unwrap("cyl", axis="y", scale=2.0) | smooth(40) | pivot(0, 0, 0.56) | parent("body_shell") \
+  | mat(color=(0.78, 0.80, 0.84), metallic=0.96, roughness=0.18, aniso=0.78)
+
+# Sleek flush-mounted twin LED DRL signature blades nestled inside the recessed carbon headlight buckets
+headlights_led = join(
+    box(0.23, 0.036, 0.022) | bevel("all", 0.005, 1) | rot(-31, 0,  6) | move(-0.78, 2.00, 0.558),
+    box(0.23, 0.036, 0.022) | bevel("all", 0.005, 1) | rot(-31, 0, -6) | move( 0.78, 2.00, 0.558),
+    box(0.036, 0.24, 0.022) | bevel("all", 0.005, 1) | rot(-31, 0,  6) | move(-0.87, 1.88, 0.625),
+    box(0.036, 0.24, 0.022) | bevel("all", 0.005, 1) | rot(-31, 0, -6) | move( 0.87, 1.88, 0.625)
+) | pivot(0, 0, 0.56) | parent("body_shell") \
+  | mat(color=(0.94, 0.98, 1.0), emission=8.0, roughness=0.10)
+
+taillights_led = join(
+    box(1.56, 0.045, 0.046) | bevel("all", 0.008, 1) | move(0, -2.18, 0.66),
+    box(0.34, 0.050, 0.075) | bevel("all", 0.010, 1) | move(-0.66, -2.17, 0.66),
+    box(0.34, 0.050, 0.075) | bevel("all", 0.010, 1) | move( 0.66, -2.17, 0.66)
+) | pivot(0, 0, 0.56) | parent("body_shell") \
+  | mat(color=(1.0, 0.08, 0.05), emission=7.0, roughness=0.12)
+
+# ==================== 7. 4 ARTICULATED FORGED WHEELS, CERAMIC BRAKES & STEERING ====================
+_tire_f = revolve([
+    (0.245, -w_tire_f * 0.48), (0.328, -w_tire_f * 0.50), (r_wheel, -w_tire_f * 0.42),
+    (r_wheel, w_tire_f * 0.42), (0.328, w_tire_f * 0.50), (0.245, w_tire_f * 0.48),
+    (0.245, -w_tire_f * 0.48)
+], segs=40) | rot(0, 90, 0) | unwrap("cyl", axis="x", scale=2.6) | smooth(40)
+
+_tire_r = revolve([
+    (0.245, -w_tire_r * 0.48), (0.328, -w_tire_r * 0.50), (r_wheel, -w_tire_r * 0.42),
+    (r_wheel, w_tire_r * 0.42), (0.328, w_tire_r * 0.50), (0.245, w_tire_r * 0.48),
+    (0.245, -w_tire_r * 0.48)
+], segs=40) | rot(0, 90, 0) | unwrap("cyl", axis="x", scale=2.6) | smooth(40)
+
+# 5-twin-spoke forged anisotropic brushed alloy rim + stepped lip + center lock boss + brake rotor
+_rim_r = join(
+    torus(0.244, 0.017, 36, 12) | rot(0, 90, 0) | move( 0.112, 0, 0),
+    torus(0.236, 0.014, 32, 10) | rot(0, 90, 0) | move(-0.105, 0, 0),
+    cylinder(0.064, 0.075, 24)  | rot(0, 90, 0) | move( 0.088, 0, 0),
+    torus(0.056, 0.009, 24, 10) | rot(0, 90, 0) | move( 0.124, 0, 0),
+    (box(0.022, 0.019, 0.185) | bevel("all", 0.004, 1) | rot(10, 0, 0)  | move(0.104,  0.018, 0.145)) | radial(5, axis="x"),
+    (box(0.022, 0.019, 0.185) | bevel("all", 0.004, 1) | rot(-10, 0, 0) | move(0.104, -0.018, 0.145)) | radial(5, axis="x"),
+    cylinder(0.184, 0.024, 32)  | rot(0, 90, 0) | move( 0.010, 0, 0)
+) | unwrap("cyl", axis="x", scale=2.0) | smooth(38)
+_rim_l = _rim_r | rot(0, 0, 180)
+
+# Racing-gold 6-piston brake caliper (stationary on steering knuckle / chassis while wheel spins!)
+_caliper_r = box(0.068, 0.095, 0.165) | bevel("all", 0.014, 2) | move(0.015, -0.148, 0.045) | smooth(34)
+_caliper_l = box(0.068, 0.095, 0.165) | bevel("all", 0.014, 2) | move(-0.015, -0.148, 0.045) | smooth(34)
+
+steer_fl = anchor(at=(-x_track, y_front, r_wheel), parent="body_shell")
+steer_fr = anchor(at=( x_track, y_front, r_wheel), parent="body_shell")
+
+wheel_fl = _tire_f | move(-x_track, y_front, r_wheel) | pivot(-x_track, y_front, r_wheel) | parent("steer_fl") \
+    | mat(color=(0.12, 0.12, 0.13), metallic=0.06, roughness=0.78, wear=0.18, dirt=0.28, grime=0.22, bump=0.024)
+wheel_fr = _tire_f | move( x_track, y_front, r_wheel) | pivot( x_track, y_front, r_wheel) | parent("steer_fr") \
+    | mat(color=(0.12, 0.12, 0.13), metallic=0.06, roughness=0.78, wear=0.18, dirt=0.28, grime=0.22, bump=0.024)
+wheel_rl = _tire_r | move(-x_track, y_rear,  r_wheel) | pivot(-x_track, y_rear,  r_wheel) | parent("body_shell") \
+    | mat(color=(0.12, 0.12, 0.13), metallic=0.06, roughness=0.78, wear=0.18, dirt=0.28, grime=0.22, bump=0.024)
+wheel_rr = _tire_r | move( x_track, y_rear,  r_wheel) | pivot( x_track, y_rear,  r_wheel) | parent("body_shell") \
+    | mat(color=(0.12, 0.12, 0.13), metallic=0.06, roughness=0.78, wear=0.18, dirt=0.28, grime=0.22, bump=0.024)
+
+rim_fl = _rim_l | move(-x_track, y_front, r_wheel) | pivot(-x_track, y_front, r_wheel) | parent("wheel_fl") \
+    | mat(color=(0.86, 0.88, 0.91), metallic=0.96, roughness=0.16, aniso=0.82, clearcoat=0.35)
+rim_fr = _rim_r | move( x_track, y_front, r_wheel) | pivot( x_track, y_front, r_wheel) | parent("wheel_fr") \
+    | mat(color=(0.86, 0.88, 0.91), metallic=0.96, roughness=0.16, aniso=0.82, clearcoat=0.35)
+rim_rl = _rim_l | move(-x_track, y_rear,  r_wheel) | pivot(-x_track, y_rear,  r_wheel) | parent("wheel_rl") \
+    | mat(color=(0.86, 0.88, 0.91), metallic=0.96, roughness=0.16, aniso=0.82, clearcoat=0.35)
+rim_rr = _rim_r | move( x_track, y_rear,  r_wheel) | pivot( x_track, y_rear,  r_wheel) | parent("wheel_rr") \
+    | mat(color=(0.86, 0.88, 0.91), metallic=0.96, roughness=0.16, aniso=0.82, clearcoat=0.35)
+
+caliper_fl = _caliper_l | move(-x_track, y_front, r_wheel) | pivot(-x_track, y_front, r_wheel) | parent("steer_fl") \
+    | mat(color=(0.94, 0.68, 0.08), metallic=0.72, roughness=0.20, clearcoat=0.85)
+caliper_fr = _caliper_r | move( x_track, y_front, r_wheel) | pivot( x_track, y_front, r_wheel) | parent("steer_fr") \
+    | mat(color=(0.94, 0.68, 0.08), metallic=0.72, roughness=0.20, clearcoat=0.85)
+caliper_rl = _caliper_l | move(-x_track, y_rear,  r_wheel) | pivot(-x_track, y_rear,  r_wheel) | parent("body_shell") \
+    | mat(color=(0.94, 0.68, 0.08), metallic=0.72, roughness=0.20, clearcoat=0.85)
+caliper_rr = _caliper_r | move( x_track, y_rear,  r_wheel) | pivot( x_track, y_rear,  r_wheel) | parent("body_shell") \
+    | mat(color=(0.94, 0.68, 0.08), metallic=0.72, roughness=0.20, clearcoat=0.85)
+
+# ==================== 8. EMBEDDED 8-CHANNEL GLTF 2.0 ANIMATION: 'tourer_showcase' ====================
+anim_track("door_hinge_l", clip="tourer_showcase", rot=[(0.0, (0, 0, 0)), (1.5, (-52, -14, 0)), (4.5, (-52, -14, 0)), (6.0, (0, 0, 0))])
+anim_track("door_hinge_r", clip="tourer_showcase", rot=[(0.0, (0, 0, 0)), (1.5, (-52,  14, 0)), (4.5, (-52,  14, 0)), (6.0, (0, 0, 0))])
+
+anim_track("steer_fl", clip="tourer_showcase", rot=[(0.0, (0, 0, 0)), (2.0, (0, 0, 22)), (4.0, (0, 0, -22)), (6.0, (0, 0, 0))])
+anim_track("steer_fr", clip="tourer_showcase", rot=[(0.0, (0, 0, 0)), (2.0, (0, 0, 22)), (4.0, (0, 0, -22)), (6.0, (0, 0, 0))])
+
+anim_track("wheel_fl", clip="tourer_showcase", rot=[(0.0, (0, 0, 0)), (6.0, (-360, 0, 0))])
+anim_track("wheel_fr", clip="tourer_showcase", rot=[(0.0, (0, 0, 0)), (6.0, (-360, 0, 0))])
+anim_track("wheel_rl", clip="tourer_showcase", rot=[(0.0, (0, 0, 0)), (6.0, (-360, 0, 0))])
+anim_track("wheel_rr", clip="tourer_showcase", rot=[(0.0, (0, 0, 0)), (6.0, (-360, 0, 0))])

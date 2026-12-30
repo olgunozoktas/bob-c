@@ -784,10 +784,73 @@ def check_rover_glb(glb_path: Path):
           f"ground_y={min_gy:.4f}m ORM={orm_mats} imgs={len(images)} TAN={tan_count} KHR={len(exts)} anim=rover_traverse({n_ch}ch) mast={mast_move:.3f}m")
 
 
+def check_tourer_glb(glb_path: Path):
+    gltf, bin_data = parse_glb(glb_path)
+    nodes = gltf.get("nodes", [])
+    name_to_idx = {nd.get("name"): i for i, nd in enumerate(nodes)}
+    req_all = [
+        "body_shell", "aero_carbon", "cockpit_alcantara", "canopy_glass",
+        "door_hinge_l", "door_hinge_r", "door_l", "door_r", "exhaust_tips",
+        "steer_fl", "steer_fr", "wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr",
+        "rim_fl", "rim_fr", "rim_rl", "rim_rr",
+        "caliper_fl", "caliper_fr", "caliper_rl", "caliper_rr",
+    ]
+    for req in req_all:
+        assert req in name_to_idx, f"{glb_path}: missing tourer node '{req}'"
+    for anc in ["door_hinge_l", "door_hinge_r", "steer_fl", "steer_fr"]:
+        assert "mesh" not in nodes[name_to_idx[anc]], f"{glb_path}: '{anc}' should be a pure anchor node"
+
+    # Verify ALL 6 Khronos glTF 2.0 extensions + embedded cameras[] + punctual lights
+    exts = set(gltf.get("extensionsUsed", []))
+    req_exts = {
+        "KHR_materials_clearcoat", "KHR_materials_transmission", "KHR_materials_ior",
+        "KHR_materials_anisotropy", "KHR_materials_sheen", "KHR_lights_punctual",
+    }
+    assert req_exts.issubset(exts), f"{glb_path}: missing extensions {req_exts - exts}"
+    lights = gltf.get("extensions", {}).get("KHR_lights_punctual", {}).get("lights", [])
+    assert len(lights) >= 3, f"{glb_path}: expected >= 3 KHR_lights_punctual lights, got {len(lights)}"
+    cams = gltf.get("cameras", [])
+    assert len(cams) == 1 and cams[0]["type"] == "perspective", f"{glb_path}: missing embedded perspective camera"
+
+    # Verify exact ground seating across all 4 tires
+    rest_x = compute_world_transforms(gltf)
+    wheels = ["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"]
+    rest_v = {nm: get_node_world_verts(gltf, bin_data, rest_x[nm][0], rest_x[nm][2])
+              for nm in wheels + ["body_shell", "door_l", "door_r", "caliper_fl", "caliper_rl"]}
+    min_gy = min(bbox_and_center(rest_v[w])[0][1] for w in wheels)
+    max_gy = max(bbox_and_center(rest_v[w])[0][1] for w in wheels)
+    gtol = 0.005 if "_LOD" in glb_path.name else 0.002
+    assert abs(min_gy) < gtol and abs(max_gy) < gtol, f"{glb_path}: tire ground Y range [{min_gy:.5f}, {max_gy:.5f}]"
+
+    # Verify 8-channel 'tourer_showcase' at t=2.0s (doors raised, front wheels steered +22 deg, all 4 wheels rolling, rear caliper stationary!)
+    posed_t, n_ch = verify_and_sample_animation(
+        gltf, bin_data, "tourer_showcase", 2.0,
+        ["door_hinge_l", "door_hinge_r", "steer_fl", "steer_fr"] + wheels,
+    )
+    assert n_ch == 8, f"{glb_path}: expected 8 animation channels, got {n_ch}"
+    assert max_vert_delta(rest_v["body_shell"], get_node_world_verts(gltf, bin_data, posed_t["body_shell"][0], posed_t["body_shell"][2])) == 0.0
+    # Rear brake caliper must NOT spin with wheel_rl!
+    assert max_vert_delta(rest_v["caliper_rl"], get_node_world_verts(gltf, bin_data, posed_t["caliper_rl"][0], posed_t["caliper_rl"][2])) == 0.0
+    # Front brake caliper MUST steer with steer_fl!
+    cal_fl_move = max_vert_delta(rest_v["caliper_fl"], get_node_world_verts(gltf, bin_data, posed_t["caliper_fl"][0], posed_t["caliper_fl"][2]))
+    assert cal_fl_move > 0.03, f"{glb_path}: front caliper did not steer with knuckle ({cal_fl_move:.4f}m)"
+    # Scissor doors must swing upward dramatically!
+    door_l_move = max_vert_delta(rest_v["door_l"], get_node_world_verts(gltf, bin_data, posed_t["door_l"][0], posed_t["door_l"][2]))
+    assert door_l_move > 0.70, f"{glb_path}: scissor door_l barely opened ({door_l_move:.3f}m)"
+
+    total_tris = sum(
+        gltf["accessors"][p["indices"]]["count"] // 3
+        for m in gltf.get("meshes", [])
+        for p in m.get("primitives", [])
+    )
+    print(f"  [PASS] {glb_path.name:34s} nodes={len(nodes):2d} tris={total_tris:5d} "
+          f"ground_y={min_gy:.4f}m KHR={len(exts)} lights={len(lights)} cams={len(cams)} door_lift={door_l_move:.3f}m anim=tourer_showcase({n_ch}ch)")
+
+
 def main():
     args = sys.argv[1:]
     if not args:
-        print("usage: test_articulation.py [--tractor <glb...>] [--lamp <glb...>] [--robot <glb...>] [--espresso <glb...>] [--watch <glb...>] [--skinned <glb...>] [--rover <glb...>]")
+        print("usage: test_articulation.py [--tractor <glb...>] [--lamp <glb...>] [--robot <glb...>] [--espresso <glb...>] [--watch <glb...>] [--skinned <glb...>] [--rover <glb...>] [--tourer <glb...>]")
         sys.exit(2)
     i = 0
     while i < len(args):
@@ -827,6 +890,11 @@ def main():
             i += 1
             while i < len(args) and not args[i].startswith("--"):
                 check_rover_glb(Path(args[i]))
+                i += 1
+        elif args[i] == "--tourer":
+            i += 1
+            while i < len(args) and not args[i].startswith("--"):
+                check_tourer_glb(Path(args[i]))
                 i += 1
         else:
             check_tractor_glb(Path(args[i]))

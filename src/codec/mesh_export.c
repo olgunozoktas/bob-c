@@ -372,6 +372,63 @@ static void glb_euler_zup_to_quat(double rx_deg, double ry_deg, double rz_deg, f
     out_q[3] = glb_norm_zero((float)qw);
 }
 
+/* Unit quaternion rotating glTF local -Z forward onto unit target direction dir_yup (Y-up) */
+static void glb_look_quat_yup(const double dir_yup[3], float out_q[4]) {
+    double fl = sqrt(dir_yup[0]*dir_yup[0] + dir_yup[1]*dir_yup[1] + dir_yup[2]*dir_yup[2]);
+    if (fl < 1e-12) { out_q[0] = 0.0f; out_q[1] = 0.0f; out_q[2] = 0.0f; out_q[3] = 1.0f; return; }
+    double fx = dir_yup[0] / fl, fy = dir_yup[1] / fl, fz = dir_yup[2] / fl;
+    double upx = 0.0, upy = 1.0, upz = 0.0;
+    if (fabs(fy) > 0.999) { upx = 0.0; upy = 0.0; upz = 1.0; }
+    /* r = normalize(cross(f, up)) */
+    double rx = fy * upz - fz * upy;
+    double ry = fz * upx - fx * upz;
+    double rz = fx * upy - fy * upx;
+    double rl = sqrt(rx*rx + ry*ry + rz*rz);
+    if (rl > 1e-12) { rx /= rl; ry /= rl; rz /= rl; } else { rx = 1.0; ry = 0.0; rz = 0.0; }
+    /* u = cross(r, f) */
+    double ux = ry * fz - rz * fy;
+    double uy = rz * fx - rx * fz;
+    double uz = rx * fy - ry * fx;
+    /* Columns [r, u, -f] */
+    double m00 = rx, m01 = ux, m02 = -fx;
+    double m10 = ry, m11 = uy, m12 = -fy;
+    double m20 = rz, m21 = uz, m22 = -fz;
+    double tr = m00 + m11 + m22;
+    double qx, qy, qz, qw;
+    if (tr > 0.0) {
+        double s = sqrt(tr + 1.0) * 2.0;
+        qw = 0.25 * s;
+        qx = (m21 - m12) / s;
+        qy = (m02 - m20) / s;
+        qz = (m10 - m01) / s;
+    } else if (m00 > m11 && m00 > m22) {
+        double s = sqrt(1.0 + m00 - m11 - m22) * 2.0;
+        qw = (m21 - m12) / s;
+        qx = 0.25 * s;
+        qy = (m01 + m10) / s;
+        qz = (m02 + m20) / s;
+    } else if (m11 > m22) {
+        double s = sqrt(1.0 + m11 - m00 - m22) * 2.0;
+        qw = (m02 - m20) / s;
+        qx = (m01 + m10) / s;
+        qy = 0.25 * s;
+        qz = (m12 + m21) / s;
+    } else {
+        double s = sqrt(1.0 + m22 - m00 - m11) * 2.0;
+        qw = (m10 - m01) / s;
+        qx = (m02 + m20) / s;
+        qy = (m12 + m21) / s;
+        qz = 0.25 * s;
+    }
+    double ql = sqrt(qx*qx + qy*qy + qz*qz + qw*qw);
+    if (ql > 1e-12) { qx /= ql; qy /= ql; qz /= ql; qw /= ql; }
+    else { qx = 0.0; qy = 0.0; qz = 0.0; qw = 1.0; }
+    out_q[0] = glb_norm_zero((float)qx);
+    out_q[1] = glb_norm_zero((float)qy);
+    out_q[2] = glb_norm_zero((float)qz);
+    out_q[3] = glb_norm_zero((float)qw);
+}
+
 typedef struct {
     uint64_t hash;
     size_t bin_off;
@@ -440,7 +497,7 @@ static bobc_status_t export_glb(
 
     bobc_buf_t bin = {0}, json = {0};
     bobc_buf_t bvs_json = {0}, accs_json = {0}, meshes_json = {0}, nodes_json = {0}, mats_json = {0};
-    bobc_buf_t anims_json = {0}, skins_json = {0};
+    bobc_buf_t anims_json = {0}, skins_json = {0}, lights_json = {0}, cams_json = {0};
     bobc_status_t st = BOBC_OK;
 
     typedef struct {
@@ -463,7 +520,8 @@ static bobc_status_t export_glb(
         !bobc_buf_init(&meshes_json, ctx, 512) || !bobc_buf_init(&nodes_json, ctx, 512) ||
         !bobc_buf_init(&mats_json, ctx, 512) || !bobc_buf_init(&imgs_json, ctx, 256) ||
         !bobc_buf_init(&texs_json, ctx, 256) || !bobc_buf_init(&anims_json, ctx, 256) ||
-        !bobc_buf_init(&skins_json, ctx, 256)) {
+        !bobc_buf_init(&skins_json, ctx, 256) || !bobc_buf_init(&lights_json, ctx, 256) ||
+        !bobc_buf_init(&cams_json, ctx, 128)) {
         st = BOBC_ERR_OOM;
         goto cleanup;
     }
@@ -523,6 +581,7 @@ static bobc_status_t export_glb(
     uint32_t tex_dedup_n = 0u;
     uint32_t emitted = 0;
     bool used_ext_clearcoat = false, used_ext_transmission = false, used_ext_ior = false;
+    bool used_ext_aniso = false, used_ext_sheen = false, used_ext_lights = false;
     for (uint32_t ni = 0; ni < n_nodes; ++ni) {
         size_t i = nrecs[ni].part_idx;
         const bobc_mesh_t *m = scene->parts[i].mesh;
@@ -531,7 +590,7 @@ static bobc_status_t export_glb(
         double px0 = nrecs[ni].piv[0], py0 = nrecs[ni].piv[1], pz0 = nrecs[ni].piv[2];
 
         bool has_skin = (nrecs[ni].skin_idx >= 0 && m->has_skin && m->bone_idx && m->bone_weight);
-        bool need_tangent = (m->mat.bump > 0.005f || m->mat.bump_tex != NULL);
+        bool need_tangent = (m->mat.bump > 0.005f || m->mat.bump_tex != NULL || m->mat.aniso > 0.01f);
 
         uint32_t max_vc = 0, ic = 0, max_pos_len = 0, max_uv_len = 0, max_idx_len = 0;
         if (!bobc_checked_mul_u32(m->tri_count, 3u, &max_vc) ||
@@ -890,10 +949,14 @@ static bobc_status_t export_glb(
         bool has_cc = (m->mat.clearcoat > 0.01f && a > 0.01f);
         bool has_tr = (m->mat.transmission > 0.05f && a > 0.01f);
         bool has_ior = (has_tr && fabs((double)m->mat.ior - 1.5) > 0.005 && m->mat.ior >= 1.0f);
+        bool has_aniso = (m->mat.aniso > 0.01f && a > 0.01f);
+        bool has_sheen = (m->mat.sheen > 0.01f && a > 0.01f);
         bool is_blend = (a < 0.999f);
         if (has_cc) used_ext_clearcoat = true;
         if (has_tr) used_ext_transmission = true;
         if (has_ior) used_ext_ior = true;
+        if (has_aniso) used_ext_aniso = true;
+        if (has_sheen) used_ext_sheen = true;
         int32_t mat_tex_idx = -1;
         int32_t norm_tex_idx = -1;
         int32_t orm_tex_idx = -1;
@@ -990,7 +1053,7 @@ static bobc_status_t export_glb(
         if (ok && is_blend) {
             ok = bobc_buf_append(&mats_json, ",\"alphaMode\":\"BLEND\"", 20);
         }
-        if (ok && (has_cc || has_tr || has_ior)) {
+        if (ok && (has_cc || has_tr || has_ior || has_aniso || has_sheen)) {
             bool ext_sep = false;
             ok = bobc_buf_append(&mats_json, ",\"extensions\":{", 15);
             if (ok && has_cc) {
@@ -1009,6 +1072,22 @@ static bobc_status_t export_glb(
             if (ok && has_ior) {
                 snprintf(tmp, sizeof(tmp), "%s\"KHR_materials_ior\":{\"ior\":%.4g}",
                          ext_sep ? "," : "", (double)m->mat.ior);
+                ok = bobc_buf_append(&mats_json, tmp, strlen(tmp));
+                ext_sep = true;
+            }
+            if (ok && has_aniso) {
+                snprintf(tmp, sizeof(tmp), "%s\"KHR_materials_anisotropy\":{\"anisotropyStrength\":%.4g,\"anisotropyRotation\":0}",
+                         ext_sep ? "," : "", (double)bobc_clamp(m->mat.aniso, 0.0, 1.0));
+                ok = bobc_buf_append(&mats_json, tmp, strlen(tmp));
+                ext_sep = true;
+            }
+            if (ok && has_sheen) {
+                double s = bobc_clamp((double)m->mat.sheen, 0.0, 1.0);
+                double sr = bobc_clamp((0.55 + 0.45 * (double)r) * s, 0.0, 1.0);
+                double sg = bobc_clamp((0.55 + 0.45 * (double)g) * s, 0.0, 1.0);
+                double sb = bobc_clamp((0.55 + 0.45 * (double)b) * s, 0.0, 1.0);
+                snprintf(tmp, sizeof(tmp), "%s\"KHR_materials_sheen\":{\"sheenColorFactor\":[%.4g,%.4g,%.4g],\"sheenRoughnessFactor\":0.45}",
+                         ext_sep ? "," : "", sr, sg, sb);
                 ok = bobc_buf_append(&mats_json, tmp, strlen(tmp));
             }
             if (ok) ok = bobc_buf_append(&mats_json, "}", 1);
@@ -1364,7 +1443,112 @@ static bobc_status_t export_glb(
         bobc_free(ctx, clip_done, scene->anim_track_count);
     }
 
-    /* Assemble glTF 2.0 JSON chunk (scenes[0].nodes lists only root nodes + skeleton root joint) */
+    /* Pass 3.5: emit KHR_lights_punctual & glTF 2.0 cameras[] for full-scene exports */
+    uint32_t next_node_idx = n_nodes + ((skin_emitted > 0u && skin_rig) ? skin_rig->bone_count : 0u);
+    uint32_t extra_root_nodes[36];
+    uint32_t extra_root_count = 0u;
+    uint32_t lights_emitted = 0u;
+    uint32_t cams_emitted = 0u;
+    if (opts->scene_all && scene->light_count > 0u) {
+        size_t nl = scene->light_count < 32u ? scene->light_count : 32u;
+        for (size_t li = 0; li < nl; ++li) {
+            const bobc_light_t *lt = &scene->lights[li];
+            double lr = bobc_clamp(srgb_to_lin(lt->color[0]), 0.0, 1.0);
+            double lg = bobc_clamp(srgb_to_lin(lt->color[1]), 0.0, 1.0);
+            double lb = bobc_clamp(srgb_to_lin(lt->color[2]), 0.0, 1.0);
+            const char *ltype = "point";
+            double intensity = bobc_clamp(lt->power * 0.45, 0.1, 250.0);
+            bool need_rot = false;
+            double dir_zup[3] = {0.0, 0.0, -1.0};
+            if (lt->kind == BOBC_LIGHT_SUN) {
+                ltype = "directional";
+                intensity = bobc_clamp(lt->power * 0.25, 0.2, 20.0);
+                dir_zup[0] = lt->dir[0]; dir_zup[1] = lt->dir[1]; dir_zup[2] = lt->dir[2];
+                need_rot = true;
+            } else if (lt->kind == BOBC_LIGHT_SPOT || (lt->kind == BOBC_LIGHT_AREA && lt->has_look)) {
+                ltype = "spot";
+                if (lt->has_look) {
+                    dir_zup[0] = lt->look[0] - lt->at[0];
+                    dir_zup[1] = lt->look[1] - lt->at[1];
+                    dir_zup[2] = lt->look[2] - lt->at[2];
+                } else {
+                    dir_zup[0] = lt->dir[0]; dir_zup[1] = lt->dir[1]; dir_zup[2] = lt->dir[2];
+                }
+                need_rot = true;
+            }
+            char lbuf[320];
+            if (strcmp(ltype, "spot") == 0) {
+                double outer_rad = bobc_clamp(bobc_deg2rad(lt->angle_deg > 2.0 ? lt->angle_deg * 0.5 : 42.0), 0.12, 1.48);
+                double inner_rad = outer_rad * bobc_clamp(1.0 - (lt->blend > 0.0 ? lt->blend : 0.35), 0.1, 0.9);
+                snprintf(lbuf, sizeof(lbuf),
+                    "%s{\"name\":\"light_%u\",\"type\":\"spot\",\"color\":[%.4g,%.4g,%.4g],\"intensity\":%.4g,"
+                    "\"spot\":{\"innerConeAngle\":%.4g,\"outerConeAngle\":%.4g}}",
+                    lights_emitted ? "," : "", lights_emitted, lr, lg, lb, intensity, inner_rad, outer_rad);
+            } else {
+                snprintf(lbuf, sizeof(lbuf),
+                    "%s{\"name\":\"light_%u\",\"type\":\"%s\",\"color\":[%.4g,%.4g,%.4g],\"intensity\":%.4g}",
+                    lights_emitted ? "," : "", lights_emitted, ltype, lr, lg, lb, intensity);
+            }
+            if (!bobc_buf_append(&lights_json, lbuf, strlen(lbuf))) { st = BOBC_ERR_OOM; goto cleanup; }
+
+            float tx = glb_norm_zero((float)(lt->at[0] * to_m));
+            float ty = glb_norm_zero((float)(lt->at[2] * to_m));
+            float tz = glb_norm_zero((float)(-lt->at[1] * to_m));
+            if (need_rot) {
+                double dir_yup[3] = { dir_zup[0], dir_zup[2], -dir_zup[1] };
+                float q[4];
+                glb_look_quat_yup(dir_yup, q);
+                snprintf(lbuf, sizeof(lbuf),
+                    "%s{\"name\":\"light_%u\",\"translation\":[%.7g,%.7g,%.7g],\"rotation\":[%.7g,%.7g,%.7g,%.7g],"
+                    "\"extensions\":{\"KHR_lights_punctual\":{\"light\":%u}}}",
+                    (nodes_json.len > 0u) ? "," : "", lights_emitted,
+                    tx, ty, tz, q[0], q[1], q[2], q[3], lights_emitted);
+            } else {
+                snprintf(lbuf, sizeof(lbuf),
+                    "%s{\"name\":\"light_%u\",\"translation\":[%.7g,%.7g,%.7g],"
+                    "\"extensions\":{\"KHR_lights_punctual\":{\"light\":%u}}}",
+                    (nodes_json.len > 0u) ? "," : "", lights_emitted, tx, ty, tz, lights_emitted);
+            }
+            if (!bobc_buf_append(&nodes_json, lbuf, strlen(lbuf))) { st = BOBC_ERR_OOM; goto cleanup; }
+            if (extra_root_count < 36u) extra_root_nodes[extra_root_count++] = next_node_idx;
+            next_node_idx++;
+            lights_emitted++;
+            used_ext_lights = true;
+        }
+    }
+    if (opts->scene_all && scene->camera.valid) {
+        double fov = (scene->camera.fov_deg > 5.0 && scene->camera.fov_deg < 170.0) ? scene->camera.fov_deg : 42.0;
+        double yfov = bobc_deg2rad(fov);
+        char cbuf[320];
+        if (scene->camera.ortho) {
+            snprintf(cbuf, sizeof(cbuf),
+                "{\"name\":\"studio_camera\",\"type\":\"orthographic\",\"orthographic\":{\"xmag\":2,\"ymag\":2,\"znear\":0.01,\"zfar\":500}}");
+        } else {
+            snprintf(cbuf, sizeof(cbuf),
+                "{\"name\":\"studio_camera\",\"type\":\"perspective\",\"perspective\":{\"yfov\":%.6g,\"znear\":0.01,\"zfar\":500}}",
+                yfov);
+        }
+        if (!bobc_buf_append(&cams_json, cbuf, strlen(cbuf))) { st = BOBC_ERR_OOM; goto cleanup; }
+        float cx = glb_norm_zero((float)(scene->camera.eye[0] * to_m));
+        float cy = glb_norm_zero((float)(scene->camera.eye[2] * to_m));
+        float cz = glb_norm_zero((float)(-scene->camera.eye[1] * to_m));
+        double cdir_yup[3] = {
+            scene->camera.look[0] - scene->camera.eye[0],
+            scene->camera.look[2] - scene->camera.eye[2],
+            -(scene->camera.look[1] - scene->camera.eye[1])
+        };
+        float cq[4];
+        glb_look_quat_yup(cdir_yup, cq);
+        snprintf(cbuf, sizeof(cbuf),
+            "%s{\"name\":\"studio_camera\",\"camera\":0,\"translation\":[%.7g,%.7g,%.7g],\"rotation\":[%.7g,%.7g,%.7g,%.7g]}",
+            (nodes_json.len > 0u) ? "," : "", cx, cy, cz, cq[0], cq[1], cq[2], cq[3]);
+        if (!bobc_buf_append(&nodes_json, cbuf, strlen(cbuf))) { st = BOBC_ERR_OOM; goto cleanup; }
+        if (extra_root_count < 36u) extra_root_nodes[extra_root_count++] = next_node_idx;
+        next_node_idx++;
+        cams_emitted = 1u;
+    }
+
+    /* Assemble glTF 2.0 JSON chunk (scenes[0].nodes lists only root nodes + skeleton root + lights/camera) */
     const char *hdr = "{\"asset\":{\"version\":\"2.0\",\"generator\":\"Bob-C 1.0.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[";
     if (!bobc_buf_append(&json, hdr, strlen(hdr))) { st = BOBC_ERR_OOM; goto cleanup; }
     uint32_t root_emitted = 0;
@@ -1383,6 +1567,12 @@ static bobc_status_t export_glb(
             if (!bobc_buf_append(&json, nbuf, strlen(nbuf))) { st = BOBC_ERR_OOM; goto cleanup; }
             root_emitted++;
         }
+    }
+    for (uint32_t ei = 0; ei < extra_root_count; ++ei) {
+        char nbuf[32];
+        snprintf(nbuf, sizeof(nbuf), "%s%u", root_emitted ? "," : "", extra_root_nodes[ei]);
+        if (!bobc_buf_append(&json, nbuf, strlen(nbuf))) { st = BOBC_ERR_OOM; goto cleanup; }
+        root_emitted++;
     }
     char tail[256];
     snprintf(tail, sizeof(tail), "]}],\"nodes\":[");
@@ -1422,7 +1612,15 @@ static bobc_status_t export_glb(
             goto cleanup;
         }
     }
-    if (used_ext_clearcoat || used_ext_transmission || used_ext_ior) {
+    if (cams_emitted > 0u) {
+        if (!bobc_buf_append(&json, "],\"cameras\":[", 13) ||
+            !bobc_buf_append(&json, cams_json.data, cams_json.len)) {
+            st = BOBC_ERR_OOM;
+            goto cleanup;
+        }
+    }
+    if (used_ext_clearcoat || used_ext_transmission || used_ext_ior ||
+        used_ext_aniso || used_ext_sheen || used_ext_lights) {
         bool sep = false;
         if (!bobc_buf_append(&json, "],\"extensionsUsed\":[", 20)) { st = BOBC_ERR_OOM; goto cleanup; }
         if (used_ext_clearcoat) {
@@ -1437,6 +1635,21 @@ static bobc_status_t export_glb(
         if (used_ext_ior) {
             if (sep && !bobc_buf_append(&json, ",", 1)) { st = BOBC_ERR_OOM; goto cleanup; }
             if (!bobc_buf_append(&json, "\"KHR_materials_ior\"", 19)) { st = BOBC_ERR_OOM; goto cleanup; }
+            sep = true;
+        }
+        if (used_ext_aniso) {
+            if (sep && !bobc_buf_append(&json, ",", 1)) { st = BOBC_ERR_OOM; goto cleanup; }
+            if (!bobc_buf_append(&json, "\"KHR_materials_anisotropy\"", 26)) { st = BOBC_ERR_OOM; goto cleanup; }
+            sep = true;
+        }
+        if (used_ext_sheen) {
+            if (sep && !bobc_buf_append(&json, ",", 1)) { st = BOBC_ERR_OOM; goto cleanup; }
+            if (!bobc_buf_append(&json, "\"KHR_materials_sheen\"", 21)) { st = BOBC_ERR_OOM; goto cleanup; }
+            sep = true;
+        }
+        if (used_ext_lights) {
+            if (sep && !bobc_buf_append(&json, ",", 1)) { st = BOBC_ERR_OOM; goto cleanup; }
+            if (!bobc_buf_append(&json, "\"KHR_lights_punctual\"", 21)) { st = BOBC_ERR_OOM; goto cleanup; }
         }
     }
 
@@ -1445,17 +1658,27 @@ static bobc_status_t export_glb(
             snprintf(tail, sizeof(tail), "],\"buffers\":[{\"byteLength\":%zu,\"uri\":\"data:application/octet-stream;base64,", bin.len);
             if (!bobc_buf_append(&json, tail, strlen(tail)) ||
                 !append_base64(&json, bin.data, bin.len) ||
-                !bobc_buf_append(&json, "\"}]}", 4)) {
+                !bobc_buf_append(&json, "\"}]", 3)) {
                 st = BOBC_ERR_OOM;
                 goto cleanup;
             }
         } else {
-            snprintf(tail, sizeof(tail), "],\"buffers\":[{\"byteLength\":%zu}]}", bin.len);
+            snprintf(tail, sizeof(tail), "],\"buffers\":[{\"byteLength\":%zu}]", bin.len);
             if (!bobc_buf_append(&json, tail, strlen(tail))) { st = BOBC_ERR_OOM; goto cleanup; }
         }
     } else {
-        if (!bobc_buf_append(&json, "]}", 2)) { st = BOBC_ERR_OOM; goto cleanup; }
+        if (!bobc_buf_append(&json, "]", 1)) { st = BOBC_ERR_OOM; goto cleanup; }
     }
+    if (lights_emitted > 0u) {
+        static const char khr_lp_hdr[] = ",\"extensions\":{\"KHR_lights_punctual\":{\"lights\":[";
+        if (!bobc_buf_append(&json, khr_lp_hdr, sizeof(khr_lp_hdr) - 1u) ||
+            !bobc_buf_append(&json, lights_json.data, lights_json.len) ||
+            !bobc_buf_append(&json, "]}}", 3)) {
+            st = BOBC_ERR_OOM;
+            goto cleanup;
+        }
+    }
+    if (!bobc_buf_append(&json, "}", 1)) { st = BOBC_ERR_OOM; goto cleanup; }
 
     if (as_gltf_json) {
         st = writer->write(writer->user_data, json.data, json.len);
@@ -1469,6 +1692,8 @@ static bobc_status_t export_glb(
 
 cleanup:
     if (nrecs) bobc_free(ctx, nrecs, n_range * sizeof(glb_node_rec_t));
+    bobc_buf_free(&cams_json);
+    bobc_buf_free(&lights_json);
     bobc_buf_free(&skins_json);
     bobc_buf_free(&anims_json);
     bobc_buf_free(&imgs_json);

@@ -1298,7 +1298,7 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
     /* ==================== SCENE / CAMERA / LIGHT / RENDER ==================== */
     if (strcmp(name, "camera") == 0) {
         bobc_v3 eye, look;
-        if (val_as_v3(arg_get(&eff, 0, "at", NULL), &eye) && val_as_v3(arg_get(&eff, 1, "look", NULL), &look)) {
+        if (val_as_v3(arg_get(&eff, 0, "at", "eye"), &eye) && val_as_v3(arg_get(&eff, 1, "look", "target"), &look)) {
             ev->scene->camera.eye[0] = eye.x; ev->scene->camera.eye[1] = eye.y; ev->scene->camera.eye[2] = eye.z;
             ev->scene->camera.look[0] = look.x; ev->scene->camera.look[1] = look.y; ev->scene->camera.look[2] = look.z;
             ev->scene->camera.up[0] = 0.0; ev->scene->camera.up[1] = 0.0; ev->scene->camera.up[2] = 1.0;

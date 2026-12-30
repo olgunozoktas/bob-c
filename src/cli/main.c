@@ -296,6 +296,15 @@ static int export_lod_chain(bobc_ctx_t *ctx, const bobc_scene_t *scene, const bo
             bobc_scene_t *lsc = bobc_scene_new(ctx, (ep > sp) ? (ep - sp) : 1u);
             if (!lsc) return 1;
             lsc->unit = scene->unit;
+            lsc->camera = scene->camera;
+            if (scene->light_count > 0u && scene->lights) {
+                lsc->lights = (bobc_light_t *)bobc_alloc(ctx, scene->light_count * sizeof(bobc_light_t));
+                if (lsc->lights) {
+                    memcpy(lsc->lights, scene->lights, scene->light_count * sizeof(bobc_light_t));
+                    lsc->light_count = scene->light_count;
+                    lsc->light_cap = scene->light_count;
+                }
+            }
             for (size_t ai = 0; ai < scene->anim_track_count; ++ai) {
                 const bobc_anim_track_t *tr = &scene->anim_tracks[ai];
                 bobc_scene_add_anim_track(lsc, tr->clip, tr->target, tr->path, tr->times, tr->vals, tr->count, tr->relative);

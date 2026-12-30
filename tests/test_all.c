@@ -1020,6 +1020,51 @@ static void test_phase8_orm_weathering_and_autofix(void) {
     bobc_ctx_destroy(ctx);
 }
 
+static void test_phase9_khr_aniso_sheen_lights_camera(void) {
+    printf("[test] Phase 9 KHR_materials_anisotropy, KHR_materials_sheen, KHR_lights_punctual & cameras[]...\n");
+    bobc_ctx_t *ctx = bobc_ctx_create(NULL, NULL);
+    assert(ctx != NULL);
+
+    const char *src =
+        "light(\"area\", at=(2.0, 2.0, 3.0), look=(0, 0, 0.4), color=(1.0, 0.96, 0.9), power=30, size=1.5)\n"
+        "camera(eye=(3.0, 3.0, 2.0), look=(0, 0, 0.4), fov=35)\n"
+        "metal = cylinder(0.25, 0.5, 24) | move(-0.4, 0, 0.25) | mat(color=(0.85,0.88,0.92), metallic=0.95, roughness=0.18, aniso=0.80, clearcoat=0.3)\n"
+        "cloth = sphere(0.25, 20, 12) | move(0.0, 0, 0.25) | mat(color=(0.15,0.12,0.14), roughness=0.82, sheen=0.88)\n"
+        "glass = sphere(0.20, 20, 12) | move(0.4, 0, 0.20) | mat(color=(0.92,0.96,1.0), transmission=0.90, ior=1.52, roughness=0.02)\n";
+
+    bobc_doc_t *doc = bobc_doc_create(ctx);
+    bobc_eval_opts_t ev = bobc_eval_opts_default();
+    assert(bobc_doc_set_source(doc, src, strlen(src)) == BOBC_OK);
+    assert(bobc_doc_eval(doc, &ev, NULL) == BOBC_OK);
+    const bobc_scene_t *scene = bobc_doc_scene(doc);
+    assert(scene != NULL && bobc_scene_part_count(scene) == 3);
+
+    mem_sink_t glb = {0};
+    bobc_writer_t gw = { &glb, mem_write_fn, 0, 0 };
+    bobc_export_opts_t eo = bobc_export_opts_default();
+    eo.format = BOBC_FMT_GLB;
+    eo.scene_all = true;
+    assert(bobc_scene_export(ctx, scene, &eo, &gw) == BOBC_OK);
+    uint32_t jlen = bobc_read_le32(glb.buf + 12);
+    char *jcopy = (char *)malloc((size_t)jlen + 1);
+    assert(jcopy != NULL);
+    memcpy(jcopy, glb.buf + 20, jlen);
+    jcopy[jlen] = '\0';
+    assert(strstr(jcopy, "\"KHR_materials_anisotropy\"") != NULL);
+    assert(strstr(jcopy, "\"KHR_materials_sheen\"") != NULL);
+    assert(strstr(jcopy, "\"KHR_materials_clearcoat\"") != NULL);
+    assert(strstr(jcopy, "\"KHR_materials_transmission\"") != NULL);
+    assert(strstr(jcopy, "\"KHR_materials_ior\"") != NULL);
+    assert(strstr(jcopy, "\"KHR_lights_punctual\"") != NULL);
+    assert(strstr(jcopy, "\"cameras\":[") != NULL);
+    assert(strstr(jcopy, "\"TANGENT\":") != NULL);
+    free(jcopy);
+    free(glb.buf);
+
+    bobc_doc_destroy(doc);
+    bobc_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_first_milestone_and_error_recovery();
     test_kernel_closed_and_glb_bounds();
@@ -1035,6 +1080,7 @@ int main(void) {
     test_phase6_aniso_and_clear_glass();
     test_phase7_gltf_skinning_and_tangents();
     test_phase8_orm_weathering_and_autofix();
+    test_phase9_khr_aniso_sheen_lights_camera();
     printf("ALL UNIT TESTS PASSED!\n");
     return 0;
 }
