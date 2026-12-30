@@ -5,23 +5,34 @@
 [![Live Docs & Charts](https://img.shields.io/badge/Docs%20%26%20Charts-GitHub%20Pages-10b981.svg)](https://olgunozoktas.github.io/bob-c/showcase.html)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-> **Live Public Site, 60 FPS PBR 3D WebGL Viewer & Browser Studio (Zero Node.js):**
+> **Live Public Site, Animated glTF 2.0 + QEM LOD Showcase & Browser Studio (Zero Node.js):**
+> - **[Interactive glTF 2.0 Animation & QEM LOD Showcase](https://olgunozoktas.github.io/bob-c/live_showcase.html)** (play & scrub live `clockwork_sweep`, `brew_cycle`, `pick_and_place`, `drive_turn` glTF 2.0 clips and toggle watertight `LOD0/LOD1/LOD2` live!)
 > - **[60 FPS Photorealistic PBR 3D WebGL Viewer](https://olgunozoktas.github.io/bob-c/viewer3d.html)** (orbit Mac Studio + Studio Display 5K, Modern Villa, A-Frame Cabin & Farm Game Pack with Cook-Torrance GGX PBR + IBL reflections!)
 > - **[Public Docs, 3D Gallery & Benchmark Charts](https://olgunozoktas.github.io/bob-c/showcase.html)**
 > - **[Interactive Freestanding WASM 3D Studio](https://olgunozoktas.github.io/bob-c/)** (edit `.pipe` code & export GLB/STL/OBJ/STEP locally in your browser!)
 
-**Bob-C** is a portable, zero-dependency **ISO C23** procedural 3D modeling, exact CSG boolean, CAD drafting, game-asset export, and PBR CPU path-tracing engine that ships as:
-- A single **730 KB** static musl CLI (`bobc`) / **615 KB** glibc CLI with **4 ultra-fast AI-agent control channels**: sandboxed **12-tool MCP** (incl. single-turn `batch`), zero-boilerplate **Shell NDJSON** (`bobc batch --root DIR`), **Warm Loopback HTTP REST API + Live Preview** (`bobc serve`), and sub-ms **Static CLI**,
+**Bob-C** is a portable, zero-dependency **ISO C23** procedural 3D modeling, exact CSG boolean, CAD drafting, watertight Garland-Heckbert QEM LOD, hierarchical glTF 2.0 animation, game-asset export, and PBR CPU path-tracing engine that ships as:
+- A single **static musl CLI (`bobc`)** with **4 ultra-fast AI-agent control channels**: sandboxed **13-tool MCP** (incl. single-turn `batch` & 0–100 craftsmanship `audit`), zero-boilerplate **Shell NDJSON** (`bobc batch --root DIR`, **2.47 ms** median / **3.9 MB** RSS across 20 parametric variations), **Warm Loopback HTTP REST API + Live Preview** (`bobc serve`), and sub-ms **Static CLI**,
 - An embeddable **C23 / C++20 static & shared library** (`libbobc.a` + `libbobc.so` / `libbobc.dylib` / `bobc.dll` + `include/bobc/bobc.h`) with zero-IPC bridges for **Blender, Unity, Unreal Engine, Godot 4, and Defold**,
-- **Freestanding WebAssembly** (`docs/bobc_simd128.wasm` **330 KB** & `docs/bobc_scalar.wasm` **335 KB** with verified **0 `v128` SIMD instructions** and **zero Node.js / npm / bundlers**).
+- **Freestanding WebAssembly** (`docs/bobc_simd128.wasm` & `docs/bobc_scalar.wasm` with verified **0 `v128` SIMD instructions** and **zero Node.js / npm / bundlers**).
 
 Runs natively across **Linux (x86_64/ARM64)**, **macOS (Apple Silicon NEON + Intel)**, **Windows (MSVC/MinGW Win32 threads & AVX2)**, and **any modern browser**.
 
 ---
 
-## Procedural 3D Showcase (Photo-to-3D, Architecture & Game Assets)
+## Procedural 3D Showcase (Horology, Industrial Robotics, Vehicles, Architecture & Game Assets)
 
-All 4 scenes below are written in pure `.pipe` code, evaluated in **2–8 ms** with **100% watertight** topology, PBR CPU path-traced by Bob-C, and exported to 16-bit indexed GLB + LOD1/LOD2 for Blender, Unity, Unreal Engine, Godot & Defold:
+All hero assets below are written in pure `.pipe` code, pass **`bobc audit` 100/100** with **100% watertight (`WT=ok`)** manifold topology across `LOD0/LOD1/LOD2`, are PBR CPU path-traced by Bob-C (dual-lobe clearcoat, Burley/GGX anisotropic brushed metal, deterministic Fresnel sapphire refraction, aliasing-free procedural 3D fBm bump & weathering), and export native hierarchical glTF 2.0 `animations[]` + `KHR_materials_{clearcoat,transmission,ior}` for Blender, Unity, Unreal Engine, Godot & Defold:
+
+| [Luxury Chronograph Watch](deliverables/chronograph_watch/chronograph_watch.pipe) (`100/100`, `15 nodes`, `clockwork_sweep`) | [Italian E61 Espresso Machine](deliverables/espresso_machine/espresso_machine.pipe) (`100/100`, `17 nodes`, `brew_cycle`) |
+| :---: | :---: |
+| ![Luxury Chronograph Watch PBR](docs/assets/watch_studio_pbr.png) | ![Italian E61 Espresso Machine PBR](docs/assets/espresso_studio_pbr.png) |
+| Anisotropic brushed steel (`aniso=0.78`), concave lugs, domed sapphire (`ior=1.77`), open-heart `gear(18)` & `clockwork_sweep` ([Live 3D + Animation](https://olgunozoktas.github.io/bob-c/live_showcase.html)) | Mirror-chrome E61 boiler, walnut side panels (baked albedo + normal PNGs), articulated brew lever/wand/portafilter & `brew_cycle` ([Live 3D + Animation](https://olgunozoktas.github.io/bob-c/live_showcase.html)) |
+
+| [Photoreal Utility Tractor (v3)](deliverables/tractor/tractor_photoreal.pipe) (`100/100`, `36,312 tris`, `KHR=3`) | [5-Axis Animated Robot Arm](deliverables/robot_arm/robot_arm.pipe) (`100/100`, `12 nodes`, `pick_and_place`) |
+| :---: | :---: |
+| ![Photoreal Tractor PBR](docs/assets/photoreal_studio_pbr.png) | ![5-Axis Robot Arm PBR](docs/assets/robot_arm_studio_pbr.png) |
+| Concave fenders, clearcoat enamel, refractive glass cab, weathered mud/wear + animated drivable game twin `drive_turn` ([Live 3D + Animation](https://olgunozoktas.github.io/bob-c/live_showcase.html)) | 5-axis kinematic chain with zero hinge drift, 2 baked normal maps, `pick_and_place` (6ch) & watertight QEM LOD0/1/2 ([Live 3D + Animation](https://olgunozoktas.github.io/bob-c/live_showcase.html)) |
 
 | [Beyond-Blender Courtyard Showcase](examples/beyond_blender_showcase.pipe) (`29/29 WT`, `59.99 ms` GLB) | [Mac Studio + Studio Display 5K](examples/mac_studio_desk.pipe) (`33/33 WT`, `4.37 ms`) |
 | :---: | :---: |

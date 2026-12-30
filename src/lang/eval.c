@@ -2664,6 +2664,10 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
         if ((kv = arg_kw(&eff, "ior", NULL)))          c->mat.ior = (float)val_as_num(kv, 1.5);
         if ((kv = arg_kw(&eff, "clearcoat", NULL)))    c->mat.clearcoat = (float)val_as_num(kv, 0.0);
         if ((kv = arg_kw(&eff, "sheen", NULL)))        c->mat.sheen = (float)val_as_num(kv, 0.0);
+        if ((kv = arg_kw(&eff, "aniso", "anisotropy"))) c->mat.aniso = (float)val_as_num(kv, 0.0);
+        if ((kv = arg_kw(&eff, "wear", NULL)))         c->mat.wear = (float)val_as_num(kv, 0.0);
+        if ((kv = arg_kw(&eff, "dirt", NULL)))         c->mat.dirt = (float)val_as_num(kv, 0.0);
+        if ((kv = arg_kw(&eff, "grime", NULL)))        c->mat.grime = (float)val_as_num(kv, 0.0);
         if ((kv = arg_kw(&eff, "subsurface", NULL)))   c->mat.subsurface = (float)val_as_num(kv, 0.0);
         if ((kv = arg_kw(&eff, "emission", NULL))) {
             c->mat.emission = (float)val_as_num(kv, 0.0);
@@ -2735,6 +2739,8 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
             else if (strcmp(kv->u.str, "wave") == 0) c->mat.shader = BOBC_SHADER_WAVE;
             else if (strcmp(kv->u.str, "windows") == 0) c->mat.shader = BOBC_SHADER_WINDOWS;
             else if (strcmp(kv->u.str, "ripple") == 0) c->mat.shader = BOBC_SHADER_RIPPLE;
+            else if (strcmp(kv->u.str, "gradient") == 0) c->mat.shader = BOBC_SHADER_GRADIENT;
+            else if (strcmp(kv->u.str, "voronoi") == 0) c->mat.shader = BOBC_SHADER_VORONOI;
         }
         c->mat.is_set = true;
         return val_mesh(c);

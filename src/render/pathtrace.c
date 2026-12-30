@@ -52,6 +52,7 @@ typedef struct {
     double sky_pow_lut[257];
     bobc_v3 sun_dir_norm;
     bool has_tex;
+    bool has_glass;
 } pt_accel_t;
 
 static inline uint32_t pcg_next(uint32_t *state) {
@@ -134,6 +135,9 @@ static bool pt_accel_build(pt_accel_t *a, bobc_ctx_t *ctx, const bobc_scene_t *s
                 }
             }
             const bobc_material_t *m = &scene->parts[pi].mesh->mat;
+            if (m->transmission > 0.55f && m->roughness < 0.25f) {
+                a->has_glass = true;
+            }
             a->part_c1[pi] = v3(pow((double)m->color[0], 2.2), pow((double)m->color[1], 2.2), pow((double)m->color[2], 2.2));
             a->part_c2[pi] = v3(pow((double)m->color2[0], 2.2), pow((double)m->color2[1], 2.2), pow((double)m->color2[2], 2.2));
         }
@@ -588,10 +592,10 @@ static inline double schlick_fresnel(double cos_i, double f0) {
     return f0 + (1.0 - f0) * m2 * m2 * m;
 }
 
-/* Energy-conserving Cook-Torrance GGX dual-lobe BRDF (base metallic/dielectric + physical clearcoat + sheen) */
+/* Energy-conserving Cook-Torrance GGX dual-lobe BRDF (isotropic/anisotropic metallic + clearcoat + sheen) */
 static bobc_v3 eval_direct_brdf(
     bobc_v3 n, bobc_v3 v, bobc_v3 l, bobc_v3 albedo,
-    double metallic, double roughness, double clearcoat, double sheen, double f0_diel)
+    double metallic, double roughness, double clearcoat, double sheen, double aniso, double f0_diel)
 {
     double ndl = v3_dot(n, l);
     double ndv = v3_dot(n, v);
@@ -602,9 +606,25 @@ static bobc_v3 eval_direct_brdf(
 
     double a = roughness * roughness;
     if (a < 0.025) a = 0.025;
-    double a2 = a * a;
-    double denom_d = ndh * ndh * (a2 - 1.0) + 1.0;
-    double D = a2 / (BOBC_PI * denom_d * denom_d + 1e-7);
+    double D;
+    if (aniso > 0.02) {
+        /* Burley/GGX anisotropic microfacet distribution stretched along surface tangent */
+        double aspect = sqrt(1.0 - 0.85 * bobc_clamp(aniso, 0.0, 0.98));
+        double ax = a / aspect;
+        double ay = a * aspect;
+        if (ax < 0.02) ax = 0.02;
+        if (ay < 0.015) ay = 0.015;
+        bobc_v3 t = fabs(n.z) < 0.92 ? v3_norm(v3_cross(v3(0, 0, 1), n)) : v3_norm(v3_cross(v3(1, 0, 0), n));
+        bobc_v3 b = v3_cross(n, t);
+        double hdt = v3_dot(h, t) / ax;
+        double hdb = v3_dot(h, b) / ay;
+        double denom_a = hdt * hdt + hdb * hdb + ndh * ndh;
+        D = 1.0 / (BOBC_PI * ax * ay * denom_a * denom_a + 1e-7);
+    } else {
+        double a2 = a * a;
+        double denom_d = ndh * ndh * (a2 - 1.0) + 1.0;
+        D = a2 / (BOBC_PI * denom_d * denom_d + 1e-7);
+    }
 
     double k = (roughness + 1.0);
     k = (k * k) * 0.125;
@@ -667,7 +687,9 @@ static inline float eval_tex_alpha(const bobc_scene_t *scene, int part, const bo
 }
 
 static bool pt_shadow_occluded(const bobc_scene_t *scene, const pt_accel_t *acc, bobc_v3 ro, bobc_v3 rd, double max_t) {
-    if (!acc->has_tex) return pt_intersect(acc, ro, rd, max_t, true, NULL, NULL, NULL);
+    if (!acc->has_tex && !acc->has_glass) {
+        return pt_intersect(acc, ro, rd, max_t, true, NULL, NULL, NULL);
+    }
     double rem = max_t;
     bobc_v3 o = ro;
     for (int hop = 0; hop < 8; ++hop) {
@@ -677,7 +699,9 @@ static bool pt_shadow_occluded(const bobc_scene_t *scene, const pt_accel_t *acc,
         if (!pt_intersect(acc, o, rd, rem, false, &ht, &hn, &hp)) return false;
         if (hp >= 0 && (size_t)hp < scene->part_count && scene->parts[hp].mesh) {
             const bobc_material_t *hm = &scene->parts[hp].mesh->mat;
-            if (hm->tex && eval_tex_alpha(scene, hp, hm, v3_add(o, v3_mul(rd, ht)), hn) < 0.5f) {
+            bool pass_glass = (hm->transmission > 0.55f && hm->roughness < 0.25f);
+            bool pass_cutout = (acc->has_tex && hm->tex && eval_tex_alpha(scene, hp, hm, v3_add(o, v3_mul(rd, ht)), hn) < 0.5f);
+            if (pass_glass || pass_cutout) {
                 double adv = ht + 2e-4;
                 if (adv >= rem) return false;
                 o = v3_add(o, v3_mul(rd, adv));
@@ -750,7 +774,7 @@ static bobc_v3 trace_ray(
         if (bounce == 0) *out_hit_any = true;
 
         bobc_v3 albedo;
-        double metallic = 0.0, roughness = 0.6, trans = 0.0, ior = 1.5, clearcoat = 0.0, sheen = 0.0;
+        double metallic = 0.0, roughness = 0.6, trans = 0.0, ior = 1.5, clearcoat = 0.0, sheen = 0.0, aniso = 0.0;
         if (hit_ground) {
             /* Seamless soft studio cyclorama backdrop floor */
             double r2 = p.x * p.x + p.y * p.y;
@@ -770,6 +794,7 @@ static bobc_v3 trace_ray(
             ior = mat->ior > 1.0 ? mat->ior : 1.5;
             clearcoat = bobc_clamp(mat->clearcoat, 0.0, 1.0);
             sheen = bobc_clamp(mat->sheen, 0.0, 1.0);
+            aniso = bobc_clamp(mat->aniso, 0.0, 0.98);
 
             /* Physical surface weathering: wear (scuffed bare metal), dirt (ground/upward dust), grime (oil/soot) */
             if (mat->wear > 0.01f) {
@@ -829,7 +854,7 @@ static bobc_v3 trace_ray(
                 radiance = v3_add(radiance, em);
             }
         }
-        if (bounce == 0) {
+        if (bounce == 0 && trans <= 0.50) {
             if (out_g_alb) *out_g_alb = albedo;
             if (out_g_nrm) *out_g_nrm = n;
         }
@@ -837,8 +862,10 @@ static bobc_v3 trace_ray(
         bobc_v3 view_dir = v3_neg(rd);
         double r0 = (ior - 1.0) / (ior + 1.0);
         double f0_diel = r0 * r0;
+        bool clear_glass = (trans > 0.50);
+        bobc_v3 nee_alb = clear_glass ? v3(0.0, 0.0, 0.0) : albedo;
 
-        /* Next-event estimation (direct Cook-Torrance GGX diffuse+specular for ALL materials incl. metals!) */
+        /* Next-event estimation (direct Cook-Torrance GGX diffuse+specular for ALL materials incl. metals; specular-only on clear glass!) */
         if (scene->light_count == 0 && bounce == 0) {
             bobc_v3 key_base = scene->world.has_sun
                 ? acc->sun_dir_norm
@@ -847,11 +874,14 @@ static bobc_v3 trace_ray(
                 key_base.x + (rng_f(rng) - 0.5) * 0.24,
                 key_base.y + (rng_f(rng) - 0.5) * 0.24,
                 key_base.z + (rng_f(rng) - 0.5) * 0.16));
-            if (v3_dot(n, key_dir) > 0.0) {
+            if (v3_dot(n, key_dir) > 0.0 && (!clear_glass || front_face)) {
                 if (!pt_shadow_occluded(scene, acc, v3_add(p, v3_mul(n, 2e-4)), key_dir, 1e15)) {
-                    bobc_v3 brdf = eval_direct_brdf(n, view_dir, key_dir, albedo, metallic, roughness, clearcoat, sheen, f0_diel);
+                    bobc_v3 brdf = eval_direct_brdf(n, view_dir, key_dir, nee_alb,
+                                                    clear_glass ? 0.0 : metallic, roughness,
+                                                    clear_glass ? 0.0 : clearcoat,
+                                                    clear_glass ? 0.0 : sheen, aniso, f0_diel);
                     double lstr = scene->world.has_sun ? (0.85 + 0.35 * scene->world.sun_strength) : 1.45;
-                    double att = lstr * (1.0 - trans * 0.8);
+                    double att = clear_glass ? (lstr * 0.65) : (lstr * (1.0 - trans * 0.8));
                     radiance = v3_add(radiance, v3(
                         throughput.x * brdf.x * 1.02 * att,
                         throughput.y * brdf.y * 0.99 * att,
@@ -859,32 +889,44 @@ static bobc_v3 trace_ray(
                 }
             }
         }
-        for (size_t li = 0; li < scene->light_count; ++li) {
-            const bobc_light_t *lt = &scene->lights[li];
-            bobc_v3 ldir;
-            double ldist = 1e15, atten = 1.0;
-            if (lt->kind == BOBC_LIGHT_SUN) {
-                ldir = v3_norm(v3(-lt->dir[0], -lt->dir[1], -lt->dir[2]));
-                atten = lt->power * 0.5;
-            } else {
-                bobc_v3 lp = v3(lt->at[0], lt->at[1], lt->at[2]);
-                if (lt->kind == BOBC_LIGHT_AREA && lt->size_w > 0.0) {
-                    lp.x += (rng_f(rng) - 0.5) * lt->size_w;
-                    lp.y += (rng_f(rng) - 0.5) * lt->size_h;
+        size_t l_start = 0, l_end = scene->light_count;
+        double l_weight = 1.0;
+        if (bounce > 0 && scene->light_count > 1) {
+            l_start = (size_t)(pcg_next(rng) % (uint32_t)scene->light_count);
+            l_end = l_start + 1;
+            l_weight = (double)scene->light_count;
+        }
+        if (!clear_glass || front_face) {
+            for (size_t li = l_start; li < l_end; ++li) {
+                const bobc_light_t *lt = &scene->lights[li];
+                bobc_v3 ldir;
+                double ldist = 1e15, atten = 1.0;
+                if (lt->kind == BOBC_LIGHT_SUN) {
+                    ldir = v3_norm(v3(-lt->dir[0], -lt->dir[1], -lt->dir[2]));
+                    atten = lt->power * 0.5;
+                } else {
+                    bobc_v3 lp = v3(lt->at[0], lt->at[1], lt->at[2]);
+                    if (lt->kind == BOBC_LIGHT_AREA && lt->size_w > 0.0) {
+                        lp.x += (rng_f(rng) - 0.5) * lt->size_w;
+                        lp.y += (rng_f(rng) - 0.5) * lt->size_h;
+                    }
+                    bobc_v3 to_l = v3_sub(lp, p);
+                    double d2 = v3_len2(to_l);
+                    ldist = sqrt(d2);
+                    ldir = v3_mul(to_l, 1.0 / (ldist + 1e-12));
+                    atten = lt->power / (4.0 * BOBC_PI * (d2 + 0.05));
                 }
-                bobc_v3 to_l = v3_sub(lp, p);
-                double d2 = v3_len2(to_l);
-                ldist = sqrt(d2);
-                ldir = v3_mul(to_l, 1.0 / (ldist + 1e-12));
-                atten = lt->power / (4.0 * BOBC_PI * (d2 + 0.05));
-            }
-            if (v3_dot(n, ldir) > 0.0) {
-                if (!pt_shadow_occluded(scene, acc, v3_add(p, v3_mul(n, 2e-4)), ldir, ldist - 1e-3)) {
-                    bobc_v3 brdf = eval_direct_brdf(n, view_dir, ldir, albedo, metallic, roughness, clearcoat, sheen, f0_diel);
-                    double att = atten * (1.0 - trans * 0.8);
-                    radiance.x += throughput.x * brdf.x * lt->color[0] * att;
-                    radiance.y += throughput.y * brdf.y * lt->color[1] * att;
-                    radiance.z += throughput.z * brdf.z * lt->color[2] * att;
+                if (v3_dot(n, ldir) > 0.0) {
+                    if (!pt_shadow_occluded(scene, acc, v3_add(p, v3_mul(n, 2e-4)), ldir, ldist - 1e-3)) {
+                        bobc_v3 brdf = eval_direct_brdf(n, view_dir, ldir, nee_alb,
+                                                        clear_glass ? 0.0 : metallic, roughness,
+                                                        clear_glass ? 0.0 : clearcoat,
+                                                        clear_glass ? 0.0 : sheen, aniso, f0_diel);
+                        double att = l_weight * (clear_glass ? (atten * 0.55) : (atten * (1.0 - trans * 0.8)));
+                        radiance.x += throughput.x * brdf.x * lt->color[0] * att;
+                        radiance.y += throughput.y * brdf.y * lt->color[1] * att;
+                        radiance.z += throughput.z * brdf.z * lt->color[2] * att;
+                    }
                 }
             }
         }
@@ -896,7 +938,36 @@ static bobc_v3 trace_ray(
         double fresnel = schlick_fresnel(cos_i, f0_diel);
         double coat_p = clearcoat * schlick_fresnel(cos_i, 0.04) * 0.65;
 
-        if (trans > 0.05 && u_sel < trans) {
+        if (clear_glass) {
+            /* Deterministic Fresnel reflection + clean Snell refraction for sapphire/crystal domes:
+             * eliminates Monte Carlo dark/white salt-and-pepper noise while preserving glossy sky glint! */
+            double f_glass = front_face ? schlick_fresnel(cos_i, f0_diel) : 0.0;
+            if (f_glass > 1e-4) {
+                bobc_v3 rdir = v3_sub(rd, v3_mul(n, 2.0 * v3_dot(rd, n)));
+                bobc_v3 env_r = eval_sky(scene, acc, rdir, 1u);
+                double rg = f_glass * 0.65;
+                radiance.x += throughput.x * env_r.x * rg;
+                radiance.y += throughput.y * env_r.y * rg;
+                radiance.z += throughput.z * env_r.z * rg;
+            }
+            double eta = front_face ? (1.0 / ior) : ior;
+            double sin2_t = eta * eta * (1.0 - cos_i * cos_i);
+            if (sin2_t > 0.999) {
+                /* Grazing thin-shell pass-through avoids dark total-internal-reflection rings on thin domes */
+                next_d = rd;
+            } else {
+                next_d = v3_norm(v3_add(v3_mul(rd, eta), v3_mul(n, eta * cos_i - sqrt(1.0 - sin2_t))));
+            }
+            ro = v3_sub(p, v3_mul(n, 2e-4));
+            double pass_w = 1.0 - f_glass * 0.65;
+            double tint = 0.96;
+            throughput = v3(throughput.x * pass_w * (tint + (1.0 - tint) * albedo.x),
+                            throughput.y * pass_w * (tint + (1.0 - tint) * albedo.y),
+                            throughput.z * pass_w * (tint + (1.0 - tint) * albedo.z));
+            /* Preserve bounce budget for geometry behind thin 2-sided glass crystals */
+            if (cutout_hops < 4 && bounce > 0) { bounce--; cutout_hops++; }
+            else if (cutout_hops < 4 && bounce == 0) { bounce = (uint32_t)-1; cutout_hops++; }
+        } else if (trans > 0.05 && u_sel < trans) {
             double eta = front_face ? (1.0 / ior) : ior;
             double sin2_t = eta * eta * (1.0 - cos_i * cos_i);
             if (sin2_t > 1.0 || rng_f(rng) < fresnel) {
@@ -905,9 +976,9 @@ static bobc_v3 trace_ray(
             } else {
                 next_d = v3_norm(v3_add(v3_mul(rd, eta), v3_mul(n, eta * cos_i - sqrt(1.0 - sin2_t))));
                 ro = v3_sub(p, v3_mul(n, 2e-4));
-                throughput = v3(throughput.x * (0.15 + 0.85 * albedo.x),
-                                throughput.y * (0.15 + 0.85 * albedo.y),
-                                throughput.z * (0.15 + 0.85 * albedo.z));
+                throughput = v3(throughput.x * (0.85 + 0.15 * albedo.x),
+                                throughput.y * (0.85 + 0.15 * albedo.y),
+                                throughput.z * (0.85 + 0.15 * albedo.z));
             }
         } else if (coat_p > 0.02 && rng_f(rng) < coat_p) {
             bobc_v3 refl = v3_sub(rd, v3_mul(n, 2.0 * v3_dot(rd, n)));

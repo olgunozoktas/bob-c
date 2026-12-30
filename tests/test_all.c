@@ -868,6 +868,51 @@ static void test_phase4_khr_extensions_and_uvs(void) {
     bobc_ctx_destroy(ctx);
 }
 
+static void test_phase6_aniso_and_clear_glass(void) {
+    printf("[test] Phase 6 anisotropic GGX brushed metal & crystal-clear refractive glass PBR...\n");
+    bobc_ctx_t *ctx = bobc_ctx_create(NULL, NULL);
+    assert(ctx != NULL);
+
+    /* Bright red dial directly behind a clear ior=1.77 sapphire crystal + brushed anisotropic steel bezel */
+    const char *src =
+        "light(\"area\", at=(1.0, 1.0, 2.0), look=(0, 0, 0), color=(1, 1, 1), power=24, size=1.0)\n"
+        "dial = cylinder(0.45, 0.04, 32) | move(0, 0, 0.02) | mat(color=(0.85, 0.06, 0.06), metallic=0.1, roughness=0.35)\n"
+        "bezel = torus(0.48, 0.06, 32, 12) | move(0, 0, 0.08) | smooth(40) | mat(color=(0.82, 0.84, 0.87), metallic=0.95, roughness=0.22, aniso=0.80)\n"
+        "crystal = cylinder(0.45, 0.02, 32) | move(0, 0, 0.10) | smooth(40) | mat(color=(0.98, 0.99, 1.0), transmission=0.95, ior=1.77, roughness=0.015)\n";
+
+    bobc_doc_t *doc = bobc_doc_create(ctx);
+    bobc_eval_opts_t ev = bobc_eval_opts_default();
+    assert(bobc_doc_set_source(doc, src, strlen(src)) == BOBC_OK);
+    assert(bobc_doc_eval(doc, &ev, NULL) == BOBC_OK);
+    const bobc_scene_t *scene = bobc_doc_scene(doc);
+    assert(scene != NULL && bobc_scene_part_count(scene) == 3);
+    assert(fabsf(scene->parts[1].mesh->mat.aniso - 0.80f) < 1e-4f);
+
+    bobc_render_opts_t ro = bobc_render_opts_default();
+    ro.mode = BOBC_RENDER_PATHTRACE;
+    ro.width = 48;
+    ro.height = 48;
+    ro.spp = 8;
+    ro.camera_override.valid = true;
+    ro.camera_override.fov_deg = 40.0;
+    ro.camera_override.up[0] = 0.0; ro.camera_override.up[1] = 0.0; ro.camera_override.up[2] = 1.0;
+    ro.camera_override.eye[0] = 0.0; ro.camera_override.eye[1] = 0.05; ro.camera_override.eye[2] = 1.25;
+    ro.camera_override.look[0] = 0.0; ro.camera_override.look[1] = 0.0; ro.camera_override.look[2] = 0.04;
+    uint8_t *rgba = (uint8_t *)calloc((size_t)ro.width * (size_t)ro.height * 4u, 1u);
+    assert(rgba != NULL);
+    assert(bobc_render_rgba8(ctx, scene, &ro, NULL, rgba) == BOBC_OK);
+    /* Center pixel looks straight through the sapphire crystal onto the red dial: must be distinctly red, not milky gray! */
+    size_t cidx = ((size_t)(ro.height / 2u) * (size_t)ro.width + (size_t)(ro.width / 2u)) * 4u;
+    uint8_t cr = rgba[cidx + 0];
+    uint8_t cg = rgba[cidx + 1];
+    uint8_t cb = rgba[cidx + 2];
+    assert(cr > 90 && cr > (uint8_t)(cb + 45) && cr > (uint8_t)(cg + 45));
+    free(rgba);
+
+    bobc_doc_destroy(doc);
+    bobc_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_first_milestone_and_error_recovery();
     test_kernel_closed_and_glb_bounds();
@@ -880,6 +925,7 @@ int main(void) {
     test_phase2_concave_crease_and_baking();
     test_phase3_animations_and_qem_lod();
     test_phase4_khr_extensions_and_uvs();
+    test_phase6_aniso_and_clear_glass();
     printf("ALL UNIT TESTS PASSED!\n");
     return 0;
 }

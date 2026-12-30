@@ -530,10 +530,62 @@ def check_espresso_glb(glb_path: Path):
           f"ground_y={b_feet[1]:.4f}m lever85_sweep={lever_move:.3f}m wand_sweep={wand_move:.3f}m anim=brew_cycle({n_ch}ch) KHR=3")
 
 
+def check_watch_glb(glb_path: Path):
+    gltf, bin_data = parse_glb(glb_path)
+    nodes = gltf.get("nodes", [])
+    name_to_idx = {nd.get("name"): i for i, nd in enumerate(nodes)}
+    for req in [
+        "watch_stand", "watch_mount", "watch_case", "rose_gold_trim", "watch_dial",
+        "escapement_pivot", "balance_gear", "hands_hub",
+        "hour_pivot", "minute_pivot", "second_pivot",
+        "hour_hand", "minute_hand", "second_hand", "sapphire_crystal",
+    ]:
+        assert req in name_to_idx, f"{glb_path}: missing watch node '{req}'"
+    for anc in ["watch_mount", "escapement_pivot", "hands_hub", "hour_pivot", "minute_pivot", "second_pivot"]:
+        assert "mesh" not in nodes[name_to_idx[anc]], f"{glb_path}: '{anc}' should be a pure anchor"
+
+    rest_x = compute_world_transforms(gltf)
+    mesh_nodes = ["watch_stand", "watch_case", "balance_gear", "hour_hand", "minute_hand", "second_hand", "sapphire_crystal"]
+    rest_v = {nm: get_node_world_verts(gltf, bin_data, rest_x[nm][0], rest_x[nm][2]) for nm in mesh_nodes}
+    b_stand, _, _ = bbox_and_center(rest_v["watch_stand"])
+    assert abs(b_stand[1]) < 0.002, f"{glb_path}: watch_stand ground Y={b_stand[1]:.5f}m"
+
+    # Verify clockwork_sweep glTF 2.0 animation at t=1.5s (second hand -90 deg, escapement +180 deg)
+    posed_t, n_ch = verify_and_sample_animation(
+        gltf, bin_data, "clockwork_sweep", 1.5,
+        ["second_pivot", "minute_pivot", "escapement_pivot"],
+    )
+    assert max_vert_delta(rest_v["watch_stand"], get_node_world_verts(gltf, bin_data, posed_t["watch_stand"][0], posed_t["watch_stand"][2])) == 0.0
+    assert max_vert_delta(rest_v["watch_case"], get_node_world_verts(gltf, bin_data, posed_t["watch_case"][0], posed_t["watch_case"][2])) == 0.0
+    sec_move = max_vert_delta(rest_v["second_hand"], get_node_world_verts(gltf, bin_data, posed_t["second_hand"][0], posed_t["second_hand"][2]))
+    gear_move = max_vert_delta(rest_v["balance_gear"], get_node_world_verts(gltf, bin_data, posed_t["balance_gear"][0], posed_t["balance_gear"][2]))
+    assert sec_move > 0.15, f"{glb_path}: second_hand did not sweep ({sec_move:.4f}m)"
+    assert gear_move > 0.05, f"{glb_path}: balance_gear did not spin ({gear_move:.4f}m)"
+
+    # Verify sapphire crystal KHR_materials_ior (~1.77), KHR_materials_transmission, and KHR_materials_clearcoat
+    ext = set(gltf.get("extensionsUsed", []))
+    for need in ("KHR_materials_clearcoat", "KHR_materials_transmission", "KHR_materials_ior"):
+        assert need in ext, f"{glb_path}: missing {need} in extensionsUsed={ext}"
+    has_sapphire = any(
+        abs(m.get("extensions", {}).get("KHR_materials_ior", {}).get("ior", 0.0) - 1.77) < 0.02
+        and m.get("extensions", {}).get("KHR_materials_transmission", {}).get("transmissionFactor", 0.0) > 0.90
+        for m in gltf.get("materials", [])
+    )
+    assert has_sapphire, f"{glb_path}: missing sapphire material (ior~1.77, transmission>0.90)"
+
+    total_tris = sum(
+        gltf["accessors"][p["indices"]]["count"] // 3
+        for m in gltf.get("meshes", [])
+        for p in m.get("primitives", [])
+    )
+    print(f"  [PASS] {glb_path.name:34s} nodes={len(nodes):2d} tris={total_tris:5d} "
+          f"ground_y={b_stand[1]:.4f}m sec90_sweep={sec_move:.3f}m gear_spin={gear_move:.3f}m anim=clockwork_sweep({n_ch}ch) sapphire=1.77")
+
+
 def main():
     args = sys.argv[1:]
     if not args:
-        print("usage: test_articulation.py [--tractor <glb...>] [--lamp <glb...>] [--robot <glb...>] [--espresso <glb...>]")
+        print("usage: test_articulation.py [--tractor <glb...>] [--lamp <glb...>] [--robot <glb...>] [--espresso <glb...>] [--watch <glb...>]")
         sys.exit(2)
     i = 0
     while i < len(args):
@@ -558,6 +610,11 @@ def main():
             i += 1
             while i < len(args) and not args[i].startswith("--"):
                 check_espresso_glb(Path(args[i]))
+                i += 1
+        elif args[i] == "--watch":
+            i += 1
+            while i < len(args) and not args[i].startswith("--"):
+                check_watch_glb(Path(args[i]))
                 i += 1
         else:
             check_tractor_glb(Path(args[i]))

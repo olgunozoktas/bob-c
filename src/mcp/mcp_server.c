@@ -607,6 +607,7 @@ static void emit_tools_list(str_sink_t *resp, const jval_t *idv) {
     sink_puts(resp, ",\"result\":{\"tools\":["
         "{\"name\":\"spec\",\"description\":\"Bob-C language reference, topics (materials/scene/anim/rig/sculta/cli/agent/all), and GBNF grammar\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"topic\":{\"type\":\"string\"}}}},"
         "{\"name\":\"eval\",\"description\":\"Evaluate .pipe script, incremental old_text/new_text patch, or parametric `set` overrides; returns report plus structured semantic diff against previous valid revision\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"script\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"},\"old_text\":{\"type\":\"string\"},\"new_text\":{\"type\":\"string\"},\"set\":{\"type\":\"object\"},\"json\":{\"type\":\"boolean\"}}}},"
+        "{\"name\":\"audit\",\"description\":\"Automated 0-100 craftsmanship & game-readiness audit: watertightness, exact ground seating, hierarchy parents, animation targets, PBR richness & polygon budgets\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"script\":{\"type\":\"string\"},\"max_tris\":{\"type\":\"integer\"},\"max_parts\":{\"type\":\"integer\"},\"ground_tol\":{\"type\":\"number\"}}}},"
         "{\"name\":\"tx\",\"description\":\"O(1) transactional history: checkpoint, rollback, undo, list, reset\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\"},\"tag\":{\"type\":\"string\"}}}},"
         "{\"name\":\"inspect\",\"description\":\"Full engineering JSON diagnostics per part (watertight, genus, volume, wall thickness, bores, center_of_mass, overhang_pct, optional single-view or 4-view camera visibility coverage) or external mesh file\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"visibility\":{\"type\":\"boolean\",\"description\":\"Include per-part pixel coverage and 2D screen bbox from the requested view (use view='all' for iso/front/top/right 4-view audit)\"},\"view\":{\"type\":\"string\",\"enum\":[\"iso\",\"front\",\"back\",\"left\",\"right\",\"top\",\"all\"]}}}},"
         "{\"name\":\"measure\",\"description\":\"Spatial metrology: part-to-part clearance/overlap, Z cross-section, or full pairwise interference matrix\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"part_a\":{\"type\":\"string\"},\"part_b\":{\"type\":\"string\"},\"part\":{\"type\":\"string\"},\"z\":{\"type\":\"number\"},\"all_pairs\":{\"type\":\"boolean\"}}}},"
@@ -1046,6 +1047,76 @@ static bool mcp_exec_tool(
                         }
                         sink_printf(&out, "],\"overlap_count\":%d}", overlaps);
                     }
+                }
+            } else if (strcmp(tname, "audit") == 0) {
+                const char *scr = j_str(j_get(args, "script"));
+                if (!scr) scr = j_str(j_get(args, "source"));
+                if (scr && scr[0]) {
+                    bobc_doc_set_source(doc, scr, strlen(scr));
+                    bobc_eval_opts_t eo = bobc_eval_opts_default();
+                    if (bobc_doc_eval(doc, &eo, NULL) != BOBC_OK) {
+                        is_err = true;
+                        sink_puts(&out, "{\"ok\":false,\"passed\":false,\"score\":0,\"error\":\"eval failed\"}");
+                    }
+                }
+                const bobc_scene_t *sc = bobc_doc_scene(doc);
+                if (!is_err && (!sc || sc->part_count == 0)) {
+                    is_err = true;
+                    sink_puts(&out, "{\"ok\":false,\"passed\":false,\"score\":0,\"error\":\"no committed scene to audit\"}");
+                } else if (!is_err) {
+                    uint64_t max_tris = (uint64_t)j_num(j_get(args, "max_tris"), 50000.0);
+                    uint32_t max_parts = (uint32_t)j_num(j_get(args, "max_parts"), 64.0);
+                    double ground_tol = j_num(j_get(args, "ground_tol"), 0.006);
+                    uint64_t total_tris = 0u;
+                    uint32_t mesh_parts = 0u, anchor_parts = 0u, open_parts = 0u, dangling_parents = 0u, dangling_anims = 0u;
+                    uint32_t smooth_parts = 0u, clearcoat_parts = 0u, normal_parts = 0u;
+                    double min_z = 1e30;
+                    for (size_t i = 0; i < sc->part_count; ++i) {
+                        const bobc_scene_part_t *pt = &sc->parts[i];
+                        const bobc_mesh_t *m = pt->mesh;
+                        if (!m) continue;
+                        if (m->node_parent[0]) {
+                            bool found = false;
+                            for (size_t j = 0; j < sc->part_count; ++j) {
+                                if (j != i && strcmp(sc->parts[j].name, m->node_parent) == 0) { found = true; break; }
+                            }
+                            if (!found) dangling_parents++;
+                        }
+                        if (m->is_anchor && m->tri_count == 0) { anchor_parts++; continue; }
+                        if (m->tri_count == 0) continue;
+                        mesh_parts++;
+                        total_tris += m->tri_count;
+                        if (!pt->report.watertight) open_parts++;
+                        if (m->smooth_shading) smooth_parts++;
+                        if (m->mat.clearcoat > 0.01f) clearcoat_parts++;
+                        if (m->mat.bump > 0.005f || m->mat.bump_tex) normal_parts++;
+                        if (m->mat.color[3] > 0.01f && pt->report.bbox_min[2] < min_z) min_z = pt->report.bbox_min[2];
+                    }
+                    for (size_t ai = 0; ai < sc->anim_track_count; ++ai) {
+                        bool found = false;
+                        for (size_t j = 0; j < sc->part_count; ++j) {
+                            if (strcmp(sc->parts[j].name, sc->anim_tracks[ai].target) == 0) { found = true; break; }
+                        }
+                        if (!found) dangling_anims++;
+                    }
+                    bool ground_ok = (mesh_parts > 0u && fabs(min_z) <= ground_tol);
+                    bool budget_ok = (total_tris <= max_tris && mesh_parts <= max_parts);
+                    int score = 100;
+                    if (mesh_parts == 0u) score = 0;
+                    score -= (int)(open_parts * 20u + dangling_parents * 15u + dangling_anims * 15u);
+                    if (!ground_ok) score -= 12;
+                    if (!budget_ok) score -= 10;
+                    if (score < 0) score = 0;
+                    bool passed = (mesh_parts > 0u && open_parts == 0u && dangling_parents == 0u && dangling_anims == 0u && ground_ok && budget_ok);
+                    sink_printf(&out,
+                        "{\"ok\":true,\"passed\":%s,\"score\":%d,\"mesh_parts\":%u,\"anchors\":%u,\"total_tris\":%llu,"
+                        "\"watertight_all\":%s,\"open_parts\":%u,\"ground_z\":%.5f,\"ground_ok\":%s,"
+                        "\"dangling_parents\":%u,\"anim_tracks\":%zu,\"dangling_anims\":%u,"
+                        "\"smooth_parts\":%u,\"clearcoat_parts\":%u,\"normal_map_parts\":%u,\"budget_ok\":%s}",
+                        passed ? "true" : "false", score, mesh_parts, anchor_parts, (unsigned long long)total_tris,
+                        open_parts == 0u ? "true" : "false", open_parts, (mesh_parts ? min_z : 0.0), ground_ok ? "true" : "false",
+                        dangling_parents, sc->anim_track_count, dangling_anims,
+                        smooth_parts, clearcoat_parts, normal_parts, budget_ok ? "true" : "false");
                 }
             } else if (strcmp(tname, "verify") == 0) {
                 const bobc_scene_t *sc = bobc_doc_scene(doc);
