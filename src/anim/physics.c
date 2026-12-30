@@ -376,19 +376,28 @@ void bobc_scene_solve_physics(bobc_scene_t *s, double sim_t, bool settle_still) 
         return;
     }
 
-    /* Count static collider triangles */
+    /* Count static collider triangles & group by static part AABB for O(1) broadphase reject */
+    typedef struct { bobc_v3 lo, hi; size_t first, count; } phys_stat_part_t;
     size_t stat_tri_count = 0;
+    size_t n_stat_parts = 0;
     for (size_t i = 0; i < n_parts; ++i) {
-        if (part_drop_idx[i] < 0 && s->parts[i].mesh) stat_tri_count += s->parts[i].mesh->tri_count;
+        if (part_drop_idx[i] < 0 && s->parts[i].mesh && s->parts[i].mesh->tri_count > 0) {
+            stat_tri_count += s->parts[i].mesh->tri_count;
+            n_stat_parts++;
+        }
     }
     phys_stat_tri_t *stat_tris = NULL;
-    size_t st_n = 0;
+    phys_stat_part_t *stat_parts = NULL;
+    size_t st_n = 0, sp_n = 0;
     if (stat_tri_count > 0 && stat_tri_count <= 32768u) {
         stat_tris = (phys_stat_tri_t *)bobc_alloc(ctx, stat_tri_count * sizeof(phys_stat_tri_t));
-        if (stat_tris) {
+        stat_parts = (phys_stat_part_t *)bobc_alloc(ctx, n_stat_parts * sizeof(phys_stat_part_t));
+        if (stat_tris && stat_parts) {
             for (size_t i = 0; i < n_parts; ++i) {
-                if (part_drop_idx[i] >= 0 || !s->parts[i].mesh) continue;
+                if (part_drop_idx[i] >= 0 || !s->parts[i].mesh || s->parts[i].mesh->tri_count == 0) continue;
                 const bobc_mesh_t *m = s->parts[i].mesh;
+                bobc_mesh_update_bbox((bobc_mesh_t *)m);
+                size_t first = st_n;
                 for (uint32_t ti = 0; ti < m->tri_count; ++ti) {
                     uint32_t i0 = m->i0[ti], i1 = m->i1[ti], i2 = m->i2[ti];
                     bobc_v3 a = v3(m->vx[i0], m->vy[i0], m->vz[i0]);
@@ -404,6 +413,13 @@ void bobc_scene_solve_physics(bobc_scene_t *s, double sim_t, bool settle_still) 
                     t->hi = v3(a.x > b.x ? (a.x > c.x ? a.x : c.x) : (b.x > c.x ? b.x : c.x),
                                a.y > b.y ? (a.y > c.y ? a.y : c.y) : (b.y > c.y ? b.y : c.y),
                                a.z > b.z ? (a.z > c.z ? a.z : c.z) : (b.z > c.z ? b.z : c.z));
+                }
+                if (st_n > first) {
+                    stat_parts[sp_n].lo = v3(m->bbox_min[0], m->bbox_min[1], m->bbox_min[2]);
+                    stat_parts[sp_n].hi = v3(m->bbox_max[0], m->bbox_max[1], m->bbox_max[2]);
+                    stat_parts[sp_n].first = first;
+                    stat_parts[sp_n].count = st_n - first;
+                    sp_n++;
                 }
             }
         }
@@ -516,24 +532,29 @@ void bobc_scene_solve_physics(bobc_scene_t *s, double sim_t, bool settle_still) 
                 }
             }
 
-            /* Static mesh triangle collisions (e.g. concave bowls, ramps, tables) */
-            if (stat_tris && st_n > 0) {
+            /* Static mesh triangle collisions with per-part AABB broadphase reject */
+            if (stat_tris && stat_parts && sp_n > 0) {
                 double br = b->is_sphere ? b->sph_r : b->radius;
                 double bx0 = b->pos.x - br, bx1 = b->pos.x + br;
                 double by0 = b->pos.y - br, by1 = b->pos.y + br;
                 double bz0 = b->pos.z - br, bz1 = b->pos.z + br;
-                for (size_t ti = 0; ti < st_n; ++ti) {
-                    const phys_stat_tri_t *t = &stat_tris[ti];
-                    if (t->hi.x < bx0 || t->lo.x > bx1 || t->hi.y < by0 || t->lo.y > by1 || t->hi.z < bz0 || t->lo.z > bz1) continue;
-                    bobc_v3 qpt = closest_pt_tri(b->pos, t->a, t->b, t->c);
-                    bobc_v3 diff = v3_sub(b->pos, qpt);
-                    double dd2 = v3_len2(diff);
-                    double eff_r = b->is_sphere ? b->sph_r : (0.5 * (b->half.x + b->half.y));
-                    if (dd2 < eff_r * eff_r) {
-                        double dist = sqrt(dd2);
-                        bobc_v3 n = dist > 1e-8 ? v3_mul(diff, 1.0 / dist) : t->n;
-                        if (v3_dot(n, t->n) < 0.0 && dist < 1e-4) n = t->n;
-                        resolve_contact_static(b, qpt, n, eff_r - dist);
+                for (size_t spi = 0; spi < sp_n; ++spi) {
+                    const phys_stat_part_t *sp = &stat_parts[spi];
+                    if (sp->hi.x < bx0 || sp->lo.x > bx1 || sp->hi.y < by0 || sp->lo.y > by1 || sp->hi.z < bz0 || sp->lo.z > bz1) continue;
+                    size_t tend = sp->first + sp->count;
+                    for (size_t ti = sp->first; ti < tend; ++ti) {
+                        const phys_stat_tri_t *t = &stat_tris[ti];
+                        if (t->hi.x < bx0 || t->lo.x > bx1 || t->hi.y < by0 || t->lo.y > by1 || t->hi.z < bz0 || t->lo.z > bz1) continue;
+                        bobc_v3 qpt = closest_pt_tri(b->pos, t->a, t->b, t->c);
+                        bobc_v3 diff = v3_sub(b->pos, qpt);
+                        double dd2 = v3_len2(diff);
+                        double eff_r = b->is_sphere ? b->sph_r : (0.5 * (b->half.x + b->half.y));
+                        if (dd2 < eff_r * eff_r) {
+                            double dist = sqrt(dd2);
+                            bobc_v3 n = dist > 1e-8 ? v3_mul(diff, 1.0 / dist) : t->n;
+                            if (v3_dot(n, t->n) < 0.0 && dist < 1e-4) n = t->n;
+                            resolve_contact_static(b, qpt, n, eff_r - dist);
+                        }
                     }
                 }
             }
@@ -587,6 +608,7 @@ void bobc_scene_solve_physics(bobc_scene_t *s, double sim_t, bool settle_still) 
         s->parts[b->part_idx].report_valid = false;
     }
 
+    if (stat_parts) bobc_free(ctx, stat_parts, n_stat_parts * sizeof(phys_stat_part_t));
     if (stat_tris) bobc_free(ctx, stat_tris, stat_tri_count * sizeof(phys_stat_tri_t));
     bobc_free(ctx, bodies, n_dyn * sizeof(phys_body_t));
     bobc_free(ctx, part_drop_idx, n_parts * sizeof(int));

@@ -136,6 +136,7 @@ static bobc_format_t detect_format_ext(const char *path) {
     if (strcmp(dot, "dae") == 0)  return BOBC_FMT_DAE;
     if (strcmp(dot, "x3d") == 0)  return BOBC_FMT_X3D;
     if (strcmp(dot, "wrl") == 0)  return BOBC_FMT_WRL;
+    if (strcmp(dot, "fbx") == 0)  return BOBC_FMT_FBX;
     if (strcmp(dot, "svg") == 0)  return BOBC_FMT_SVG;
     if (strcmp(dot, "png") == 0)  return BOBC_FMT_PNG;
     if (strcmp(dot, "gif") == 0)  return BOBC_FMT_GIF;

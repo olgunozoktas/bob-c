@@ -189,7 +189,8 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
         <p class="sub">Sol tık sürükle: 360° Döndür · Tekerlek: Yakınlaş · Sağ tık / Shift: Kaydır · Gerçek zamanlı IBL PBR &amp; PNG Çıktı</p>
       </div>
       <div class="row">
-        <button data-model="mac" class="mbtn active">Mac Studio (Foto-3D)</button>
+        <button data-model="blender" class="mbtn active">Beyond Blender (8 Özellik)</button>
+        <button data-model="mac" class="mbtn">Mac Studio (Foto-3D)</button>
         <button data-model="relief" class="mbtn">Foto → 3D Relief</button>
         <button data-model="apples" class="mbtn">Fizik: 45 Elma</button>
         <button data-model="villa" class="mbtn">Modern Villa</button>
@@ -614,8 +615,10 @@ const SCENES = __SCENES_JSON__;
       fpsVal = Math.round(frames * 1000 / (now - lastFpsT));
       frames = 0; lastFpsT = now;
       const names = {
+        blender: 'Beyond Blender: Voronoi+Tree+Archimesh+Screw+Wireframe',
         mac: 'Mac Studio + Display 5K (Foto-3D)',
         relief: 'Otomatik Foto → 3D Relief',
+        apples: '6-DOF Fizik: 45 Elma',
         villa: 'Modern Villa',
         cabin: 'A-Frame Dağ Evi',
         farm: 'Farm Oyunu Paketi'
@@ -667,7 +670,7 @@ const SCENES = __SCENES_JSON__;
   });
 
   const qModel = new URLSearchParams(location.search).get('model');
-  setModel(SCENES[qModel] ? qModel : 'mac');
+  setModel(SCENES[qModel] ? qModel : 'blender');
   requestAnimationFrame(draw);
 })();
 </script>
@@ -678,12 +681,13 @@ const SCENES = __SCENES_JSON__;
 
 def main() -> None:
     scenes = {
-        "mac":    parse_glb_scene(ART_DIR / "mac_studio_photo3d.glb", min_parts=20),
-        "relief": parse_glb_scene(ART_DIR / "mac_photo_relief.glb", min_parts=2),
-        "apples": parse_glb_scene(ART_DIR / "physics_falling_apples.glb", min_parts=40),
-        "villa":  parse_glb_scene(ART_DIR / "modern_villa.glb", min_parts=25),
-        "cabin":  parse_glb_scene(ART_DIR / "aframe_cabin.glb", min_parts=12),
-        "farm":   parse_glb_scene(ART_DIR / "farm_game_pack.glb", min_parts=25),
+        "blender": parse_glb_scene(ART_DIR / "beyond_blender_showcase.glb", min_parts=20),
+        "mac":     parse_glb_scene(ART_DIR / "mac_studio_photo3d.glb", min_parts=20),
+        "relief":  parse_glb_scene(ART_DIR / "mac_photo_relief.glb", min_parts=2),
+        "apples":  parse_glb_scene(ART_DIR / "physics_falling_apples.glb", min_parts=40),
+        "villa":   parse_glb_scene(ART_DIR / "modern_villa.glb", min_parts=25),
+        "cabin":   parse_glb_scene(ART_DIR / "aframe_cabin.glb", min_parts=12),
+        "farm":    parse_glb_scene(ART_DIR / "farm_game_pack.glb", min_parts=25),
     }
     s_json = json.dumps(scenes, separators=(",", ":"))
 

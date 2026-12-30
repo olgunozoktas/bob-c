@@ -23,23 +23,30 @@ Runs natively across **Linux (x86_64/ARM64)**, **macOS (Apple Silicon NEON + Int
 
 All 4 scenes below are written in pure `.pipe` code, evaluated in **2–8 ms** with **100% watertight** topology, PBR CPU path-traced by Bob-C, and exported to 16-bit indexed GLB + LOD1/LOD2 for Blender, Unity, Unreal Engine, Godot & Defold:
 
-| [Mac Studio + Studio Display 5K](examples/mac_studio_desk.pipe) (`33/33 WT`, `4.37 ms`) | [Modern Mediterranean Villa](examples/modern_villa.pipe) (`28/28 WT`, `2.45 ms`) |
+| [Beyond-Blender Courtyard Showcase](examples/beyond_blender_showcase.pipe) (`29/29 WT`, `59.99 ms` GLB) | [Mac Studio + Studio Display 5K](examples/mac_studio_desk.pipe) (`33/33 WT`, `4.37 ms`) |
 | :---: | :---: |
-| ![Mac Studio + Display PBR](docs/assets/mac_studio_desk_pbr.jpg) | ![Modern Villa PBR](docs/assets/modern_villa_pbr.jpg) |
-| Photo-to-3D workstation: Studio Display, Mac Studio CSG USB-C/SDXC ports, Magic Keyboard & Mouse ([3D PBR Viewer](https://olgunozoktas.github.io/bob-c/viewer3d.html?model=mac)) | Two-story concrete & glass villa, pool, pergola, solar roof & trees ([3D PBR Viewer](https://olgunozoktas.github.io/bob-c/viewer3d.html?model=villa)) |
+| ![Beyond-Blender Showcase PBR](docs/assets/beyond_blender_showcase_pbr.png) | ![Mac Studio + Display PBR](docs/assets/mac_studio_desk_pbr.jpg) |
+| Voronoi Cell Fracture + 6-DOF Physics, Geodesic Wireframe, Sapling Tree, Spiral Stairs, Archimesh Window/Door, Screw & Bezier Array + FBX 7.4 ([3D PBR Viewer](https://olgunozoktas.github.io/bob-c/viewer3d.html?model=blender)) | Photo-to-3D workstation: Studio Display, Mac Studio CSG USB-C/SDXC ports, Magic Keyboard & Mouse ([3D PBR Viewer](https://olgunozoktas.github.io/bob-c/viewer3d.html?model=mac)) |
 
-| [Nordic A-Frame Cabin](examples/aframe_cabin.pipe) (`14/14 WT`, `2.11 ms`) | [Farm Game 3D Asset Pack](examples/farm_game_pack.pipe) (`30/30 WT`, `8.51 ms`) |
+| [Modern Mediterranean Villa](examples/modern_villa.pipe) (`28/28 WT`, `2.45 ms`) | [Nordic A-Frame Cabin](examples/aframe_cabin.pipe) (`14/14 WT`, `2.11 ms`) |
 | :---: | :---: |
-| ![A-Frame Cabin PBR](docs/assets/aframe_cabin_pbr.jpg) | ![Farm Game Pack PBR](docs/assets/farm_game_pack_pbr.jpg) |
-| Hollow A-frame shell, glazed gable, stone chimney & firepit ([3D PBR Viewer](https://olgunozoktas.github.io/bob-c/viewer3d.html?model=cabin)) | Red barn, silo, windmill, tractor, hay bales, pumpkins & fence ([3D PBR Viewer](https://olgunozoktas.github.io/bob-c/viewer3d.html?model=farm)) |
+| ![Modern Villa PBR](docs/assets/modern_villa_pbr.jpg) | ![A-Frame Cabin PBR](docs/assets/aframe_cabin_pbr.jpg) |
+| Two-story concrete & glass villa, pool, pergola, solar roof & trees ([3D PBR Viewer](https://olgunozoktas.github.io/bob-c/viewer3d.html?model=villa)) | Hollow A-frame shell, glazed gable, stone chimney & firepit ([3D PBR Viewer](https://olgunozoktas.github.io/bob-c/viewer3d.html?model=cabin)) |
+
+| [Farm Game 3D Asset Pack](examples/farm_game_pack.pipe) (`30/30 WT`, `8.51 ms`) | [6-DOF Physics: 45 Falling Apples](examples/physics_falling_apples.pipe) (`46/46 WT`, `65.9 ms`) |
+| :---: | :---: |
+| ![Farm Game Pack PBR](docs/assets/farm_game_pack_pbr.jpg) | ![Physics 45 Apples PBR](docs/assets/physics_falling_apples_pbr.png) |
+| Red barn, silo, windmill, tractor, hay bales, pumpkins & fence ([3D PBR Viewer](https://olgunozoktas.github.io/bob-c/viewer3d.html?model=farm)) | 45 glossy apples settling into a concave ceramic bowl — 18.7x–42.5x faster than Bob v1.4 ([3D PBR Viewer](https://olgunozoktas.github.io/bob-c/viewer3d.html?model=apples)) |
 
 ---
 
 ## Visual Benchmark Charts & Verified Results
 
-Generated deterministically via [`bench/generate_charts.py`](bench/generate_charts.py) from raw 20-trial paired benchmark JSON against pinned **Bob v1.3.3** (`Bndrwe/bob`) and **Sculta v0.6.0** (`wrong-nebula/sculta`) — full report in [`bench/BENCHMARK_REPORT.md`](bench/BENCHMARK_REPORT.md):
+Generated deterministically via [`bench/generate_charts.py`](bench/generate_charts.py) from paired Cold CLI + `wait4(2)` Peak RSS benchmark JSON against pinned **Bob v1.4**, **Bob v1.3.3** (`Bndrwe/bob`), **Sculta v0.6.0** (`wrong-nebula/sculta`), and published **Blender 4.0.2** reference baselines — full report in [`bench/BENCHMARK_REPORT.md`](bench/BENCHMARK_REPORT.md):
 
-![Bob-C Wave 11 vs Bob v1.4 Physics, Modeling & PBR Benchmark](docs/assets/bench_bob_v14.svg)
+![Bob-C Wave 12 Beyond-Blender Generators, FBX 7.4 & Footprint Benchmark](docs/assets/bench_beyond_blender.svg)
+
+![Bob-C Wave 12 vs Bob v1.4 Physics, Modeling, Turbo Fast Render & PBR Benchmark](docs/assets/bench_bob_v14.svg)
 
 ![Bob-C Modeling Performance vs Bob v1.3.3 and Sculta v0.6.0](docs/assets/bench_speed_geomean.svg)
 

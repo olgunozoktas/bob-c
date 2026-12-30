@@ -142,6 +142,58 @@ static bool find_json_u32(const char *s, const char *end, const char *key, uint3
     return false;
 }
 
+static bool find_json_f32(const char *s, const char *end, const char *key, float *out) {
+    size_t klen = strlen(key);
+    for (const char *p = s; p + klen + 2 < end; ++p) {
+        if (*p == '"' && strncmp(p + 1, key, klen) == 0 && p[1 + klen] == '"') {
+            p += klen + 2;
+            while (p < end && (*p == ' ' || *p == ':')) p++;
+            *out = (float)strtod(p, NULL);
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool find_json_vec4(const char *s, const char *end, const char *key, float out[4]) {
+    size_t klen = strlen(key);
+    for (const char *p = s; p + klen + 2 < end; ++p) {
+        if (*p == '"' && strncmp(p + 1, key, klen) == 0 && p[1 + klen] == '"') {
+            p += klen + 2;
+            while (p < end && *p != '[' && *p != '}') p++;
+            if (p >= end || *p != '[') return false;
+            p++;
+            for (int k = 0; k < 4; ++k) {
+                while (p < end && (*p == ' ' || *p == ',')) p++;
+                char *ep = NULL;
+                out[k] = (float)strtod(p, &ep);
+                if (!ep || ep == p) return k >= 3;
+                p = ep;
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+static const char *find_json_array_end(const char *arr_start, const char *jend) {
+    const char *p = arr_start;
+    while (p < jend && *p != '[') p++;
+    if (p >= jend) return jend;
+    int depth = 0;
+    bool in_str = false;
+    for (; p < jend; ++p) {
+        if (*p == '"' && (p == arr_start || p[-1] != '\\')) in_str = !in_str;
+        if (in_str) continue;
+        if (*p == '[') depth++;
+        else if (*p == ']') {
+            depth--;
+            if (depth == 0) return p + 1;
+        }
+    }
+    return jend;
+}
+
 static bobc_status_t import_glb(bobc_ctx_t *ctx, const uint8_t *data, size_t len, bobc_mesh_t **out) {
     if (len < 20) return BOBC_ERR_IO;
     uint32_t magic = bobc_read_le32(data + 0);
@@ -171,69 +223,172 @@ static bobc_status_t import_glb(bobc_ctx_t *ctx, const uint8_t *data, size_t len
     if (!m) return BOBC_ERR_OOM;
     if (!bin || blen == 0) { *out = m; return BOBC_OK; }
 
-    /* Extract first VEC3 POSITION bufferView and SCALAR index bufferView safely */
+    /* Parse bufferViews (up to 256) */
+    uint32_t bv_off[256] = {0}, bv_len[256] = {0}, nbv = 0;
     const char *bvs = strstr(jstr, "\"bufferViews\"");
-    const char *accs = strstr(jstr, "\"accessors\"");
-    if (bvs && accs && bvs < jend && accs < jend) {
-        uint32_t bv_off[32] = {0}, bv_len[32] = {0}, nbv = 0;
+    if (bvs && bvs < jend) {
+        const char *bv_end = find_json_array_end(bvs, jend);
         const char *p = bvs;
-        while (nbv < 32 && (p = strchr(p, '{')) != NULL && p < jend) {
+        while (nbv < 256 && (p = strchr(p, '{')) != NULL && p < bv_end) {
             const char *q = strchr(p, '}');
-            if (!q || q > jend) break;
+            if (!q || q > bv_end) break;
             uint32_t o = 0, l = 0;
             find_json_u32(p, q, "byteOffset", &o);
             if (find_json_u32(p, q, "byteLength", &l)) {
                 bv_off[nbv] = o; bv_len[nbv] = l; nbv++;
             }
             p = q + 1;
-            if (*p == ']') break;
         }
+    }
 
-        /* Read POSITION (first VEC3) and INDICES (first SCALAR) */
-        uint32_t pos_bv = UINT32_MAX, pos_cnt = 0;
-        uint32_t idx_bv = UINT32_MAX, idx_cnt = 0, idx_ctype = 5125;
-        p = accs;
-        while ((p = strchr(p, '{')) != NULL && p < jend) {
+    /* Parse accessors (up to 256) */
+    uint32_t acc_bv[256] = {0}, acc_cnt[256] = {0}, acc_ct[256] = {0}, acc_off[256] = {0};
+    uint8_t acc_type[256] = {0}; /* 1=SCALAR, 2=VEC2, 3=VEC3 */
+    uint32_t nacc = 0;
+    const char *accs = strstr(jstr, "\"accessors\"");
+    if (accs && accs < jend) {
+        const char *acc_end = find_json_array_end(accs, jend);
+        const char *p = accs;
+        while (nacc < 256 && (p = strchr(p, '{')) != NULL && p < acc_end) {
             const char *q = strchr(p, '}');
-            if (!q || q > jend) break;
-            uint32_t bv = 0, cnt = 0, ct = 0;
-            if (find_json_u32(p, q, "bufferView", &bv) && find_json_u32(p, q, "count", &cnt)) {
-                find_json_u32(p, q, "componentType", &ct);
-                if (pos_bv == UINT32_MAX && ct == 5126 && strstr(p, "VEC3") && strstr(p, "VEC3") < q) {
-                    pos_bv = bv; pos_cnt = cnt;
-                } else if (idx_bv == UINT32_MAX && (ct == 5125 || ct == 5123) && strstr(p, "SCALAR") && strstr(p, "SCALAR") < q) {
-                    idx_bv = bv; idx_cnt = cnt; idx_ctype = ct;
+            if (!q || q > acc_end) break;
+            uint32_t bv = 0, cnt = 0, ct = 0, bo = 0;
+            find_json_u32(p, q, "bufferView", &bv);
+            find_json_u32(p, q, "count", &cnt);
+            find_json_u32(p, q, "componentType", &ct);
+            find_json_u32(p, q, "byteOffset", &bo);
+            acc_bv[nacc] = bv; acc_cnt[nacc] = cnt; acc_ct[nacc] = ct; acc_off[nacc] = bo;
+            if (strstr(p, "VEC3") && strstr(p, "VEC3") < q) acc_type[nacc] = 3;
+            else if (strstr(p, "VEC2") && strstr(p, "VEC2") < q) acc_type[nacc] = 2;
+            else if (strstr(p, "SCALAR") && strstr(p, "SCALAR") < q) acc_type[nacc] = 1;
+            nacc++;
+            p = q + 1;
+        }
+    }
+
+    /* Import geometry primitives from "meshes" (or fallback to first VEC3 + SCALAR accessors) */
+    bool imported_any = false;
+    bool has_uv = false;
+    const char *meshes_s = strstr(jstr, "\"meshes\"");
+    if (meshes_s && meshes_s < jend && nbv > 0 && nacc > 0) {
+        const char *m_end = find_json_array_end(meshes_s, jend);
+        const char *p = meshes_s;
+        while ((p = strstr(p, "\"POSITION\"")) != NULL && p < m_end) {
+            const char *prim_end = p;
+            int depth = 1;
+            /* Walk backward to start of primitive object */
+            const char *prim_start = p;
+            int bdepth = 0;
+            while (prim_start > meshes_s) {
+                if (*prim_start == '}') bdepth++;
+                else if (*prim_start == '{') {
+                    if (bdepth == 0) break;
+                    bdepth--;
+                }
+                prim_start--;
+            }
+            /* Step out of "attributes":{...} to enclosing primitive object */
+            const char *outer = prim_start;
+            if (outer > meshes_s) {
+                outer--;
+                while (outer > meshes_s && *outer != '{') outer--;
+            }
+            const char *scan = outer;
+            depth = 0;
+            for (; scan < m_end; ++scan) {
+                if (*scan == '{') depth++;
+                else if (*scan == '}') {
+                    depth--;
+                    if (depth == 0) { prim_end = scan + 1; break; }
                 }
             }
-            p = q + 1;
-            if (*p == ']') break;
-        }
 
-        if (pos_bv < nbv && (uint64_t)bv_off[pos_bv] + (uint64_t)pos_cnt * 12ULL <= blen) {
-            const uint8_t *vp = bin + bv_off[pos_bv];
-            for (uint32_t i = 0; i < pos_cnt; ++i) {
-                float f[3];
-                memcpy(f, vp + (size_t)i * 12u, 12);
-                /* glTF Y-up -> Bob Z-up: (x, -z, y) */
-                bobc_mesh_add_vert(m, f[0], -f[2], f[1]);
-            }
-            if (idx_bv < nbv) {
-                uint32_t stride = (idx_ctype == 5123) ? 2u : 4u;
-                if ((uint64_t)bv_off[idx_bv] + (uint64_t)idx_cnt * stride <= blen) {
-                    const uint8_t *ip = bin + bv_off[idx_bv];
-                    for (uint32_t t = 0; t + 2 < idx_cnt; t += 3) {
-                        uint32_t a, b, c;
-                        if (stride == 2) {
-                            a = bobc_read_le16(ip + (size_t)t * 2u);
-                            b = bobc_read_le16(ip + (size_t)(t + 1) * 2u);
-                            c = bobc_read_le16(ip + (size_t)(t + 2) * 2u);
-                        } else {
-                            a = bobc_read_le32(ip + (size_t)t * 4u);
-                            b = bobc_read_le32(ip + (size_t)(t + 1) * 4u);
-                            c = bobc_read_le32(ip + (size_t)(t + 2) * 4u);
+            uint32_t pos_a = UINT32_MAX, uv_a = UINT32_MAX, idx_a = UINT32_MAX;
+            find_json_u32(outer, prim_end, "POSITION", &pos_a);
+            find_json_u32(outer, prim_end, "TEXCOORD_0", &uv_a);
+            find_json_u32(outer, prim_end, "indices", &idx_a);
+
+            if (pos_a < nacc && acc_bv[pos_a] < nbv && acc_ct[pos_a] == 5126) {
+                uint32_t pbv = acc_bv[pos_a];
+                uint32_t pcnt = acc_cnt[pos_a];
+                uint64_t poff = (uint64_t)bv_off[pbv] + (uint64_t)acc_off[pos_a];
+                if (poff + (uint64_t)pcnt * 12ULL <= blen) {
+                    uint32_t vbase = m->vert_count;
+                    const uint8_t *vp = bin + poff;
+                    for (uint32_t i = 0; i < pcnt; ++i) {
+                        float f[3];
+                        memcpy(f, vp + (size_t)i * 12u, 12);
+                        bobc_mesh_add_vert(m, f[0], -f[2], f[1]);
+                    }
+                    if (uv_a < nacc && acc_bv[uv_a] < nbv && acc_ct[uv_a] == 5126 && acc_cnt[uv_a] == pcnt && m->uv_u) {
+                        uint64_t uoff = (uint64_t)bv_off[acc_bv[uv_a]] + (uint64_t)acc_off[uv_a];
+                        if (uoff + (uint64_t)pcnt * 8ULL <= blen) {
+                            const uint8_t *up = bin + uoff;
+                            for (uint32_t i = 0; i < pcnt; ++i) {
+                                float uv[2];
+                                memcpy(uv, up + (size_t)i * 8u, 8);
+                                m->uv_u[vbase + i] = uv[0];
+                                m->uv_v[vbase + i] = uv[1];
+                            }
+                            has_uv = true;
                         }
-                        if (a < m->vert_count && b < m->vert_count && c < m->vert_count) {
-                            bobc_mesh_add_tri(m, a, b, c, 0u);
+                    }
+                    if (idx_a < nacc && acc_bv[idx_a] < nbv) {
+                        uint32_t icnt = acc_cnt[idx_a];
+                        uint32_t stride = (acc_ct[idx_a] == 5123) ? 2u : 4u;
+                        uint64_t ioff = (uint64_t)bv_off[acc_bv[idx_a]] + (uint64_t)acc_off[idx_a];
+                        if (ioff + (uint64_t)icnt * stride <= blen) {
+                            const uint8_t *ip = bin + ioff;
+                            for (uint32_t t = 0; t + 2 < icnt; t += 3) {
+                                uint32_t a = (stride == 2) ? bobc_read_le16(ip + (size_t)t * 2u) : bobc_read_le32(ip + (size_t)t * 4u);
+                                uint32_t b = (stride == 2) ? bobc_read_le16(ip + (size_t)(t + 1) * 2u) : bobc_read_le32(ip + (size_t)(t + 1) * 4u);
+                                uint32_t c = (stride == 2) ? bobc_read_le16(ip + (size_t)(t + 2) * 2u) : bobc_read_le32(ip + (size_t)(t + 2) * 4u);
+                                if (vbase + a < m->vert_count && vbase + b < m->vert_count && vbase + c < m->vert_count) {
+                                    bobc_mesh_add_tri(m, vbase + a, vbase + b, vbase + c, 0u);
+                                }
+                            }
+                        }
+                    } else {
+                        for (uint32_t t = 0; t + 2 < pcnt; t += 3) {
+                            bobc_mesh_add_tri(m, vbase + t, vbase + t + 1, vbase + t + 2, 0u);
+                        }
+                    }
+                    imported_any = true;
+                }
+            }
+            p = (prim_end > p) ? prim_end : (p + 10);
+        }
+    }
+
+    if (!imported_any && nbv > 0 && nacc > 0) {
+        /* Fallback: first VEC3 + first SCALAR */
+        uint32_t pos_a = UINT32_MAX, idx_a = UINT32_MAX;
+        for (uint32_t i = 0; i < nacc; ++i) {
+            if (pos_a == UINT32_MAX && acc_type[i] == 3 && acc_ct[i] == 5126) pos_a = i;
+            else if (idx_a == UINT32_MAX && acc_type[i] == 1 && (acc_ct[i] == 5123 || acc_ct[i] == 5125)) idx_a = i;
+        }
+        if (pos_a < nacc && acc_bv[pos_a] < nbv) {
+            uint64_t poff = (uint64_t)bv_off[acc_bv[pos_a]] + (uint64_t)acc_off[pos_a];
+            uint32_t pcnt = acc_cnt[pos_a];
+            if (poff + (uint64_t)pcnt * 12ULL <= blen) {
+                const uint8_t *vp = bin + poff;
+                for (uint32_t i = 0; i < pcnt; ++i) {
+                    float f[3]; memcpy(f, vp + (size_t)i * 12u, 12);
+                    bobc_mesh_add_vert(m, f[0], -f[2], f[1]);
+                }
+                if (idx_a < nacc && acc_bv[idx_a] < nbv) {
+                    uint32_t stride = (acc_ct[idx_a] == 5123) ? 2u : 4u;
+                    uint32_t icnt = acc_cnt[idx_a];
+                    uint64_t ioff = (uint64_t)bv_off[acc_bv[idx_a]] + (uint64_t)acc_off[idx_a];
+                    if (ioff + (uint64_t)icnt * stride <= blen) {
+                        const uint8_t *ip = bin + ioff;
+                        for (uint32_t t = 0; t + 2 < icnt; t += 3) {
+                            uint32_t a = (stride == 2) ? bobc_read_le16(ip + (size_t)t * 2u) : bobc_read_le32(ip + (size_t)t * 4u);
+                            uint32_t b = (stride == 2) ? bobc_read_le16(ip + (size_t)(t + 1) * 2u) : bobc_read_le32(ip + (size_t)(t + 1) * 4u);
+                            uint32_t c = (stride == 2) ? bobc_read_le16(ip + (size_t)(t + 2) * 2u) : bobc_read_le32(ip + (size_t)(t + 2) * 4u);
+                            if (a < m->vert_count && b < m->vert_count && c < m->vert_count) {
+                                bobc_mesh_add_tri(m, a, b, c, 0u);
+                            }
                         }
                     }
                 }
@@ -241,7 +396,81 @@ static bobc_status_t import_glb(bobc_ctx_t *ctx, const uint8_t *data, size_t len
         }
     }
 
-    bobc_mesh_weld(m, 1e-6);
+    /* Import first PBR material (baseColorFactor, metallicFactor, roughnessFactor, baseColorTexture) */
+    uint32_t tex_idx = UINT32_MAX;
+    const char *mats_s = strstr(jstr, "\"materials\"");
+    if (mats_s && mats_s < jend) {
+        const char *mat_end = find_json_array_end(mats_s, jend);
+        const char *m0 = strchr(mats_s, '{');
+        if (m0 && m0 < mat_end) {
+            int depth = 0;
+            const char *m0_end = mat_end;
+            for (const char *s = m0; s < mat_end; ++s) {
+                if (*s == '{') depth++;
+                else if (*s == '}') { if (--depth == 0) { m0_end = s + 1; break; } }
+            }
+            float bc[4] = { 1, 1, 1, 1 };
+            if (find_json_vec4(m0, m0_end, "baseColorFactor", bc)) {
+                m->mat.color[0] = bc[0]; m->mat.color[1] = bc[1];
+                m->mat.color[2] = bc[2]; m->mat.color[3] = bc[3];
+            }
+            float mf = 0.0f, rf = 0.5f;
+            if (find_json_f32(m0, m0_end, "metallicFactor", &mf)) m->mat.metallic = mf;
+            if (find_json_f32(m0, m0_end, "roughnessFactor", &rf)) m->mat.roughness = rf;
+            const char *bct = strstr(m0, "\"baseColorTexture\"");
+            if (bct && bct < m0_end) {
+                find_json_u32(bct, m0_end, "index", &tex_idx);
+            }
+        }
+    }
+
+    /* Decode embedded GLB PNG/JPEG texture via images[] / textures[] */
+    uint32_t img_idx = UINT32_MAX;
+    if (tex_idx != UINT32_MAX) {
+        const char *texs_s = strstr(jstr, "\"textures\"");
+        if (texs_s && texs_s < jend) {
+            const char *t_end = find_json_array_end(texs_s, jend);
+            const char *p = texs_s;
+            uint32_t cur = 0;
+            while ((p = strchr(p, '{')) != NULL && p < t_end) {
+                const char *q = strchr(p, '}');
+                if (!q || q > t_end) break;
+                if (cur == tex_idx) { find_json_u32(p, q, "source", &img_idx); break; }
+                cur++; p = q + 1;
+            }
+        }
+    }
+    const char *imgs_s = strstr(jstr, "\"images\"");
+    if (imgs_s && imgs_s < jend && nbv > 0) {
+        if (img_idx == UINT32_MAX && tex_idx != UINT32_MAX) img_idx = 0;
+        if (img_idx != UINT32_MAX) {
+            const char *i_end = find_json_array_end(imgs_s, jend);
+            const char *p = imgs_s;
+            uint32_t cur = 0;
+            while ((p = strchr(p, '{')) != NULL && p < i_end) {
+                const char *q = strchr(p, '}');
+                if (!q || q > i_end) break;
+                if (cur == img_idx) {
+                    uint32_t ibv = UINT32_MAX;
+                    if (find_json_u32(p, q, "bufferView", &ibv) && ibv < nbv) {
+                        uint64_t ioff = bv_off[ibv];
+                        uint64_t ilen = bv_len[ibv];
+                        if (ioff + ilen <= blen && ilen > 8) {
+                            bobc_texture_t *tex = bobc_texture_decode_bytes(ctx, bin + ioff, (size_t)ilen);
+                            if (tex) {
+                                if (m->mat.tex) bobc_texture_release(m->mat.tex);
+                                m->mat.tex = tex;
+                            }
+                        }
+                    }
+                    break;
+                }
+                cur++; p = q + 1;
+            }
+        }
+    }
+
+    if (!has_uv) bobc_mesh_weld(m, 1e-6);
     bobc_mesh_update_bbox(m);
     *out = m;
     return BOBC_OK;

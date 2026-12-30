@@ -5,12 +5,19 @@
  * ========================================================================= */
 
 static uint32_t crc32_update(uint32_t crc, const uint8_t *data, size_t len) {
+    static uint32_t tab[256];
+    static bool tab_init = false;
+    if (!tab_init) {
+        for (uint32_t n = 0; n < 256u; ++n) {
+            uint32_t c = n;
+            for (int k = 0; k < 8; ++k) c = (c & 1u) ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
+            tab[n] = c;
+        }
+        tab_init = true;
+    }
     uint32_t c = crc ^ 0xFFFFFFFFu;
     for (size_t i = 0; i < len; ++i) {
-        c ^= data[i];
-        for (int k = 0; k < 8; ++k) {
-            c = (c & 1u) ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
-        }
+        c = tab[(c ^ data[i]) & 0xFFu] ^ (c >> 8);
     }
     return c ^ 0xFFFFFFFFu;
 }
@@ -55,7 +62,7 @@ bobc_status_t bobc_encode_png_rgba8(
     ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
     if ((st = png_write_chunk(writer, "IHDR", ihdr, 13)) != BOBC_OK) return st;
 
-    /* Raw scanlines: 1 filter byte (0) + w*4 RGBA bytes per row, wrapped in stored zlib blocks */
+    /* Stream raw scanlines directly into stored zlib blocks (zero extra raw buffer!) */
     size_t row_bytes = (size_t)w * 4u + 1u;
     size_t raw_len = 0;
     if (!bobc_checked_mul_sz(row_bytes, h, &raw_len)) return BOBC_ERR_OVERFLOW;
@@ -64,43 +71,75 @@ bobc_status_t bobc_encode_png_rgba8(
     uint8_t *zbuf = (uint8_t *)bobc_alloc(ctx, zcap);
     if (!zbuf) return BOBC_ERR_OOM;
 
-    /* Build raw scanline stream while computing Adler32 */
-    uint8_t *raw = (uint8_t *)bobc_alloc(ctx, raw_len);
-    if (!raw) { bobc_free(ctx, zbuf, zcap); return BOBC_ERR_OOM; }
-    for (uint32_t y = 0; y < h; ++y) {
-        raw[y * row_bytes] = 0u; /* filter None */
-        memcpy(raw + y * row_bytes + 1u, rgba + (size_t)y * w * 4u, (size_t)w * 4u);
-    }
-
-    uint32_t s1 = 1u, s2 = 0u;
-    for (size_t i = 0; i < raw_len; ++i) {
-        s1 = (s1 + raw[i]) % 65521u;
-        s2 = (s2 + s1) % 65521u;
-    }
-    uint32_t adler = (s2 << 16) | s1;
-
     size_t zp = 0;
     zbuf[zp++] = 0x78u; /* zlib CMF */
-    zbuf[zp++] = 0x01u; /* zlib FLG (no preset, check ok) */
-    size_t off = 0;
-    while (off < raw_len) {
-        size_t chunk = raw_len - off;
-        if (chunk > 65535u) chunk = 65535u;
-        uint8_t bfinal = (off + chunk == raw_len) ? 1u : 0u;
-        zbuf[zp++] = bfinal;
-        uint16_t len16 = (uint16_t)chunk;
-        uint16_t nlen16 = (uint16_t)(~len16);
-        zbuf[zp++] = (uint8_t)(len16 & 0xFFu);
-        zbuf[zp++] = (uint8_t)(len16 >> 8);
-        zbuf[zp++] = (uint8_t)(nlen16 & 0xFFu);
-        zbuf[zp++] = (uint8_t)(nlen16 >> 8);
-        memcpy(zbuf + zp, raw + off, chunk);
-        zp += chunk;
-        off += chunk;
+    zbuf[zp++] = 0x01u; /* zlib FLG */
+
+    uint32_t s1 = 1u, s2 = 0u;
+    size_t rem_total = raw_len;
+    size_t blk_rem = 0;
+    size_t adler_cnt = 0;
+
+    for (uint32_t y = 0; y < h; ++y) {
+        /* 1 filter byte (0 = None) + w*4 RGBA bytes */
+        const uint8_t *src_row = rgba + (size_t)y * (size_t)w * 4u;
+        size_t row_pos = 0;
+        while (row_pos < row_bytes) {
+            if (blk_rem == 0) {
+                size_t chunk = rem_total < 65535u ? rem_total : 65535u;
+                zbuf[zp++] = (chunk == rem_total) ? 1u : 0u;
+                uint16_t len16 = (uint16_t)chunk;
+                uint16_t nlen16 = (uint16_t)(~len16);
+                zbuf[zp++] = (uint8_t)(len16 & 0xFFu);
+                zbuf[zp++] = (uint8_t)(len16 >> 8);
+                zbuf[zp++] = (uint8_t)(nlen16 & 0xFFu);
+                zbuf[zp++] = (uint8_t)(nlen16 >> 8);
+                blk_rem = chunk;
+            }
+            if (row_pos == 0) {
+                zbuf[zp++] = 0u;
+                s2 += s1; /* s1 += 0 */
+                if (++adler_cnt >= 5552u) { s1 %= 65521u; s2 %= 65521u; adler_cnt = 0; }
+                row_pos = 1u;
+                blk_rem--;
+                rem_total--;
+                continue;
+            }
+            size_t avail_row = row_bytes - row_pos;
+            size_t take = avail_row < blk_rem ? avail_row : blk_rem;
+            const uint8_t *p = src_row + (row_pos - 1u);
+            memcpy(zbuf + zp, p, take);
+            zp += take;
+            /* Batched Adler32 over `take` bytes */
+            size_t off_k = 0;
+            while (off_k < take) {
+                size_t nmax = 5552u - adler_cnt;
+                size_t step = (take - off_k) < nmax ? (take - off_k) : nmax;
+                const uint8_t *q = p + off_k;
+                size_t k = 0;
+                for (; k + 4u <= step; k += 4u) {
+                    s1 += q[k];     s2 += s1;
+                    s1 += q[k + 1]; s2 += s1;
+                    s1 += q[k + 2]; s2 += s1;
+                    s1 += q[k + 3]; s2 += s1;
+                }
+                for (; k < step; ++k) {
+                    s1 += q[k]; s2 += s1;
+                }
+                adler_cnt += step;
+                if (adler_cnt >= 5552u) { s1 %= 65521u; s2 %= 65521u; adler_cnt = 0; }
+                off_k += step;
+            }
+            row_pos += take;
+            blk_rem -= take;
+            rem_total -= take;
+        }
     }
+    s1 %= 65521u;
+    s2 %= 65521u;
+    uint32_t adler = (s2 << 16) | s1;
     write_be32(zbuf + zp, adler);
     zp += 4u;
-    bobc_free(ctx, raw, raw_len);
 
     st = png_write_chunk(writer, "IDAT", zbuf, (uint32_t)zp);
     bobc_free(ctx, zbuf, zcap);

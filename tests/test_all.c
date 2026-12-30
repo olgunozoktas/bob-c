@@ -516,6 +516,87 @@ static void test_best_in_class_upgrades(void) {
     bobc_ctx_destroy(ctx);
 }
 
+static void test_wave12_beyond_blender(void) {
+    printf("[test] Wave 12 Beyond-Blender ops (voronoi_fracture, wireframe_solid, array_curve, screw, tree, stairs, window/door, FBX, GLB tex)...\n");
+    bobc_ctx_t *ctx = bobc_ctx_create(NULL, NULL);
+    bobc_doc_t *doc = bobc_doc_create(ctx);
+
+    const char *src =
+        "sh = box(1, 1, 1, at=(0, 0, 1.5)) | mat(\"marble\") | voronoi_fracture(cells=8, seed=7, gap=0.005)\n"
+        "drop(sh, bounce=0.3)\n"
+        "wf = icosphere(1.0, subdiv=1, at=(3, 0, 1)) | wireframe_solid(r=0.03, segs=6)\n"
+        "_p = bezier([(0,3,0),(1,3,2),(2,3,0)], 12)\n"
+        "ac = sphere(0.1, segs=8, rings=6) | array_curve(_p, count=6, align=true, scale_end=0.5)\n"
+        "sc = screw([(0.3,-0.08),(0.5,-0.04),(0.5,0.04),(0.3,0.08)], turns=2, pitch=0.4, segs=16, at=(-3,0,0))\n"
+        "tr = tree(height=3.5, seed=5, depth=3, split=true, at=(-3,3,0))\n"
+        "st1 = stairs(1.0, 2.5, 10, style=\"straight\", rail=true, at=(0,-4,0))\n"
+        "st2 = stairs(0.9, 2.5, 10, style=\"spiral\", rail=true, at=(3,-4,0))\n"
+        "st3 = stairs(0.9, 2.5, 10, style=\"L\", rail=true, at=(-3,-4,0))\n"
+        "wn = window_frame(1.2, 1.5, 0.14, mullions_x=2, mullions_y=2, split=true, at=(0,5,0.8))\n"
+        "dr = door_frame(0.95, 2.1, 0.14, open_deg=30, panels=2, split=true, at=(2.5,5,0))\n";
+    bobc_doc_set_source(doc, src, strlen(src));
+    assert(bobc_doc_eval(doc, NULL, NULL) == BOBC_OK);
+    const bobc_scene_t *scene = bobc_doc_scene(doc);
+    assert(bobc_scene_part_count(scene) >= 18);
+    for (size_t i = 0; i < bobc_scene_part_count(scene); ++i) {
+        bobc_part_report_t r;
+        assert(bobc_scene_part_report(scene, i, &r) == BOBC_OK);
+        assert(r.watertight);
+        assert(r.volume > 0.0);
+    }
+
+    /* Autodesk FBX 7.4 ASCII export check */
+    mem_sink_t fbx = {0};
+    bobc_writer_t fw = { &fbx, mem_write_fn, 0, 0 };
+    bobc_export_opts_t eo = bobc_export_opts_default();
+    eo.format = BOBC_FMT_FBX;
+    eo.scene_all = true;
+    assert(bobc_scene_export(ctx, scene, &eo, &fw) == BOBC_OK);
+    uint8_t nul = 0;
+    assert(mem_write_fn(&fbx, &nul, 1) == BOBC_OK);
+    assert(fbx.len > 1000);
+    assert(strstr((const char *)fbx.buf, "FBXVersion: 7400") != NULL);
+    assert(strstr((const char *)fbx.buf, "PolygonVertexIndex:") != NULL);
+    assert(strstr((const char *)fbx.buf, "Connections:") != NULL);
+    free(fbx.buf);
+
+    /* GLB embedded PNG texture & material import round-trip */
+    uint8_t px[4 * 4 * 4];
+    for (int i = 0; i < 16; ++i) { px[i*4+0] = 220; px[i*4+1] = 60; px[i*4+2] = 40; px[i*4+3] = 255; }
+    mem_sink_t png = {0};
+    bobc_writer_t pw = { &png, mem_write_fn, 0, 0 };
+    assert(bobc_encode_png_rgba8(ctx, px, 4, 4, &pw) == BOBC_OK);
+    bobc_texture_t *tx = bobc_texture_decode_bytes(ctx, png.buf, png.len);
+    free(png.buf);
+    assert(tx != NULL && tx->width == 4 && tx->height == 4);
+
+    bobc_mesh_t *bm = bobc_prim_box(ctx, 1.0, 1.0, 1.0);
+    bm->mat.tex = tx;
+    bm->mat.metallic = 0.75f;
+    bm->mat.roughness = 0.25f;
+    bobc_scene_t *tsc = bobc_scene_new(ctx, 1);
+    bobc_scene_set_part(tsc, "texbox", bm, 0.0);
+    bobc_mesh_release(bm);
+
+    mem_sink_t glb = {0};
+    bobc_writer_t gw = { &glb, mem_write_fn, 0, 0 };
+    eo.format = BOBC_FMT_GLB;
+    eo.scene_all = true;
+    assert(bobc_scene_export(ctx, tsc, &eo, &gw) == BOBC_OK);
+    bobc_scene_destroy(tsc);
+
+    bobc_mesh_t *reloaded = NULL;
+    assert(bobc_import_mesh_bytes(ctx, glb.buf, glb.len, BOBC_FMT_GLB, &reloaded) == BOBC_OK);
+    free(glb.buf);
+    assert(reloaded != NULL && reloaded->tri_count == 12);
+    assert(reloaded->mat.tex != NULL && reloaded->mat.tex->width == 4 && reloaded->mat.tex->height == 4);
+    assert(fabs(reloaded->mat.metallic - 0.75f) < 0.02f);
+    bobc_mesh_release(reloaded);
+
+    bobc_doc_destroy(doc);
+    bobc_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_first_milestone_and_error_recovery();
     test_kernel_closed_and_glb_bounds();
@@ -523,6 +604,7 @@ int main(void) {
     test_all_codecs_and_pathtrace();
     test_review_regressions();
     test_best_in_class_upgrades();
+    test_wave12_beyond_blender();
     printf("ALL UNIT TESTS PASSED!\n");
     return 0;
 }

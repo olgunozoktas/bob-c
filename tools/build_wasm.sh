@@ -19,6 +19,7 @@ SOURCES=(
   "$ROOT/src/geom/sketch2d.c"
   "$ROOT/src/geom/csg.c"
   "$ROOT/src/geom/modifiers.c"
+  "$ROOT/src/geom/beyond_blender.c"
   "$ROOT/src/geom/queries.c"
   "$ROOT/src/anim/anim.c"
   "$ROOT/src/anim/physics.c"

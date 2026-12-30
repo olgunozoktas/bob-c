@@ -74,6 +74,7 @@ typedef enum bobc_format {
     BOBC_FMT_DAE,
     BOBC_FMT_X3D,
     BOBC_FMT_WRL,
+    BOBC_FMT_FBX,
     BOBC_FMT_SVG,
     BOBC_FMT_PNG,
     BOBC_FMT_GIF,

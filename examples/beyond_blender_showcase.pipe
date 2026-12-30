@@ -1,0 +1,57 @@
+# Beyond-Blender Architectural Sculpture Courtyard (Wave 12 Showcase)
+# Demonstrates ALL 8 Blender & Extension-Beating Procedural Features in ONE Scene:
+#   1. voronoi_fracture() + drop()  -> 12-shard 3D Voronoi marble monolith shattering under 6-DOF physics
+#   2. wireframe_solid()            -> Open brushed-titanium geodesic pavilion dome
+#   3. tree(split=true)             -> Sapling-style organic branching oak tree + canopy
+#   4. stairs(style="spiral")       -> Archimesh spiral architectural staircase with helical handrail
+#   5. window_frame(split=true)     -> Archimesh multi-mullion window + clear PBR glass
+#   6. door_frame(open_deg=-38)     -> Archimesh hinged walnut panel door + brushed brass lever
+#   7. screw()                      -> Helical twisted bronze column sculpture
+#   8. array_curve()                -> 11 glowing golden lanterns swept along a 3D Bezier arch
+# 100% Watertight Solid Geometry | Exports to GLB, USDZ, FBX 7.4, STEP, STL, OBJ
+
+# ---- 1. Architectural Stone Courtyard & Gallery Wall (CSG Window & Door Cutouts) ----
+plaza = box(10.6, 8.6, 0.24, at=(0, 0, -0.12)) | mat("concrete", color=(0.76, 0.74, 0.70), rough=0.72)
+plaza_border = (box(10.8, 8.8, 0.18, at=(0, 0, -0.14)) - box(10.4, 8.4, 0.32, at=(0, 0, -0.14))) | mat("slate", color=(0.22, 0.24, 0.28), rough=0.52)
+
+# Rear pavilion wall with exact CSG openings (underscore helpers stay hidden!)
+_wall_raw = box(8.8, 0.22, 3.35, at=(0, 3.2, 1.675))
+_win_cut  = box(1.80, 0.50, 1.60, at=(-1.95, 3.2, 1.72))
+_door_cut = box(1.02, 0.50, 2.20, at=(0.55, 3.2, 1.10))
+gallery_wall = (_wall_raw - _win_cut - _door_cut) | mat("plaster", color=(0.92, 0.90, 0.86), rough=0.76)
+
+# Archimesh Window Assembly (Charcoal Frame + 3x2 Mullions + Sill + Clear PBR Glass)
+arch_win = window_frame(1.82, 1.62, 0.20, mullions_x=3, mullions_y=2, sill=true, split=true, at=(-1.95, 3.2, 0.92))
+
+# Archimesh Hinged Door Assembly (White Casing + 38-deg Ajar Walnut Leaf + Brass Lever)
+arch_door = door_frame(1.04, 2.22, 0.20, open_deg=-38, panels=2, split=true, at=(0.55, 3.2, 0.0))
+
+# ---- 2. Open Brushed-Titanium Geodesic Pavilion Dome (wireframe_solid Modifier) ----
+_dome_raw = icosphere(2.20, subdiv=1, at=(0.0, 0.2, 0.0)) | bisect((0, 0, -1), 0.0)
+geodesic_dome = _dome_raw | wireframe_solid(r=0.042, segs=8) | mat("titanium", color=(0.76, 0.80, 0.86), metal=0.92, rough=0.20)
+
+# ---- 3. Voronoi-Fractured Shattering Marble Monolith (Cell Fracture + 6-DOF Physics!) ----
+pedestal_center = cyl(0.92, 0.22, segs=32, at=(0.0, -0.15, 0.11)) | mat("slate", color=(0.18, 0.19, 0.23), rough=0.35)
+shards = box(0.90, 0.90, 1.50, at=(0.0, -0.15, 1.48)) | mat("marble", color=(0.93, 0.89, 0.82), rough=0.24, clearcoat=0.45) | voronoi_fracture(cells=12, seed=11, gap=0.008)
+drop(shards, bounce=0.25, friction=0.58, speed=(0.35, -0.45, 0.0), floor=0.0)
+
+# ---- 4. Archimesh Spiral Staircase with Helical Handrail ----
+spiral_stair = stairs(width=0.94, height=3.0, steps=14, style="spiral", rail=true, inner_r=0.18, at=(3.35, 1.35, 0.0)) | mat("oak", color=(0.64, 0.44, 0.24), rough=0.46)
+
+# ---- 5. Helical Bronze Twisted Sculpture (screw Modifier) ----
+screw_pedestal = box(1.15, 1.15, 0.34, at=(-3.35, -0.95, 0.17)) | mat("slate", color=(0.15, 0.16, 0.20), rough=0.30)
+helix_sculpture = screw([[0.22, -0.11], [0.48, -0.05], [0.50, 0.05], [0.22, 0.11]], turns=2.75, pitch=0.64, segs=28, scale_end=0.82, at=(-3.35, -0.95, 0.45)) | smooth(45) | mat("bronze", color=(0.84, 0.56, 0.26), metal=0.92, rough=0.20)
+
+# ---- 6. Curved Arch of Glowing Golden Lanterns (array_curve Modifier) ----
+lantern_path = bezier([[-4.2, -3.4, 0.45], [-2.2, -3.8, 3.65], [2.2, -3.8, 3.65], [4.2, -3.4, 0.45]], steps=32)
+lantern_arch = tube(lantern_path, r=0.032, segs=10) | mat("steel", color=(0.24, 0.26, 0.30), metal=0.86, rough=0.28)
+lantern_orbs = sphere(0.13, segs=16, rings=10) | array_curve(lantern_path, count=11, align=true, scale_end=0.85) | mat("gold", color=(1.0, 0.86, 0.44), metal=0.65, rough=0.16, emissive=(1.0, 0.78, 0.32), emission=2.6)
+
+# ---- 7. Sapling-Style Procedural Organic Oak Tree (tree Generator) ----
+oak_tree = tree(height=4.4, seed=17, depth=3, spread=0.68, leaf_scale=0.38, split=true, at=(-3.95, 2.05, 0.0))
+
+# ---- 8. Studio Lighting & Architectural Camera ----
+ground(color=(0.34, 0.39, 0.32), rough=0.88)
+light(pos=(6.0, -7.5, 9.0), color=(1.0, 0.96, 0.88), intensity=5.8, radius=1.8)
+light(pos=(-6.5, -5.0, 6.0), color=(0.76, 0.86, 1.0), intensity=2.5, radius=2.2)
+camera(at=(5.4, -9.8, 4.9), look=(-0.15, 0.55, 1.55), fov=40)

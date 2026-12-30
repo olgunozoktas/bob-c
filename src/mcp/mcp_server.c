@@ -549,6 +549,7 @@ static bobc_format_t detect_fmt_str(const char *fmt, const char *path) {
     if (strcmp(s, "dae") == 0) return BOBC_FMT_DAE;
     if (strcmp(s, "x3d") == 0) return BOBC_FMT_X3D;
     if (strcmp(s, "wrl") == 0) return BOBC_FMT_WRL;
+    if (strcmp(s, "fbx") == 0) return BOBC_FMT_FBX;
     if (strcmp(s, "svg") == 0) return BOBC_FMT_SVG;
     return BOBC_FMT_GLB;
 }

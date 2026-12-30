@@ -1580,12 +1580,35 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
                     snprintf(sp.target, sizeof(sp.target), "%s", it->u.str);
                     bobc_scene_add_drop(ev->scene, &sp);
                 } else if (it->kind == VAL_MESH && it->u.mesh) {
-                    for (uint32_t vi = ev->var_count; vi > 0; --vi) {
-                        if (ev->vars[vi - 1].val.kind == VAL_MESH && ev->vars[vi - 1].val.u.mesh == it->u.mesh) {
-                            snprintf(sp.target, sizeof(sp.target), "%s", ev->vars[vi - 1].name);
+                    bool bound = false;
+                    for (uint32_t vi = ev->var_count; vi > 0 && !bound; --vi) {
+                        const binding_t *vv = &ev->vars[vi - 1];
+                        if (vv->val.kind == VAL_MESH && vv->val.u.mesh == it->u.mesh) {
+                            snprintf(sp.target, sizeof(sp.target), "%s", vv->name);
                             bobc_scene_add_drop(ev->scene, &sp);
-                            break;
+                            bound = true;
+                        } else if (vv->val.kind == VAL_LIST && vv->is_part && !vv->consumed) {
+                            uint32_t midx = 0;
+                            for (uint32_t li = 0; li < vv->val.u.list.count; ++li) {
+                                const val_t *lit = &vv->val.u.list.items[li];
+                                if (lit->kind == VAL_MESH && lit->u.mesh) {
+                                    if (lit->u.mesh == it->u.mesh) {
+                                        snprintf(sp.target, sizeof(sp.target), "%s_%u", vv->name, midx);
+                                        bobc_scene_add_drop(ev->scene, &sp);
+                                        bound = true;
+                                        break;
+                                    }
+                                    midx++;
+                                }
+                            }
                         }
+                    }
+                    if (!bound) {
+                        char auto_name[64];
+                        snprintf(auto_name, sizeof(auto_name), "drop_shard_%zu", ev->scene->part_count);
+                        bobc_scene_set_part(ev->scene, auto_name, it->u.mesh, 0.0);
+                        snprintf(sp.target, sizeof(sp.target), "%s", auto_name);
+                        bobc_scene_add_drop(ev->scene, &sp);
                     }
                 }
             }
@@ -2288,6 +2311,191 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
         }
         if (parts) bobc_free(ev->ctx, parts, (size_t)count * sizeof(bobc_mesh_t *));
         return lst;
+    }
+    if (strcmp(name, "voronoi_fracture") == 0 || strcmp(name, "fracture") == 0) {
+        const val_t *mv = arg_get(&eff, 0, NULL, NULL);
+        if (!mv || mv->kind != VAL_MESH || !mv->u.mesh) return val_none();
+        int cells = (int)val_as_num(arg_get(&eff, 1, "cells", "n"), 12.0);
+        uint32_t seed = (uint32_t)val_as_num(arg_kw(&eff, "seed", NULL), 0.0);
+        double gap = val_as_num(arg_kw(&eff, "gap", NULL), 0.004);
+        double explode = val_as_num(arg_kw(&eff, "explode", NULL), 0.0);
+        bobc_mesh_t **shards = NULL;
+        uint32_t count = 0;
+        if (!bobc_op_voronoi_fracture(ev->ctx, mv->u.mesh, cells, seed, gap, explode, &shards, &count)) {
+            return val_none();
+        }
+        val_t lst; memset(&lst, 0, sizeof(lst)); lst.kind = VAL_LIST;
+        for (uint32_t i = 0; i < count; ++i) {
+            if (shards[i]) val_list_push(ev->ctx, &lst, val_mesh(shards[i]));
+        }
+        if (shards) bobc_free(ev->ctx, shards, (size_t)count * sizeof(bobc_mesh_t *));
+        return lst;
+    }
+    if (strcmp(name, "wireframe_solid") == 0 || strcmp(name, "wireframe") == 0) {
+        const val_t *mv = arg_get(&eff, 0, NULL, NULL);
+        if (!mv || mv->kind != VAL_MESH || !mv->u.mesh) return val_none();
+        double r = val_as_num(arg_get(&eff, 1, "r", "radius"), 0.02);
+        int segs = (int)val_as_num(arg_kw(&eff, "segs", NULL), 8.0);
+        const val_t *dv = arg_kw(&eff, "diagonals", "all_edges");
+        bool keep_diag = dv ? val_truthy(dv) : false;
+        return val_mesh(bobc_op_wireframe_solid(ev->ctx, mv->u.mesh, r, segs, keep_diag));
+    }
+    if (strcmp(name, "array_curve") == 0) {
+        const val_t *mv = arg_get(&eff, 0, NULL, NULL);
+        const val_t *pv = arg_get(&eff, 1, "path", "curve");
+        if (!mv || mv->kind != VAL_MESH || !mv->u.mesh || !pv || pv->kind != VAL_LIST || pv->u.list.count < 2) {
+            return val_none();
+        }
+        uint32_t pn = pv->u.list.count;
+        bobc_v3 *pts = (bobc_v3 *)bobc_alloc(ev->ctx, (size_t)pn * sizeof(bobc_v3));
+        if (!pts) return val_none();
+        uint32_t vn = 0;
+        for (uint32_t i = 0; i < pn; ++i) {
+            bobc_v3 p;
+            if (val_as_v3(&pv->u.list.items[i], &p)) pts[vn++] = p;
+        }
+        int count = (int)val_as_num(arg_get(&eff, 2, "count", "n"), 8.0);
+        const val_t *av = arg_kw(&eff, "align", NULL);
+        bool align = av ? val_truthy(av) : true;
+        double sc_end = val_as_num(arg_kw(&eff, "scale_end", NULL), 1.0);
+        double twist = val_as_num(arg_kw(&eff, "twist", "twist_deg"), 0.0);
+        bobc_mesh_t *res = (vn >= 2)
+            ? bobc_op_array_curve(ev->ctx, mv->u.mesh, pts, vn, count, align, sc_end, twist)
+            : NULL;
+        bobc_free(ev->ctx, pts, (size_t)pn * sizeof(bobc_v3));
+        return val_mesh(res);
+    }
+    if (strcmp(name, "screw") == 0) {
+        const val_t *pv = arg_get(&eff, 0, "profile", NULL);
+        if (!pv) return val_none();
+        double turns = val_as_num(arg_get(&eff, 1, "turns", NULL), 2.0);
+        double pitch = val_as_num(arg_get(&eff, 2, "pitch", NULL), 0.5);
+        int segs = (int)val_as_num(arg_kw(&eff, "segs", NULL), 32.0);
+        double sc_end = val_as_num(arg_kw(&eff, "scale_end", NULL), 1.0);
+        bobc_mesh_t *res = NULL;
+        if (pv->kind == VAL_SKETCH && pv->u.sketch && pv->u.sketch->loop_count > 0 && pv->u.sketch->loops[0].count >= 3) {
+            res = bobc_prim_screw(ev->ctx, pv->u.sketch->loops[0].pts, pv->u.sketch->loops[0].count, turns, pitch, segs, sc_end);
+        } else if (pv->kind == VAL_LIST && pv->u.list.count >= 3) {
+            uint32_t pn = pv->u.list.count;
+            bobc_v2 *pts = (bobc_v2 *)bobc_alloc(ev->ctx, (size_t)pn * sizeof(bobc_v2));
+            if (pts) {
+                uint32_t vn = 0;
+                for (uint32_t i = 0; i < pn; ++i) {
+                    const val_t *it = &pv->u.list.items[i];
+                    if (it->kind == VAL_LIST && it->u.list.count >= 2) {
+                        pts[vn++] = (bobc_v2){ val_as_num(&it->u.list.items[0], 0.0), val_as_num(&it->u.list.items[1], 0.0) };
+                    }
+                }
+                if (vn >= 3) res = bobc_prim_screw(ev->ctx, pts, vn, turns, pitch, segs, sc_end);
+                bobc_free(ev->ctx, pts, (size_t)pn * sizeof(bobc_v2));
+            }
+        }
+        return apply_placement(ev, res, &eff);
+    }
+    if (strcmp(name, "tree") == 0) {
+        double h = val_as_num(arg_get(&eff, 0, "height", "h"), 4.0);
+        uint32_t seed = (uint32_t)val_as_num(arg_kw(&eff, "seed", NULL), 1.0);
+        int depth = (int)val_as_num(arg_kw(&eff, "depth", NULL), 3.0);
+        double spread = val_as_num(arg_kw(&eff, "spread", NULL), 0.65);
+        double lsc = val_as_num(arg_kw(&eff, "leaf_scale", NULL), 0.36);
+        double tr = val_as_num(arg_kw(&eff, "trunk_r", NULL), 0.0);
+        const val_t *spv = arg_kw(&eff, "split", NULL);
+        bool do_split = spv ? val_truthy(spv) : false;
+        const val_t *ptv = arg_kw(&eff, "part", NULL);
+        const char *part_s = (ptv && ptv->kind == VAL_STR && ptv->u.str) ? ptv->u.str : "all";
+        bobc_mesh_t *trunk = NULL, *canopy = NULL;
+        if (!bobc_prim_tree(ev->ctx, h, seed, depth, spread, lsc, tr, &trunk, &canopy)) return val_none();
+        if (do_split) {
+            val_t lst; memset(&lst, 0, sizeof(lst)); lst.kind = VAL_LIST;
+            val_list_push(ev->ctx, &lst, apply_placement(ev, trunk, &eff));
+            val_list_push(ev->ctx, &lst, apply_placement(ev, canopy, &eff));
+            return lst;
+        }
+        if (strcmp(part_s, "trunk") == 0) {
+            bobc_mesh_release(canopy);
+            return apply_placement(ev, trunk, &eff);
+        }
+        if (strcmp(part_s, "canopy") == 0 || strcmp(part_s, "leaves") == 0) {
+            bobc_mesh_release(trunk);
+            return apply_placement(ev, canopy, &eff);
+        }
+        bobc_mesh_t *pair[2] = { trunk, canopy };
+        bobc_mesh_t *joined = bobc_op_join(ev->ctx, pair, 2u);
+        bobc_mesh_release(trunk);
+        bobc_mesh_release(canopy);
+        return apply_placement(ev, joined, &eff);
+    }
+    if (strcmp(name, "stairs") == 0) {
+        double w = val_as_num(arg_get(&eff, 0, "width", "w"), 1.2);
+        double h = val_as_num(arg_get(&eff, 1, "height", "h"), 3.0);
+        int steps = (int)val_as_num(arg_get(&eff, 2, "steps", "n"), 14.0);
+        const val_t *stv = arg_kw(&eff, "style", NULL);
+        int style = 0;
+        if (stv && stv->kind == VAL_STR && stv->u.str) {
+            if (strcmp(stv->u.str, "spiral") == 0) style = 1;
+            else if (strcmp(stv->u.str, "L") == 0 || strcmp(stv->u.str, "l") == 0) style = 2;
+        }
+        const val_t *rv = arg_kw(&eff, "rail", "railing");
+        bool rail = rv ? val_truthy(rv) : true;
+        double ir = val_as_num(arg_kw(&eff, "inner_r", NULL), 0.22);
+        return apply_placement(ev, bobc_prim_stairs(ev->ctx, w, h, steps, style, rail, ir), &eff);
+    }
+    if (strcmp(name, "window_frame") == 0) {
+        double w = val_as_num(arg_get(&eff, 0, "w", "width"), 1.2);
+        double h = val_as_num(arg_get(&eff, 1, "h", "height"), 1.5);
+        double d = val_as_num(arg_get(&eff, 2, "depth", "d"), 0.14);
+        int mx = (int)val_as_num(arg_kw(&eff, "mullions_x", "mx"), 2.0);
+        int my = (int)val_as_num(arg_kw(&eff, "mullions_y", "my"), 2.0);
+        const val_t *slv = arg_kw(&eff, "sill", NULL);
+        bool sill = slv ? val_truthy(slv) : true;
+        const val_t *spv = arg_kw(&eff, "split", NULL);
+        bool do_split = spv ? val_truthy(spv) : false;
+        const val_t *ptv = arg_kw(&eff, "part", NULL);
+        const char *part_s = (ptv && ptv->kind == VAL_STR && ptv->u.str) ? ptv->u.str : "all";
+        bobc_mesh_t *fr = NULL, *gl = NULL;
+        if (!bobc_prim_window_frame(ev->ctx, w, h, d, mx, my, sill, &fr, &gl)) return val_none();
+        if (do_split) {
+            val_t lst; memset(&lst, 0, sizeof(lst)); lst.kind = VAL_LIST;
+            val_list_push(ev->ctx, &lst, apply_placement(ev, fr, &eff));
+            val_list_push(ev->ctx, &lst, apply_placement(ev, gl, &eff));
+            return lst;
+        }
+        if (strcmp(part_s, "glass") == 0) { bobc_mesh_release(fr); return apply_placement(ev, gl, &eff); }
+        if (strcmp(part_s, "frame") == 0) { bobc_mesh_release(gl); return apply_placement(ev, fr, &eff); }
+        bobc_mesh_t *pair[2] = { fr, gl };
+        bobc_mesh_t *joined = bobc_op_join(ev->ctx, pair, 2u);
+        bobc_mesh_release(fr);
+        bobc_mesh_release(gl);
+        return apply_placement(ev, joined, &eff);
+    }
+    if (strcmp(name, "door_frame") == 0) {
+        double w = val_as_num(arg_get(&eff, 0, "w", "width"), 0.95);
+        double h = val_as_num(arg_get(&eff, 1, "h", "height"), 2.1);
+        double d = val_as_num(arg_get(&eff, 2, "depth", "d"), 0.14);
+        double odeg = val_as_num(arg_kw(&eff, "open_deg", "open"), 0.0);
+        int panels = (int)val_as_num(arg_kw(&eff, "panels", NULL), 2.0);
+        const val_t *spv = arg_kw(&eff, "split", NULL);
+        bool do_split = spv ? val_truthy(spv) : false;
+        const val_t *ptv = arg_kw(&eff, "part", NULL);
+        const char *part_s = (ptv && ptv->kind == VAL_STR && ptv->u.str) ? ptv->u.str : "all";
+        bobc_mesh_t *fr = NULL, *lf = NULL, *hd = NULL;
+        if (!bobc_prim_door_frame(ev->ctx, w, h, d, odeg, panels, &fr, &lf, &hd)) return val_none();
+        if (do_split) {
+            val_t lst; memset(&lst, 0, sizeof(lst)); lst.kind = VAL_LIST;
+            val_list_push(ev->ctx, &lst, apply_placement(ev, fr, &eff));
+            val_list_push(ev->ctx, &lst, apply_placement(ev, lf, &eff));
+            val_list_push(ev->ctx, &lst, apply_placement(ev, hd, &eff));
+            return lst;
+        }
+        if (strcmp(part_s, "frame") == 0) { bobc_mesh_release(lf); bobc_mesh_release(hd); return apply_placement(ev, fr, &eff); }
+        if (strcmp(part_s, "leaf") == 0) { bobc_mesh_release(fr); bobc_mesh_release(hd); return apply_placement(ev, lf, &eff); }
+        if (strcmp(part_s, "handle") == 0) { bobc_mesh_release(fr); bobc_mesh_release(lf); return apply_placement(ev, hd, &eff); }
+        bobc_mesh_t *tri[3] = { fr, lf, hd };
+        bobc_mesh_t *joined = bobc_op_join(ev->ctx, tri, 3u);
+        bobc_mesh_release(fr);
+        bobc_mesh_release(lf);
+        bobc_mesh_release(hd);
+        return apply_placement(ev, joined, &eff);
     }
     if (strcmp(name, "smooth") == 0 || strcmp(name, "flat") == 0) {
         const val_t *mv = arg_get(&eff, 0, NULL, NULL);

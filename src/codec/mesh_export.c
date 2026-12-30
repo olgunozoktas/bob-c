@@ -922,6 +922,187 @@ static bobc_status_t export_xml_mesh_fmt(const bobc_scene_t *scene, const bobc_e
     return w_str(w, "</library_geometries>\n</COLLADA>\n");
 }
 
+/* Autodesk FBX 7.4.0 ASCII Exporter (Unity, Unreal Engine 5, Blender, Maya, Godot ready) */
+static bobc_status_t export_fbx(const bobc_scene_t *scene, const bobc_export_opts_t *opts, bobc_writer_t *w) {
+    size_t sp = 0, ep = 0; get_part_range(scene, opts, &sp, &ep);
+    double to_cm = bobc_unit_to_meters(opts->has_unit_override ? opts->unit_override : scene->unit) * 100.0;
+    size_t nparts = 0;
+    for (size_t i = sp; i < ep; ++i) {
+        if (scene->parts[i].mesh && scene->parts[i].mesh->tri_count > 0) nparts++;
+    }
+
+    char buf[1024];
+    bobc_status_t st;
+    if ((st = w_str(w,
+        "; FBX 7.4.0 project file\n"
+        "; Exported by Bob-C (Zero-Dependency ISO C23 + Freestanding WASM Engine)\n"
+        "FBXHeaderExtension:  {\n"
+        "\tFBXHeaderVersion: 1003\n"
+        "\tFBXVersion: 7400\n"
+        "\tCreator: \"Bob-C Procedural 3D Engine\"\n"
+        "}\n"
+        "GlobalSettings:  {\n"
+        "\tVersion: 1000\n"
+        "\tProperties70:  {\n"
+        "\t\tP: \"UpAxis\", \"int\", \"Integer\", \"\",1\n"
+        "\t\tP: \"UpAxisSign\", \"int\", \"Integer\", \"\",1\n"
+        "\t\tP: \"FrontAxis\", \"int\", \"Integer\", \"\",2\n"
+        "\t\tP: \"FrontAxisSign\", \"int\", \"Integer\", \"\",1\n"
+        "\t\tP: \"CoordAxis\", \"int\", \"Integer\", \"\",0\n"
+        "\t\tP: \"CoordAxisSign\", \"int\", \"Integer\", \"\",1\n"
+        "\t\tP: \"UnitScaleFactor\", \"double\", \"Number\", \"\",1\n"
+        "\t}\n"
+        "}\n")) != BOBC_OK) return st;
+
+    snprintf(buf, sizeof(buf),
+        "Definitions:  {\n"
+        "\tVersion: 100\n"
+        "\tCount: %zu\n"
+        "\tObjectType: \"Geometry\" { Count: %zu }\n"
+        "\tObjectType: \"Model\" { Count: %zu }\n"
+        "\tObjectType: \"Material\" { Count: %zu }\n"
+        "}\n"
+        "Objects:  {\n", nparts * 3u, nparts, nparts, nparts);
+    if ((st = w_str(w, buf)) != BOBC_OK) return st;
+
+    for (size_t i = sp; i < ep; ++i) {
+        const bobc_mesh_t *m = scene->parts[i].mesh;
+        if (!m || m->tri_count == 0) continue;
+        unsigned long long gid = 100000ULL + (unsigned long long)i * 10ULL + 1ULL;
+        unsigned long long mid = 100000ULL + (unsigned long long)i * 10ULL + 2ULL;
+        unsigned long long tid = 100000ULL + (unsigned long long)i * 10ULL + 3ULL;
+        const char *pname = scene->parts[i].name[0] ? scene->parts[i].name : "part";
+
+        /* Geometry node (Y-up cm: x, z, -y) */
+        snprintf(buf, sizeof(buf),
+            "\tGeometry: %llu, \"Geometry::%s\", \"Mesh\" {\n"
+            "\t\tVertices: *%u {\n\t\t\ta: ", gid, pname, m->vert_count * 3u);
+        if ((st = w_str(w, buf)) != BOBC_OK) return st;
+        for (uint32_t v = 0; v < m->vert_count; ++v) {
+            snprintf(buf, sizeof(buf), "%s%.7g,%.7g,%.7g",
+                     v ? "," : "", m->vx[v] * to_cm, m->vz[v] * to_cm, -m->vy[v] * to_cm);
+            if ((st = w_str(w, buf)) != BOBC_OK) return st;
+        }
+        snprintf(buf, sizeof(buf), "\n\t\t}\n\t\tPolygonVertexIndex: *%u {\n\t\t\ta: ", m->tri_count * 3u);
+        if ((st = w_str(w, buf)) != BOBC_OK) return st;
+        for (uint32_t t = 0; t < m->tri_count; ++t) {
+            int c_xor = -(int)(m->i2[t] + 1u);
+            snprintf(buf, sizeof(buf), "%s%u,%u,%d", t ? "," : "", m->i0[t], m->i1[t], c_xor);
+            if ((st = w_str(w, buf)) != BOBC_OK) return st;
+        }
+        /* Normals (ByPolygonVertex) */
+        snprintf(buf, sizeof(buf),
+            "\n\t\t}\n"
+            "\t\tGeometryVersion: 124\n"
+            "\t\tLayerElementNormal: 0 {\n"
+            "\t\t\tVersion: 101\n"
+            "\t\t\tName: \"\"\n"
+            "\t\t\tMappingInformationType: \"ByPolygonVertex\"\n"
+            "\t\t\tReferenceInformationType: \"Direct\"\n"
+            "\t\t\tNormals: *%u {\n\t\t\t\ta: ", m->tri_count * 9u);
+        if ((st = w_str(w, buf)) != BOBC_OK) return st;
+        for (uint32_t t = 0; t < m->tri_count; ++t) {
+            uint32_t a = m->i0[t], b = m->i1[t], c = m->i2[t];
+            bobc_v3 pa = v3(m->vx[a], m->vz[a], -m->vy[a]);
+            bobc_v3 pb = v3(m->vx[b], m->vz[b], -m->vy[b]);
+            bobc_v3 pc = v3(m->vx[c], m->vz[c], -m->vy[c]);
+            bobc_v3 n = v3_norm(v3_cross(v3_sub(pb, pa), v3_sub(pc, pa)));
+            snprintf(buf, sizeof(buf), "%s%.5g,%.5g,%.5g,%.5g,%.5g,%.5g,%.5g,%.5g,%.5g",
+                     t ? "," : "", n.x, n.y, n.z, n.x, n.y, n.z, n.x, n.y, n.z);
+            if ((st = w_str(w, buf)) != BOBC_OK) return st;
+        }
+        /* UV channel */
+        snprintf(buf, sizeof(buf),
+            "\n\t\t\t}\n\t\t}\n"
+            "\t\tLayerElementUV: 0 {\n"
+            "\t\t\tVersion: 101\n"
+            "\t\t\tName: \"UVMap\"\n"
+            "\t\t\tMappingInformationType: \"ByPolygonVertex\"\n"
+            "\t\t\tReferenceInformationType: \"Direct\"\n"
+            "\t\t\tUV: *%u {\n\t\t\t\ta: ", m->tri_count * 6u);
+        if ((st = w_str(w, buf)) != BOBC_OK) return st;
+        for (uint32_t t = 0; t < m->tri_count; ++t) {
+            uint32_t idx[3] = { m->i0[t], m->i1[t], m->i2[t] };
+            for (int k = 0; k < 3; ++k) {
+                float u = m->uv_u ? m->uv_u[idx[k]] : (float)(m->vx[idx[k]] * 0.5 + 0.5);
+                float v = m->uv_v ? m->uv_v[idx[k]] : (float)(m->vy[idx[k]] * 0.5 + 0.5);
+                snprintf(buf, sizeof(buf), "%s%.5g,%.5g", (t == 0 && k == 0) ? "" : ",", (double)u, (double)v);
+                if ((st = w_str(w, buf)) != BOBC_OK) return st;
+            }
+        }
+        if ((st = w_str(w,
+            "\n\t\t\t}\n\t\t}\n"
+            "\t\tLayerElementMaterial: 0 {\n"
+            "\t\t\tVersion: 101\n"
+            "\t\t\tName: \"\"\n"
+            "\t\t\tMappingInformationType: \"AllSame\"\n"
+            "\t\t\tReferenceInformationType: \"IndexToDirect\"\n"
+            "\t\t\tMaterials: *1 { a: 0 }\n"
+            "\t\t}\n"
+            "\t\tLayer: 0 {\n"
+            "\t\t\tVersion: 100\n"
+            "\t\t\tLayerElement: { Type: \"LayerElementNormal\", TypedIndex: 0 }\n"
+            "\t\t\tLayerElement: { Type: \"LayerElementMaterial\", TypedIndex: 0 }\n"
+            "\t\t\tLayerElement: { Type: \"LayerElementUV\", TypedIndex: 0 }\n"
+            "\t\t}\n"
+            "\t}\n")) != BOBC_OK) return st;
+
+        /* Model node */
+        snprintf(buf, sizeof(buf),
+            "\tModel: %llu, \"Model::%s\", \"Mesh\" {\n"
+            "\t\tVersion: 232\n"
+            "\t\tProperties70:  {\n"
+            "\t\t\tP: \"Lcl Translation\", \"Lcl Translation\", \"\", \"A\",0,0,0\n"
+            "\t\t\tP: \"Lcl Rotation\", \"Lcl Rotation\", \"\", \"A\",0,0,0\n"
+            "\t\t\tP: \"Lcl Scaling\", \"Lcl Scaling\", \"\", \"A\",1,1,1\n"
+            "\t\t}\n"
+            "\t\tShading: T\n"
+            "\t\tCulling: \"CullingOff\"\n"
+            "\t}\n", mid, pname);
+        if ((st = w_str(w, buf)) != BOBC_OK) return st;
+
+        /* Material node */
+        double shininess = 2.0 + (1.0 - (double)m->mat.roughness) * 96.0;
+        double transp = (double)m->mat.transmission;
+        snprintf(buf, sizeof(buf),
+            "\tMaterial: %llu, \"Material::%s_mat\", \"\" {\n"
+            "\t\tVersion: 102\n"
+            "\t\tShadingModel: \"phong\"\n"
+            "\t\tProperties70:  {\n"
+            "\t\t\tP: \"DiffuseColor\", \"Color\", \"\", \"A\",%.5g,%.5g,%.5g\n"
+            "\t\t\tP: \"SpecularColor\", \"Color\", \"\", \"A\",%.5g,%.5g,%.5g\n"
+            "\t\t\tP: \"ShininessExponent\", \"Number\", \"\", \"A\",%.4g\n"
+            "\t\t\tP: \"Reflectivity\", \"Number\", \"\", \"A\",%.4g\n"
+            "\t\t\tP: \"EmissiveColor\", \"Color\", \"\", \"A\",%.5g,%.5g,%.5g\n"
+            "\t\t\tP: \"EmissiveFactor\", \"Number\", \"\", \"A\",%.4g\n"
+            "\t\t\tP: \"TransparencyFactor\", \"Number\", \"\", \"A\",%.4g\n"
+            "\t\t}\n"
+            "\t}\n",
+            tid, pname,
+            (double)m->mat.color[0], (double)m->mat.color[1], (double)m->mat.color[2],
+            (double)(0.2f + 0.8f * m->mat.metallic), (double)(0.2f + 0.8f * m->mat.metallic), (double)(0.2f + 0.8f * m->mat.metallic),
+            shininess, (double)m->mat.metallic,
+            (double)m->mat.emissive[0], (double)m->mat.emissive[1], (double)m->mat.emissive[2],
+            (double)m->mat.emission, transp);
+        if ((st = w_str(w, buf)) != BOBC_OK) return st;
+    }
+
+    if ((st = w_str(w, "}\nConnections:  {\n")) != BOBC_OK) return st;
+    for (size_t i = sp; i < ep; ++i) {
+        const bobc_mesh_t *m = scene->parts[i].mesh;
+        if (!m || m->tri_count == 0) continue;
+        unsigned long long gid = 100000ULL + (unsigned long long)i * 10ULL + 1ULL;
+        unsigned long long mid = 100000ULL + (unsigned long long)i * 10ULL + 2ULL;
+        unsigned long long tid = 100000ULL + (unsigned long long)i * 10ULL + 3ULL;
+        snprintf(buf, sizeof(buf),
+            "\tC: \"OO\",%llu,%llu\n"
+            "\tC: \"OO\",%llu,%llu\n"
+            "\tC: \"OO\",%llu,0\n", gid, mid, tid, mid, mid);
+        if ((st = w_str(w, buf)) != BOBC_OK) return st;
+    }
+    return w_str(w, "}\n");
+}
+
 bobc_status_t bobc_scene_export(
     bobc_ctx_t *ctx, const bobc_scene_t *scene, const bobc_export_opts_t *opts, bobc_writer_t *writer)
 {
@@ -939,6 +1120,7 @@ bobc_status_t bobc_scene_export(
         case BOBC_FMT_STEP:      return export_step(scene, &o, writer);
         case BOBC_FMT_USDA:      return export_usda(ctx, scene, &o, writer, false);
         case BOBC_FMT_USDZ:      return export_usda(ctx, scene, &o, writer, true);
+        case BOBC_FMT_FBX:       return export_fbx(scene, &o, writer);
         case BOBC_FMT_AMF:
         case BOBC_FMT_DAE:
         case BOBC_FMT_X3D:

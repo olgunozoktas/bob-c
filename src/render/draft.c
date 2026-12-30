@@ -110,13 +110,15 @@ static void render_viewport(
         uint8_t bg = opts->transparent ? 0 : (uint8_t)(238.0f - 44.0f * t);
         uint8_t bb = opts->transparent ? 0 : (uint8_t)(245.0f - 36.0f * t);
         uint8_t ba = opts->transparent ? 0 : 255u;
-        for (uint32_t x = cb->vx0; x < cb->vx0 + cb->vw; ++x) {
-            size_t idx = (size_t)y * full_w + x;
-            zbuf[idx] = 1e30f;
-            rgba[idx * 4 + 0] = br;
-            rgba[idx * 4 + 1] = bg;
-            rgba[idx * 4 + 2] = bb;
-            rgba[idx * 4 + 3] = ba;
+        uint8_t px4[4] = { br, bg, bb, ba };
+        uint32_t px32 = 0;
+        memcpy(&px32, px4, 4);
+        size_t row_off = (size_t)y * full_w + cb->vx0;
+        float *zrow = zbuf + row_off;
+        uint32_t *crow = (uint32_t *)(rgba + row_off * 4u);
+        for (uint32_t x = 0; x < cb->vw; ++x) {
+            zrow[x] = 1e30f;
+            crow[x] = px32;
         }
     }
 
@@ -138,6 +140,9 @@ static void render_viewport(
         float metal = m->mat.metallic;
         float rough = m->mat.roughness < 0.05f ? 0.05f : m->mat.roughness;
         float spec_pow = 4.0f + (1.0f - rough) * 96.0f;
+        bool cull_back = (opts->mode == BOBC_RENDER_DRAFT && alpha >= 0.99f && !m->mat.tex &&
+                          scene->parts[pi].report_valid && scene->parts[pi].report.watertight &&
+                          scene->parts[pi].report.volume > 1e-12);
 
         for (uint32_t ti = 0; ti < m->tri_count; ++ti) {
             uint32_t ia = m->i0[ti], ib = m->i1[ti], ic = m->i2[ti];
@@ -154,6 +159,13 @@ static void render_viewport(
 
             float area = edge_fn(ax, ay, bx, by, cx, cy);
             if (fabsf(area) < 1e-4f) continue;
+
+            /* Face normal & directional studio shading */
+            bobc_v3 n = v3_cross(v3_sub(pb, pa), v3_sub(pc, pa));
+            bobc_v3 cen = v3_mul(v3_add(pa, v3_add(pb, pc)), 1.0 / 3.0);
+            bobc_v3 view_dir = v3_sub(cb->eye, cen);
+            double ndv = v3_dot(n, view_dir);
+            if (cull_back && ndv < 0.0) continue;
 
             /* Ensure consistent positive area for edge tests */
             if (area < 0.0f) {
@@ -174,11 +186,9 @@ static void render_viewport(
             if (y0 < ymin_clip) y0 = ymin_clip;
             if (y1 > ymax_clip) y1 = ymax_clip;
 
-            /* Face normal & directional studio shading */
-            bobc_v3 n = v3_norm(v3_cross(v3_sub(pb, pa), v3_sub(pc, pa)));
-            bobc_v3 cen = v3_mul(v3_add(pa, v3_add(pb, pc)), 1.0 / 3.0);
-            bobc_v3 view_dir = v3_norm(v3_sub(cb->eye, cen));
-            if (v3_dot(n, view_dir) < 0.0) n = v3_neg(n);
+            n = v3_norm(n);
+            view_dir = v3_norm(view_dir);
+            if (ndv < 0.0) n = v3_neg(n);
 
             double ndl1 = v3_dot(n, key_dir);  if (ndl1 < 0.0) ndl1 = 0.0;
             double ndl2 = v3_dot(n, fill_dir); if (ndl2 < 0.0) ndl2 = 0.0;
@@ -207,14 +217,42 @@ static void render_viewport(
             uint8_t cr = f2u8(fr), cg = f2u8(fg), cb_u8 = f2u8(fb);
             float inv_area = 1.0f / area;
 
+            /* Incremental edge-function stepping: 3 adds per pixel instead of 9 muls + 12 subs! */
+            float dw0_dx = (cy - by), dw0_dy = (bx - cx);
+            float dw1_dx = (ay - cy), dw1_dy = (cx - ax);
+            float dw2_dx = (by - ay), dw2_dy = (ax - bx);
+            float fx0 = (float)x0 + 0.5f, fy0 = (float)y0 + 0.5f;
+            float w0_row = edge_fn(bx, by, cx, cy, fx0, fy0);
+            float w1_row = edge_fn(cx, cy, ax, ay, fx0, fy0);
+            float w2_row = edge_fn(ax, ay, bx, by, fx0, fy0);
+
+            if (opts->mode != BOBC_RENDER_WIRE && alpha >= 0.99f && !m->mat.tex) {
+                float dz_dx = (dw0_dx * az + dw1_dx * bz + dw2_dx * cz) * inv_area;
+                float dz_dy = (dw0_dy * az + dw1_dy * bz + dw2_dy * cz) * inv_area;
+                float z_row = (w0_row * az + w1_row * bz + w2_row * cz) * inv_area;
+                for (int py = y0; py <= y1; ++py) {
+                    size_t row = (size_t)py * full_w;
+                    float w0 = w0_row, w1 = w1_row, w2 = w2_row, z = z_row;
+                    for (int px = x0; px <= x1; ++px) {
+                        if (w0 >= 0.0f && w1 >= 0.0f && w2 >= 0.0f) {
+                            size_t idx = row + (size_t)px;
+                            if (z < zbuf[idx]) {
+                                zbuf[idx] = z;
+                                uint8_t *dst = rgba + idx * 4u;
+                                dst[0] = cr; dst[1] = cg; dst[2] = cb_u8; dst[3] = 255u;
+                            }
+                        }
+                        w0 += dw0_dx; w1 += dw1_dx; w2 += dw2_dx; z += dz_dx;
+                    }
+                    w0_row += dw0_dy; w1_row += dw1_dy; w2_row += dw2_dy; z_row += dz_dy;
+                }
+                continue;
+            }
+
             for (int py = y0; py <= y1; ++py) {
-                float fy = (float)py + 0.5f;
                 size_t row = (size_t)py * full_w;
-                for (int px = x0; px <= x1; ++px) {
-                    float fx = (float)px + 0.5f;
-                    float w0 = edge_fn(bx, by, cx, cy, fx, fy);
-                    float w1 = edge_fn(cx, cy, ax, ay, fx, fy);
-                    float w2 = edge_fn(ax, ay, bx, by, fx, fy);
+                float w0 = w0_row, w1 = w1_row, w2 = w2_row;
+                for (int px = x0; px <= x1; ++px, w0 += dw0_dx, w1 += dw1_dx, w2 += dw2_dx) {
                     if (w0 < 0.0f || w1 < 0.0f || w2 < 0.0f) continue;
 
                     float l0 = w0 * inv_area, l1 = w1 * inv_area, l2 = w2 * inv_area;
@@ -283,6 +321,7 @@ static void render_viewport(
                         }
                     }
                 }
+                w0_row += dw0_dy; w1_row += dw1_dy; w2_row += dw2_dy;
             }
         }
     }

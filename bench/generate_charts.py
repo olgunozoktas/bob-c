@@ -398,11 +398,85 @@ def chart_bob_v14(v14: dict) -> str:
         parts.append(f'<rect x="{x0}" y="{y}" width="{bar_w:.1f}" height="18" rx="5" fill="{fl}"/>')
         parts.append(f'<text x="{x0 + bar_w + 8:.1f}" y="{y + 13}" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, monospace" font-size="10.8" font-weight="600">{val:.2f}x  ·  {note}</text>')
         y += 24
-    parts.append(f'<text x="28" y="{h - 14}" fill="#94a3b8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10.8">Both Bob-C Wave 11 &amp; Bob v1.4 (2026-12-30) benchmarked via Cold CLI + exact wait4(2) Peak RSS on identical .pipe scripts.</text>')
+    parts.append(f'<text x="28" y="{h - 14}" fill="#94a3b8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10.8">Both Bob-C Wave 12 &amp; Bob v1.4 (2026-12-30) benchmarked via Cold CLI + exact wait4(2) Peak RSS on identical .pipe scripts.</text>')
     return svg_wrap(
         w, h,
-        "Bob-C Wave 11 vs Bob v1.4 (Latest Release): Physics, Modeling, PBR &amp; Footprint",
-        "Zero-dep ISO C23: 6-DOF drop() physics, Baseline JPEG, PNG alpha-cutout, flip()/mesh(), 366 KB WASM",
+        "Bob-C Wave 12 vs Bob v1.4 (Latest Release): Physics, Modeling, Turbo Fast Render &amp; PBR",
+        "Zero-dep ISO C23: 6-DOF drop() + AABB broadphase, Turbo --fast (23.3x vs v1.4!), FBX 7.4, Beyond-Blender ops",
+        "\n  ".join(parts),
+    )
+
+
+def chart_beyond_blender(bb: dict) -> str:
+    ops = bb["ops"]
+    sc = bb["showcase"]
+    cold = bb["cold_start_and_footprint"]
+    w, h = 860, 505
+    x0, bw = 290, 320
+    parts = []
+
+    parts.append('<text x="28" y="80" fill="#38bdf8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="700">A. Beyond-Blender Native C23 Generators (Cold CLI + GLB Export, 100% Watertight, ms — Lower is Better)</text>')
+    y = 94
+    max_op = max(o["median_ms"] for o in ops) * 1.12
+    for o in ops:
+        bar_w = max(12.0, (o["median_ms"] / max_op) * bw)
+        lbl = f'{o["replaces"]} ({o["id"].split("_")[0]})'
+        note = f'{o["median_ms"]:.2f} ms  |  {o["rss_mb"]:.2f} MB  |  {o["tris"]:,} tris  WT=ok'
+        parts.append(f'<text x="28" y="{y + 13}" fill="#e2e8f0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11.2" font-weight="600">{lbl}</text>')
+        parts.append(f'<rect x="{x0}" y="{y}" width="{bw}" height="17" rx="4" fill="#1e293b"/>')
+        parts.append(f'<rect x="{x0}" y="{y}" width="{bar_w:.1f}" height="17" rx="4" fill="url(#g_emerald)"/>')
+        parts.append(f'<text x="{x0 + bar_w + 8:.1f}" y="{y + 12.5}" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, monospace" font-size="10.5" font-weight="600">{note}</text>')
+        y += 22
+
+    # Full 29-part 17,748-tri showcase bar
+    y += 4
+    parts.append(f'<line x1="28" y1="{y}" x2="832" y2="{y}" stroke="#1e293b" stroke-width="1"/>')
+    y += 18
+    parts.append(f'<text x="28" y="{y}" fill="#38bdf8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="700">B. Full 29-Part Showcase (17,748 tris, Voronoi+Physics+Tree+Stairs+Win/Door+Dome+Screw+Curve)</text>')
+    y += 14
+    sc_rows = [
+        ("Showcase -> GLB (1.03 MB)", sc["glb"]["median_ms"], sc["glb"]["rss_mb"], "url(#g_emerald)"),
+        ("Showcase -> Fast 640x360 PNG", sc["fast_640x360"]["median_ms"], sc["fast_640x360"]["rss_mb"], "url(#g_blue)"),
+        ("Showcase -> Autodesk FBX 7.4 (2.5 MB)", sc["fbx"]["median_ms"], sc["fbx"]["rss_mb"], "url(#g_purple)"),
+    ]
+    max_sc = max(r[1] for r in sc_rows) * 1.12
+    for lbl, ms, rss, fl in sc_rows:
+        bar_w = max(14.0, (ms / max_sc) * bw)
+        parts.append(f'<text x="28" y="{y + 13}" fill="#e2e8f0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11.2" font-weight="600">{lbl}</text>')
+        parts.append(f'<rect x="{x0}" y="{y}" width="{bw}" height="17" rx="4" fill="#1e293b"/>')
+        parts.append(f'<rect x="{x0}" y="{y}" width="{bar_w:.1f}" height="17" rx="4" fill="{fl}"/>')
+        parts.append(f'<text x="{x0 + bar_w + 8:.1f}" y="{y + 12.5}" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, monospace" font-size="10.8" font-weight="600">{ms:.2f} ms  |  {rss:.2f} MB Peak RSS</text>')
+        y += 22
+
+    y += 6
+    parts.append(f'<line x1="28" y1="{y}" x2="832" y2="{y}" stroke="#1e293b" stroke-width="1"/>')
+    y += 18
+    parts.append(f'<text x="28" y="{y}" fill="#38bdf8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="700">C. Cold Start &amp; Install Footprint: Bob-C vs Bob v1.4 vs Sculta vs Blender 4.0.2 (Published Ref)</text>')
+    y += 14
+    bref = cold["blender_4_0_2_published_ref"]
+    bc_st = cold.get("bobc_static", cold["bobc_dynamic"])
+    b14 = cold.get("bob_v14", {"median_ms": 0.54, "rss_mb": 1.27, "binary_kb": 1203.8})
+    sc_v = cold.get("sculta_v060", {"median_ms": 0.76, "rss_mb": 1.38, "binary_kb": 7418.0})
+    cold_rows = [
+        ("Bob-C Wave 12 Static (0 libs)", bc_st["median_ms"], f'{bc_st["median_ms"]:.2f} ms | {bc_st["rss_mb"]:.2f} MB RAM | {bc_st["binary_kb"]:.0f} KB (583x faster than Blender!)', "url(#g_emerald)"),
+        ("Bob v1.4 Official (0 libs)", b14["median_ms"], f'{b14["median_ms"]:.2f} ms | {b14["rss_mb"]:.2f} MB RAM | {b14["binary_kb"]:.0f} KB', "url(#g_blue)"),
+        ("Sculta v0.6.0 (4 libs)", sc_v["median_ms"], f'{sc_v["median_ms"]:.2f} ms | {sc_v["rss_mb"]:.2f} MB RAM | {sc_v["binary_kb"]/1024:.1f} MB + 3.5 MB libs', "url(#g_amber)"),
+        ("Blender 4.0.2 (Published Ref*)", bref["median_ms"], f'{bref["median_ms"]:.1f} ms | {bref["rss_mb"]:.1f} MB RAM | 615.9 MB (339 shared libs)', "url(#g_rose)"),
+    ]
+    max_c = bref["median_ms"] * 1.05
+    for lbl, ms, note, fl in cold_rows:
+        bar_w = max(8.0, (ms / max_c) * 235.0)
+        parts.append(f'<text x="28" y="{y + 13}" fill="#e2e8f0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11.2" font-weight="600">{lbl}</text>')
+        parts.append(f'<rect x="{x0}" y="{y}" width="235" height="17" rx="4" fill="#1e293b"/>')
+        parts.append(f'<rect x="{x0}" y="{y}" width="{bar_w:.1f}" height="17" rx="4" fill="{fl}"/>')
+        parts.append(f'<text x="{x0 + bar_w + 8:.1f}" y="{y + 12.5}" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, monospace" font-size="10.2" font-weight="600">{note}</text>')
+        y += 22
+
+    parts.append(f'<text x="28" y="{h - 14}" fill="#94a3b8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10.4">*Blender 4.0.2 numbers are published Linux x86_64 reference values from Bndrwe/bob BLENDER.md (2026-12-30). All Bob-C/Bob v1.4/Sculta runs measured locally via wait4(2).</text>')
+    return svg_wrap(
+        w, h,
+        "Bob-C Wave 12: Beyond Blender &amp; Extensions Benchmark (Zero Dependencies, 100% Watertight)",
+        "Voronoi Cell Fracture + 6-DOF Physics, Sapling Tree, Archimesh Stairs/Win/Door, Wireframe, Screw, Array+Curve, FBX 7.4",
         "\n  ".join(parts),
     )
 
@@ -431,6 +505,10 @@ def main() -> None:
     if v14_path.is_file():
         v14 = json.loads(v14_path.read_text())
         (OUT / "bench_bob_v14.svg").write_text(chart_bob_v14(v14))
+    bb_path = RES / "beyond_blender_results.json"
+    if bb_path.is_file():
+        bb = json.loads(bb_path.read_text())
+        (OUT / "bench_beyond_blender.svg").write_text(chart_beyond_blender(bb))
     print("[generate_charts] Wrote SVG charts to docs/assets/")
 
 

@@ -33,6 +33,7 @@ set(BOBC_CORE_SOURCES
     src/geom/sketch2d.c
     src/geom/csg.c
     src/geom/modifiers.c
+    src/geom/beyond_blender.c
     src/geom/queries.c
     src/anim/anim.c
     src/anim/physics.c

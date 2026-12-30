@@ -474,6 +474,34 @@ bobc_mesh_t *bobc_op_move(bobc_ctx_t *ctx, const bobc_mesh_t *m, double dx, doub
 bobc_mesh_t *bobc_op_rot(bobc_ctx_t *ctx, const bobc_mesh_t *m, double rx, double ry, double rz, bobc_v3 origin);
 bobc_mesh_t *bobc_op_scale(bobc_ctx_t *ctx, const bobc_mesh_t *m, double sx, double sy, double sz);
 
+/* Beyond-Blender Procedural Generators & Modifiers (src/geom/beyond_blender.c) */
+bool bobc_op_voronoi_fracture(
+    bobc_ctx_t *ctx, const bobc_mesh_t *m, int cells, uint32_t seed,
+    double gap, double explode, bobc_mesh_t ***out_shards, uint32_t *out_count);
+bobc_mesh_t *bobc_op_wireframe_solid(
+    bobc_ctx_t *ctx, const bobc_mesh_t *m, double radius, int segs, bool keep_diagonals);
+bobc_mesh_t *bobc_op_array_curve(
+    bobc_ctx_t *ctx, const bobc_mesh_t *part, const bobc_v3 *path, uint32_t path_n,
+    int count, bool align, double scale_end, double twist_deg);
+bobc_mesh_t *bobc_prim_screw(
+    bobc_ctx_t *ctx, const bobc_v2 *prof, uint32_t prof_n,
+    double turns, double pitch, int segs, double scale_end);
+bool bobc_prim_tree(
+    bobc_ctx_t *ctx, double height, uint32_t seed, int depth,
+    double spread, double leaf_scale, double trunk_r,
+    bobc_mesh_t **out_trunk, bobc_mesh_t **out_canopy);
+bobc_mesh_t *bobc_prim_stairs(
+    bobc_ctx_t *ctx, double width, double height, int steps,
+    int style, bool rail, double inner_r);
+bool bobc_prim_window_frame(
+    bobc_ctx_t *ctx, double w, double h, double depth,
+    int mx, int my, bool sill,
+    bobc_mesh_t **out_frame, bobc_mesh_t **out_glass);
+bool bobc_prim_door_frame(
+    bobc_ctx_t *ctx, double w, double h, double depth,
+    double open_deg, int panels,
+    bobc_mesh_t **out_frame, bobc_mesh_t **out_leaf, bobc_mesh_t **out_handle);
+
 /* Spatial queries */
 double bobc_query_volume(const bobc_mesh_t *m);
 double bobc_query_clearance(const bobc_mesh_t *a, const bobc_mesh_t *b);

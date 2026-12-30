@@ -1,0 +1,168 @@
+{
+  "wave": 12,
+  "ops": [
+    {
+      "id": "voronoi_fracture_16",
+      "replaces": "Blender Cell Fracture",
+      "parts": 16,
+      "tris": 376,
+      "watertight": true,
+      "glb_kb": 36.6,
+      "median_ms": 8.93,
+      "min_ms": 8.88,
+      "rss_mb": 3.16
+    },
+    {
+      "id": "wireframe_geodesic",
+      "replaces": "Blender Wireframe Mod",
+      "parts": 1,
+      "tris": 4680,
+      "watertight": true,
+      "glb_kb": 302.3,
+      "median_ms": 5.85,
+      "min_ms": 5.75,
+      "rss_mb": 4.05
+    },
+    {
+      "id": "sapling_tree_oak",
+      "replaces": "Blender Sapling Tree Gen",
+      "parts": 2,
+      "tris": 7904,
+      "watertight": true,
+      "glb_kb": 325.4,
+      "median_ms": 6.74,
+      "min_ms": 6.56,
+      "rss_mb": 4.3
+    },
+    {
+      "id": "archimesh_spiral_stairs",
+      "replaces": "Blender Archimesh Stairs",
+      "parts": 1,
+      "tris": 1620,
+      "watertight": true,
+      "glb_kb": 107.4,
+      "median_ms": 3.54,
+      "min_ms": 3.42,
+      "rss_mb": 3.39
+    },
+    {
+      "id": "archimesh_window_door",
+      "replaces": "Blender Archimesh Win+Door",
+      "parts": 5,
+      "tris": 572,
+      "watertight": true,
+      "glb_kb": 46.3,
+      "median_ms": 3.17,
+      "min_ms": 2.99,
+      "rss_mb": 3.12
+    },
+    {
+      "id": "screw_helical_column",
+      "replaces": "Blender Screw Mod",
+      "parts": 1,
+      "tris": 772,
+      "watertight": true,
+      "glb_kb": 65.8,
+      "median_ms": 3.05,
+      "min_ms": 3.0,
+      "rss_mb": 3.34
+    },
+    {
+      "id": "array_curve_bezier",
+      "replaces": "Blender Array + Curve",
+      "parts": 1,
+      "tris": 4032,
+      "watertight": true,
+      "glb_kb": 290.7,
+      "median_ms": 4.46,
+      "min_ms": 4.39,
+      "rss_mb": 3.83
+    }
+  ],
+  "showcase": {
+    "parts": 29,
+    "tris": 17748,
+    "watertight": true,
+    "glb": {
+      "median_ms": 59.99,
+      "min_ms": 58.63,
+      "rss_mb": 6.43,
+      "size_kb": 1029.1
+    },
+    "fbx": {
+      "median_ms": 135.16,
+      "min_ms": 132.36,
+      "rss_mb": 6.41,
+      "size_kb": 2523.7
+    },
+    "fast_640x360": {
+      "median_ms": 69.23,
+      "min_ms": 67.36,
+      "rss_mb": 6.46
+    }
+  },
+  "glb_embedded_texture_import": {
+    "median_ms": 17.76,
+    "min_ms": 17.59,
+    "rss_mb": 3.89
+  },
+  "fast_render_640x360": {
+    "bobc_box_fast_640x360": {
+      "median_ms": 9.31,
+      "min_ms": 9.15,
+      "rss_mb": 4.75
+    },
+    "bobc_mac_fast_640x360": {
+      "median_ms": 19.39,
+      "min_ms": 19.18,
+      "rss_mb": 5.48
+    },
+    "bob_v14_box_fast_640x360": {
+      "median_ms": 210.73,
+      "min_ms": 203.81,
+      "rss_mb": 41.82
+    },
+    "sculta_box_480": {
+      "median_ms": 5.26,
+      "min_ms": 5.0,
+      "rss_mb": 5.45
+    }
+  },
+  "cold_start_and_footprint": {
+    "bobc_static": {
+      "median_ms": 0.57,
+      "min_ms": 0.54,
+      "rss_mb": 1.33,
+      "binary_kb": 909.9,
+      "shared_libs_mb": 0.0
+    },
+    "bobc_dynamic": {
+      "median_ms": 2.48,
+      "min_ms": 2.11,
+      "rss_mb": 2.22,
+      "binary_kb": 761.3
+    },
+    "bob_v14": {
+      "median_ms": 0.54,
+      "min_ms": 0.46,
+      "rss_mb": 1.27,
+      "binary_kb": 1203.8,
+      "shared_libs_mb": 0.0
+    },
+    "sculta_v060": {
+      "median_ms": 0.76,
+      "min_ms": 0.73,
+      "rss_mb": 1.38,
+      "binary_kb": 7418.0,
+      "shared_libs_mb": 3.5
+    },
+    "blender_4_0_2_published_ref": {
+      "median_ms": 332.1,
+      "rss_mb": 199.3,
+      "binary_kb": 79150.0,
+      "total_footprint_mb": 615.9,
+      "shared_libs_mb": 466.5,
+      "source": "Bndrwe/bob bench/results/BLENDER.md (2026-12-30, Blender 4.0.2 on Linux x86_64)"
+    }
+  }
+}
