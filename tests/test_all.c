@@ -964,6 +964,62 @@ static void test_phase7_gltf_skinning_and_tangents(void) {
     bobc_ctx_destroy(ctx);
 }
 
+static void test_phase8_orm_weathering_and_autofix(void) {
+    printf("[test] Phase 8 packed glTF 2.0 ORM weathering, PNG dedup & bobc_scene_autofix()...\n");
+    bobc_ctx_t *ctx = bobc_ctx_create(NULL, NULL);
+    assert(ctx != NULL);
+
+    /* Two parts with identical weathered material + floating Z=0.35 + anchor */
+    const char *src =
+        "piv = anchor(at=(0, 0, 0.55))\n"
+        "p1 = box(0.6, 0.6, 0.4) | move(-0.5, 0, 0.55) | pivot(0, 0, 0.55) | parent(\"piv\") | mat(color=(0.8, 0.3, 0.1), metallic=0.2, roughness=0.35, wear=0.45, dirt=0.50, grime=0.35, bump=0.02)\n"
+        "p2 = box(0.6, 0.6, 0.4) | move( 0.5, 0, 0.55) | pivot(0, 0, 0.55) | parent(\"piv\") | mat(color=(0.8, 0.3, 0.1), metallic=0.2, roughness=0.35, wear=0.45, dirt=0.50, grime=0.35, bump=0.02)\n";
+
+    bobc_doc_t *doc = bobc_doc_create(ctx);
+    bobc_eval_opts_t ev = bobc_eval_opts_default();
+    assert(bobc_doc_set_source(doc, src, strlen(src)) == BOBC_OK);
+    assert(bobc_doc_eval(doc, &ev, NULL) == BOBC_OK);
+    bobc_scene_t *scene = (bobc_scene_t *)bobc_doc_scene(doc);
+    assert(scene != NULL && bobc_scene_part_count(scene) == 3);
+    /* Before autofix: min_z == 0.35 */
+    assert(fabs(scene->parts[1].report.bbox_min[2] - 0.35) < 1e-4);
+
+    uint32_t rep_n = 0u;
+    double shift_z = 0.0;
+    assert(bobc_scene_autofix(ctx, scene, 0.006, &rep_n, &shift_z) == true);
+    assert(fabs(shift_z + 0.35) < 1e-4);
+    assert(fabs(scene->parts[1].report.bbox_min[2]) < 1e-6);
+    assert(fabs(scene->parts[2].report.bbox_min[2]) < 1e-6);
+    /* Anchor pivot shifted synchronously with meshes */
+    assert(fabs(scene->parts[0].mesh->custom_pivot[2] - 0.20) < 1e-4);
+
+    /* Export GLB and verify packed ORM, occlusion, normal, TANGENT & PNG deduplication (3 unique images, not 6!) */
+    mem_sink_t glb = {0};
+    bobc_writer_t gw = { &glb, mem_write_fn, 0, 0 };
+    bobc_export_opts_t eo = bobc_export_opts_default();
+    eo.format = BOBC_FMT_GLB;
+    eo.scene_all = true;
+    assert(bobc_scene_export(ctx, scene, &eo, &gw) == BOBC_OK);
+    uint32_t jlen = bobc_read_le32(glb.buf + 12);
+    char *jcopy = (char *)malloc((size_t)jlen + 1);
+    assert(jcopy != NULL);
+    memcpy(jcopy, glb.buf + 20, jlen);
+    jcopy[jlen] = '\0';
+    assert(strstr(jcopy, "\"baseColorTexture\":") != NULL);
+    assert(strstr(jcopy, "\"metallicRoughnessTexture\":{\"index\":1}") != NULL);
+    assert(strstr(jcopy, "\"occlusionTexture\":{\"index\":1,\"strength\":0.85}") != NULL);
+    assert(strstr(jcopy, "\"normalTexture\":{\"index\":2") != NULL);
+    assert(strstr(jcopy, "\"TANGENT\":") != NULL);
+    /* Exact deduplication: only 3 image entries for 2 identical weathered+bumped parts (no source:3!) */
+    assert(strstr(jcopy, "\"source\":2") != NULL);
+    assert(strstr(jcopy, "\"source\":3") == NULL);
+    free(jcopy);
+    free(glb.buf);
+
+    bobc_doc_destroy(doc);
+    bobc_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_first_milestone_and_error_recovery();
     test_kernel_closed_and_glb_bounds();
@@ -978,6 +1034,7 @@ int main(void) {
     test_phase4_khr_extensions_and_uvs();
     test_phase6_aniso_and_clear_glass();
     test_phase7_gltf_skinning_and_tangents();
+    test_phase8_orm_weathering_and_autofix();
     printf("ALL UNIT TESTS PASSED!\n");
     return 0;
 }

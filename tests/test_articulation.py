@@ -705,10 +705,89 @@ def check_skinned_glb(glb_path: Path):
           f"ground_y={b_boots[1]:.4f}m rest_err={max_rest_err:.1e}m stride={boot_stride:.3f}m wave={glove_wave:.3f}m TAN={tan_checked}")
 
 
+def check_rover_glb(glb_path: Path):
+    gltf, bin_data = parse_glb(glb_path)
+    nodes = gltf.get("nodes", [])
+    name_to_idx = {nd.get("name"): i for i, nd in enumerate(nodes)}
+    req_all = [
+        "chassis_hull", "suspension_rockers", "steer_fl", "steer_fr", "steer_rl", "steer_rr",
+        "wheel_fl", "wheel_fr", "wheel_ml", "wheel_mr", "wheel_rl", "wheel_rr",
+        "rim_fl", "rim_fr", "rim_ml", "rim_mr", "rim_rl", "rim_rr",
+        "mast_pedestal", "mast_yaw", "mast_pitch", "mastcam_head", "mastcam_lenses",
+    ]
+    for req in req_all:
+        assert req in name_to_idx, f"{glb_path}: missing rover node '{req}'"
+    for anc in ["steer_fl", "steer_fr", "steer_rl", "steer_rr", "mast_pitch"]:
+        assert "mesh" not in nodes[name_to_idx[anc]], f"{glb_path}: '{anc}' should be a pure anchor node"
+
+    # Verify packed ORM textures, occlusionTexture, normalTexture, TANGENT, KHR extensions & PNG dedup
+    orm_mats = 0
+    for mat in gltf.get("materials", []):
+        pbr = mat.get("pbrMetallicRoughness", {})
+        if "metallicRoughnessTexture" in pbr:
+            assert "occlusionTexture" in mat, f"{glb_path}: ORM mat '{mat.get('name')}' missing occlusionTexture"
+            assert mat["occlusionTexture"]["index"] == pbr["metallicRoughnessTexture"]["index"]
+            assert abs(pbr.get("metallicFactor", 0) - 1.0) < 1e-4
+            assert abs(pbr.get("roughnessFactor", 0) - 1.0) < 1e-4
+            orm_mats += 1
+    assert orm_mats >= 18, f"{glb_path}: expected >= 18 ORM weathered materials, got {orm_mats}"
+    images = gltf.get("images", [])
+    assert 6 <= len(images) <= 28, f"{glb_path}: PNG dedup expected 6..28 unique images (not 48+), got {len(images)}"
+    for idx, img in enumerate(images):
+        bv = gltf["bufferViews"][img["bufferView"]]
+        off = bv.get("byteOffset", 0)
+        assert bin_data[off:off + 8] == b"\x89PNG\r\n\x1a\n", f"{glb_path}: image[{idx}] invalid PNG magic"
+    exts = set(gltf.get("extensionsUsed", []))
+    for req_ext in ["KHR_materials_clearcoat", "KHR_materials_transmission", "KHR_materials_ior"]:
+        assert req_ext in exts, f"{glb_path}: missing {req_ext}"
+
+    # Verify TANGENT attribute on normal-mapped meshes
+    tan_count = 0
+    for mesh in gltf.get("meshes", []):
+        for prim in mesh.get("primitives", []):
+            mat = gltf["materials"][prim["material"]]
+            if "normalTexture" in mat:
+                assert "TANGENT" in prim["attributes"], f"{glb_path}: normal-mapped mesh '{mesh.get('name')}' missing TANGENT"
+                tan_count += 1
+    assert tan_count >= 12, f"{glb_path}: expected >= 12 TANGENT-equipped meshes, got {tan_count}"
+
+    # Exact ground seating across all 6 wheels
+    rest_x = compute_world_transforms(gltf)
+    wheels = ["wheel_fl", "wheel_fr", "wheel_ml", "wheel_mr", "wheel_rl", "wheel_rr"]
+    rest_v = {nm: get_node_world_verts(gltf, bin_data, rest_x[nm][0], rest_x[nm][2])
+              for nm in wheels + ["chassis_hull", "mastcam_head", "mastcam_lenses"]}
+    min_gy = min(bbox_and_center(rest_v[w])[0][1] for w in wheels)
+    max_gy = max(bbox_and_center(rest_v[w])[0][1] for w in wheels)
+    assert abs(min_gy) < 0.002 and abs(max_gy) < 0.002, f"{glb_path}: wheel ground Y range [{min_gy:.5f}, {max_gy:.5f}]"
+
+    # Verify embedded 12-channel 'rover_traverse' animation at t=1.0s (peak S-turn steer + mast scan + wheel roll)
+    posed_t, n_ch = verify_and_sample_animation(
+        gltf, bin_data, "rover_traverse", 1.0,
+        wheels + ["steer_fl", "steer_fr", "steer_rl", "steer_rr", "mast_yaw", "mast_pitch"],
+    )
+    assert n_ch == 12, f"{glb_path}: expected 12 animation channels, got {n_ch}"
+    assert max_vert_delta(rest_v["chassis_hull"], get_node_world_verts(gltf, bin_data, posed_t["chassis_hull"][0], posed_t["chassis_hull"][2])) == 0.0
+    for w in wheels:
+        p_drift = math.dist(mat4_point(rest_x[w][0], (0, 0, 0)), mat4_point(posed_t[w][0], (0, 0, 0)))
+        assert p_drift < 1e-5, f"{glb_path}: {w} axle drift {p_drift:.2e}"
+        w_move = max_vert_delta(rest_v[w], get_node_world_verts(gltf, bin_data, posed_t[w][0], posed_t[w][2]))
+        assert w_move > 0.20, f"{glb_path}: {w} did not roll enough ({w_move:.3f}m)"
+    mast_move = max_vert_delta(rest_v["mastcam_lenses"], get_node_world_verts(gltf, bin_data, posed_t["mastcam_lenses"][0], posed_t["mastcam_lenses"][2]))
+    assert mast_move > 0.05, f"{glb_path}: mastcam_lenses did not pan/tilt ({mast_move:.3f}m)"
+
+    total_tris = sum(
+        gltf["accessors"][p["indices"]]["count"] // 3
+        for m in gltf.get("meshes", [])
+        for p in m.get("primitives", [])
+    )
+    print(f"  [PASS] {glb_path.name:34s} nodes={len(nodes):2d} tris={total_tris:5d} "
+          f"ground_y={min_gy:.4f}m ORM={orm_mats} imgs={len(images)} TAN={tan_count} KHR={len(exts)} anim=rover_traverse({n_ch}ch) mast={mast_move:.3f}m")
+
+
 def main():
     args = sys.argv[1:]
     if not args:
-        print("usage: test_articulation.py [--tractor <glb...>] [--lamp <glb...>] [--robot <glb...>] [--espresso <glb...>] [--watch <glb...>] [--skinned <glb...>]")
+        print("usage: test_articulation.py [--tractor <glb...>] [--lamp <glb...>] [--robot <glb...>] [--espresso <glb...>] [--watch <glb...>] [--skinned <glb...>] [--rover <glb...>]")
         sys.exit(2)
     i = 0
     while i < len(args):
@@ -743,6 +822,11 @@ def main():
             i += 1
             while i < len(args) and not args[i].startswith("--"):
                 check_skinned_glb(Path(args[i]))
+                i += 1
+        elif args[i] == "--rover":
+            i += 1
+            while i < len(args) and not args[i].startswith("--"):
+                check_rover_glb(Path(args[i]))
                 i += 1
         else:
             check_tractor_glb(Path(args[i]))

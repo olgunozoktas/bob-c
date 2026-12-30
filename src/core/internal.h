@@ -618,6 +618,9 @@ bool bobc_scene_add_anim_track(
     bobc_scene_t *s, const char *clip, const char *target, bobc_anim_path_t path,
     const float *times, const double *vals3, uint32_t count, bool relative);
 void bobc_scene_solve_physics(bobc_scene_t *s, double sim_t, bool settle_still);
+bool bobc_scene_autofix(
+    bobc_ctx_t *ctx, bobc_scene_t *s, double ground_tol,
+    uint32_t *out_repaired, double *out_ground_shift);
 
 typedef struct bobc_override {
     char name[64];

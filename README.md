@@ -6,13 +6,13 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 > **Live Public Site, Animated glTF 2.0 + Skinned Character + QEM LOD Showcase & Browser Studio (Zero Node.js):**
-> - **[Interactive glTF 2.0 Skinned & Animated + QEM LOD Showcase](https://olgunozoktas.github.io/bob-c/live_showcase.html)** (play & scrub live **`walk_cycle`/`wave_hello` 17-bone glTF `skins[]`**, `clockwork_sweep`, `brew_cycle`, `pick_and_place`, `drive_turn` and toggle watertight `LOD0/LOD1/LOD2` live!)
+> - **[Interactive glTF 2.0 Skinned & Animated + QEM LOD Showcase](https://olgunozoktas.github.io/bob-c/live_showcase.html)** (play & scrub live **`rover_traverse` 12ch 6×6 Mars Rover (Baked ORM)**, **`walk_cycle`/`wave_hello` 17-bone glTF `skins[]`**, `clockwork_sweep`, `brew_cycle`, `pick_and_place`, `drive_turn` and toggle watertight `LOD0/LOD1/LOD2` live!)
 > - **[60 FPS Photorealistic PBR 3D WebGL Viewer](https://olgunozoktas.github.io/bob-c/viewer3d.html)** (orbit Mac Studio + Studio Display 5K, Modern Villa, A-Frame Cabin & Farm Game Pack with Cook-Torrance GGX PBR + IBL reflections!)
 > - **[Public Docs, 3D Gallery & Benchmark Charts](https://olgunozoktas.github.io/bob-c/showcase.html)**
 > - **[Interactive Freestanding WASM 3D Studio](https://olgunozoktas.github.io/bob-c/)** (edit `.pipe` code & export GLB/STL/OBJ/STEP locally in your browser!)
 
-**Bob-C** is a portable, zero-dependency **ISO C23** procedural 3D modeling, exact CSG boolean, CAD drafting, watertight Garland-Heckbert QEM LOD, hierarchical & **skeletal glTF 2.0 (`skins[]`, `JOINTS_0`, `WEIGHTS_0`, `TANGENT`, `animations[]`)**, game-asset export, and PBR CPU path-tracing engine that ships as:
-- A single **static musl CLI (`bobc`)** with **4 ultra-fast AI-agent control channels**: sandboxed **13-tool MCP** (incl. single-turn `batch` & 0–100 craftsmanship `audit`), zero-boilerplate **Shell NDJSON** (`bobc batch --root DIR`, **2.44 ms** median / **4.0 MB** RSS across 20 parametric variations), **Warm Loopback HTTP REST API + Live Preview** (`bobc serve`), and sub-ms **Static CLI**,
+**Bob-C** is a portable, zero-dependency **ISO C23** procedural 3D modeling, exact CSG boolean, CAD drafting, watertight Garland-Heckbert QEM LOD, hierarchical & **skeletal glTF 2.0 (`skins[]`, `JOINTS_0`, `WEIGHTS_0`, `TANGENT`, packed ORM `metallicRoughnessTexture` + `occlusionTexture`, content-deduplicated PNGs, `animations[]`)**, game-asset export, and PBR CPU path-tracing engine that ships as:
+- A single **static musl CLI (`bobc`)** with **4 ultra-fast AI-agent control channels**: sandboxed **13-tool MCP** (incl. single-turn `batch` & 0–100 craftsmanship `audit --fix` auto-repair/ground-seating), zero-boilerplate **Shell NDJSON** (`bobc batch --root DIR`, **2.48 ms** median / **3.7 MB** RSS across 20 parametric variations), **Warm Loopback HTTP REST API + Live Preview** (`bobc serve`), and sub-ms **Static CLI**,
 - An embeddable **C23 / C++20 static & shared library** (`libbobc.a` + `libbobc.so` / `libbobc.dylib` / `bobc.dll` + `include/bobc/bobc.h`) with zero-IPC bridges for **Blender, Unity, Unreal Engine, Godot 4, and Defold**,
 - **Freestanding WebAssembly** (`docs/bobc_simd128.wasm` & `docs/bobc_scalar.wasm` with verified **0 `v128` SIMD instructions** and **zero Node.js / npm / bundlers**).
 
@@ -20,9 +20,14 @@ Runs natively across **Linux (x86_64/ARM64)**, **macOS (Apple Silicon NEON + Int
 
 ---
 
-## Procedural 3D Showcase (Skinned Characters, Horology, Robotics, Vehicles, Architecture & Game Assets)
+## Procedural 3D Showcase (Aerospace, Skinned Characters, Horology, Robotics, Vehicles, Architecture & Game Assets)
 
-All hero assets below are written in pure `.pipe` code, pass **`bobc audit` 100/100** with **100% watertight (`WT=ok`)** manifold topology across `LOD0/LOD1/LOD2`, are PBR CPU path-traced by Bob-C (dual-lobe clearcoat, Burley/GGX anisotropic brushed metal, deterministic Fresnel sapphire refraction, aliasing-free procedural 3D fBm bump & weathering), and export native **glTF 2.0 `skins[]` + `TANGENT` + `animations[]` + `KHR_materials_{clearcoat,transmission,ior}`** for Blender, Unity, Unreal Engine, Godot & Defold:
+All hero assets below are written in pure `.pipe` code, pass **`bobc audit` 100/100** with **100% watertight (`WT=ok`)** manifold topology across `LOD0/LOD1/LOD2`, are PBR CPU path-traced by Bob-C (dual-lobe clearcoat, Burley/GGX anisotropic brushed metal, deterministic Fresnel sapphire refraction, aliasing-free procedural 3D fBm bump & weathering), and export native **glTF 2.0 `skins[]` + `TANGENT` + Packed ORM (`metallicRoughnessTexture`/`occlusionTexture`) + `animations[]` + `KHR_materials_{clearcoat,transmission,ior}`** for Blender, Unity, Unreal Engine, Godot & Defold:
+
+| [6×6 Mars Expedition Rover](deliverables/expedition_rover/expedition_rover.pipe) (`100/100`, `36 nodes`, `12ch rover_traverse`, `20 ORM`) | [Mastcam-Z Multi-Coated Optics Macro](deliverables/expedition_rover/expedition_rover.pipe) (`ior=1.52`, `clearcoat`, `ORM`) |
+| :---: | :---: |
+| ![6x6 Mars Expedition Rover PBR](docs/assets/rover_studio_pbr.png) | ![Mars Rover Mastcam-Z Optics Macro](docs/assets/rover_macro_mastcam.png) |
+| Rocker-bogie titanium suspension, 6 chevron wheels, 4-wheel counter-steer, gold Kapton MLI, MMRTG, baked ORM + PNG dedup & `rover_traverse` ([Live 3D + Animation](https://olgunozoktas.github.io/bob-c/live_showcase.html)) | Close-up of articulated pan/tilt Mastcam-Z turret: weathered aerospace housing, machined brass bezels, sapphire-coated sensors & clear `ior=1.52` lenses |
 
 | [Skinned EVA Astronaut Explorer](deliverables/astronaut_explorer/astronaut_explorer.pipe) (`100/100`, `17 joints`, `walk_cycle` + `wave_hello`) | [Luxury Chronograph Watch](deliverables/chronograph_watch/chronograph_watch.pipe) (`100/100`, `15 nodes`, `clockwork_sweep`) |
 | :---: | :---: |

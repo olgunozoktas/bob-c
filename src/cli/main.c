@@ -1272,15 +1272,21 @@ int main(int argc, char **argv) {
         return rc;
     }
 
-    /* ---- audit [--json] [--max-tris N] [--max-parts N] [--ground-tol M] [file|-] ---- */
+    /* ---- audit [--json] [--fix] [--out FILE] [--lod R1,R2] [--max-tris N] [--max-parts N] [--ground-tol M] [file|-] ---- */
     if (strcmp(cmd, "audit") == 0) {
         bool opt_json = false;
+        bool opt_fix = false;
         uint64_t max_tris = 50000u;
         uint32_t max_parts = 64u;
         double ground_tol = 0.006;
+        const char *out_path = NULL;
+        const char *lod_spec = NULL;
         const char *script = "-";
         for (int i = 2; i < argc; ++i) {
             if (strcmp(argv[i], "--json") == 0) opt_json = true;
+            else if (strcmp(argv[i], "--fix") == 0) opt_fix = true;
+            else if ((strcmp(argv[i], "--out") == 0 || strcmp(argv[i], "-o") == 0) && i + 1 < argc) out_path = argv[++i];
+            else if (strcmp(argv[i], "--lod") == 0 && i + 1 < argc) lod_spec = argv[++i];
             else if (strcmp(argv[i], "--max-tris") == 0 && i + 1 < argc) max_tris = (uint64_t)strtoull(argv[++i], NULL, 10);
             else if (strcmp(argv[i], "--max-parts") == 0 && i + 1 < argc) max_parts = (uint32_t)atoi(argv[++i]);
             else if (strcmp(argv[i], "--ground-tol") == 0 && i + 1 < argc) ground_tol = atof(argv[++i]);
@@ -1297,10 +1303,16 @@ int main(int argc, char **argv) {
             else fprintf(stderr, "AUDIT FAIL: eval failed\n");
             bobc_doc_destroy(doc); bobc_ctx_destroy(ctx); return 2;
         }
-        const bobc_scene_t *sc = bobc_doc_scene(doc);
+        bobc_scene_t *sc = (bobc_scene_t *)bobc_doc_scene(doc);
+        uint32_t repaired_parts = 0u;
+        double ground_shift_z = 0.0;
+        bool did_fix = false;
+        if (opt_fix) {
+            did_fix = bobc_scene_autofix(ctx, sc, ground_tol, &repaired_parts, &ground_shift_z);
+        }
         uint64_t total_tris = 0u;
         uint32_t mesh_parts = 0u, anchor_parts = 0u, open_parts = 0u, dangling_parents = 0u, dangling_anims = 0u;
-        uint32_t smooth_parts = 0u, clearcoat_parts = 0u, normal_parts = 0u;
+        uint32_t smooth_parts = 0u, clearcoat_parts = 0u, normal_parts = 0u, orm_parts = 0u;
         double min_z = 1e30, max_z = -1e30;
         for (size_t i = 0; i < sc->part_count; ++i) {
             const bobc_scene_part_t *pt = &sc->parts[i];
@@ -1321,6 +1333,7 @@ int main(int argc, char **argv) {
             if (m->smooth_shading) smooth_parts++;
             if (m->mat.clearcoat > 0.01f) clearcoat_parts++;
             if (m->mat.bump > 0.005f || m->mat.bump_tex) normal_parts++;
+            if (m->mat.wear > 0.01f || m->mat.dirt > 0.01f || m->mat.grime > 0.01f) orm_parts++;
             if (m->mat.color[3] > 0.01f) {
                 if (pt->report.bbox_min[2] < min_z) min_z = pt->report.bbox_min[2];
                 if (pt->report.bbox_max[2] > max_z) max_z = pt->report.bbox_max[2];
@@ -1352,24 +1365,51 @@ int main(int argc, char **argv) {
         if (score < 0) score = 0;
         bool passed = (mesh_parts > 0u && open_parts == 0u && dangling_parents == 0u && dangling_anims == 0u && ground_ok && budget_ok);
 
+        bool exported_ok = true;
+        if (out_path && out_path[0]) {
+            bobc_export_opts_t xopts = bobc_export_opts_default();
+            xopts.scene_all = true;
+            xopts.format = detect_format_ext(out_path);
+            export_cb_ctx_t ec = { ctx, sc, xopts, bobc_render_opts_default(), BOBC_FMT_PNG };
+            if (write_via_temp(out_path, export_mesh_cb, &ec) != BOBC_OK) {
+                exported_ok = false;
+            } else if (lod_spec && lod_spec[0]) {
+                lod_info_t lods[8];
+                int lod_n = 0;
+                if (export_lod_chain(ctx, sc, &xopts, out_path, lod_spec, lods, 8, &lod_n) != 0) {
+                    exported_ok = false;
+                }
+            }
+        }
+
         if (opt_json) {
-            printf("{\"ok\":true,\"passed\":%s,\"score\":%d,\"mesh_parts\":%u,\"anchors\":%u,\"total_tris\":%llu,"
+            printf("{\"ok\":%s,\"passed\":%s,\"score\":%d,\"mesh_parts\":%u,\"anchors\":%u,\"total_tris\":%llu,"
                    "\"watertight_all\":%s,\"open_parts\":%u,\"ground_z\":%.5f,\"ground_ok\":%s,"
                    "\"dangling_parents\":%u,\"anim_tracks\":%zu,\"dangling_anims\":%u,"
-                   "\"smooth_parts\":%u,\"clearcoat_parts\":%u,\"normal_map_parts\":%u,\"budget_ok\":%s}\n",
+                   "\"smooth_parts\":%u,\"clearcoat_parts\":%u,\"normal_map_parts\":%u,\"orm_parts\":%u,"
+                   "\"budget_ok\":%s,\"fixed\":%s,\"repaired_parts\":%u,\"ground_shift_z\":%.5f}\n",
+                   exported_ok ? "true" : "false",
                    passed ? "true" : "false", score, mesh_parts, anchor_parts, (unsigned long long)total_tris,
                    open_parts == 0u ? "true" : "false", open_parts, (mesh_parts ? min_z : 0.0), ground_ok ? "true" : "false",
                    dangling_parents, sc->anim_track_count, dangling_anims,
-                   smooth_parts, clearcoat_parts, normal_parts, budget_ok ? "true" : "false");
+                   smooth_parts, clearcoat_parts, normal_parts, orm_parts,
+                   budget_ok ? "true" : "false", did_fix ? "true" : "false", repaired_parts, ground_shift_z);
         } else {
-            printf("AUDIT %s | score=%d/100 | parts=%u(+%u anchors) tris=%llu | WT=%s | ground_z=%.4fm(%s) | anim_tracks=%zu | smooth=%u clearcoat=%u normMap=%u\n",
+            printf("AUDIT %s | score=%d/100 | parts=%u(+%u anchors) tris=%llu | WT=%s | ground_z=%.4fm(%s) | anim_tracks=%zu | smooth=%u clearcoat=%u normMap=%u orm=%u",
                    passed ? "PASS" : "FAIL", score, mesh_parts, anchor_parts, (unsigned long long)total_tris,
                    open_parts == 0u ? "ok" : "OPEN", (mesh_parts ? min_z : 0.0), ground_ok ? "ok" : "OFF",
-                   sc->anim_track_count, smooth_parts, clearcoat_parts, normal_parts);
+                   sc->anim_track_count, smooth_parts, clearcoat_parts, normal_parts, orm_parts);
+            if (opt_fix) {
+                printf(" | fix(repaired=%u, shift_z=%.4fm)", repaired_parts, ground_shift_z);
+            }
+            if (out_path && out_path[0]) {
+                printf(" | out=%s(%s)", out_path, exported_ok ? "ok" : "ERR");
+            }
+            printf("\n");
         }
         bobc_doc_destroy(doc);
         bobc_ctx_destroy(ctx);
-        return passed ? 0 : 2;
+        return (passed && exported_ok) ? 0 : 2;
     }
 
     /* ---- verify [--min-wall W] [--max-size XxYxZ] [--no-overlap] [--require-visible] [--max-overhang PCT] [--min-vol V] [--max-vol V] [--json] [file|-] ---- */

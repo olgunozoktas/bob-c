@@ -69,7 +69,7 @@ static const char SPEC_CLI[] =
 "            [--view quad|iso|front|right|top] [--mode draft|wire|section|pbr] [--scene] [--merge] [--spp N] [--size WxH] [--frames N] [--fps F]\n"
 "            [--max-mem MB] [--set k=v]... [--variant \"a=1;b=2\"]... [file|-]\n"
 "  bobc verify [--min-wall W] [--max-size XxYxZ] [--no-overlap] [--require-visible] [--max-overhang PCT] [--min-vol V] [--max-vol V] [--json] [file|-]\n"
-"  bobc audit [--max-tris N] [--max-parts N] [--ground-tol M] [--json] [file|-] (0-100 craftsmanship, WT, ground, hierarchy & animation gate)\n"
+"  bobc audit [--fix] [--out FILE] [--lod R1,R2] [--max-tris N] [--max-parts N] [--ground-tol M] [--json] [file|-] (0-100 craftsmanship & auto-fix gate)\n"
 "  bobc bom [--unit m|cm|mm|in|ft] [--density D] [--json] [file|-]\n"
 "  bobc diff [--json] OLD.pipe NEW.pipe\n"
 "  bobc sweep --param NAME --range MIN:MAX[:STEPS] [--target-vol V] [--part NAME] [--json] [file|-]\n"

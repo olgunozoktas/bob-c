@@ -1,0 +1,304 @@
+# Bob-C Phase 8 Hero Asset #9: Heavy Weathered 6x6 Mars Expedition Rover
+# Proves Phase 8 & full Bob-C engine capabilities on a production aerospace rover:
+#   - Packed glTF 2.0 ORM Weathering Baking: metallicRoughnessTexture + occlusionTexture +
+#     weathered albedo PNG + normalTexture + orthogonal VEC4 TANGENT
+#   - 6-Wheel Rocker-Bogie Titanium Suspension physically linking chassis to all 6 hubs
+#   - 4-Wheel Dual-Ackermann Counter-Steering (steer_fl/fr + steer_rl/rr) + 6 spinning wheels
+#   - Articulated Remote-Sensing Mastcam-Z Pan/Tilt Gimbal with clear ior=1.52 optical glass lenses
+#   - Brushed Anisotropic Titanium (aniso=0.72), Clearcoat Aerospace Panels & MMRTG Radiator
+#   - Embedded 12-channel glTF 2.0 'rover_traverse' animation clip + watertight QEM LOD0/1/2
+# Units: meters (Z-up, Forward = +Y, Ground = Z 0.0000m).
+
+world(top=(0.20, 0.28, 0.42), horizon=(0.82, 0.66, 0.54), bottom=(0.28, 0.18, 0.14), sun=(2.6, 2.2, 3.8), sun_strength=1.55)
+ground(color=(0.48, 0.33, 0.24), roughness=0.86, metallic=0.0)
+light("area", at=(3.6, 3.2, 3.4), look=(0.0, 0.0, 0.80), color=(1.0, 0.95, 0.86), power=36, size=2.4)
+light("area", at=(-3.4, 2.0, 2.4), look=(0.0, 0.0, 0.80), color=(0.76, 0.86, 1.0), power=16, size=2.2)
+light("area", at=(-1.0, -3.6, 2.5), look=(0.0, 0.0, 0.80), color=(1.0, 0.82, 0.66), power=14, size=1.8)
+
+# ==================== DIMENSIONS (Z-up, Forward = +Y, Exact Ground Z = 0.0000m) ====================
+r_wheel   = 0.268
+h_grouser = 0.014
+z_axle    = 0.282   # r_wheel + h_grouser -> outer grouser cleats seat cleanly on Z=0.0000m
+w_tire    = 0.248
+
+y_front    =  1.050
+y_mid      = -0.040
+y_rear     = -1.080
+x_track_fr =  0.880
+x_track_m  =  0.910
+
+# ==================== 1. WARM ELECTRONICS BOX (WEB) CHASSIS & WEATHERED PANELS ====================
+_web_main = box(1.16, 1.86, 0.44) | bevel("all", 0.042, 2) | move(0, 0.02, 0.78)
+_web_nose = box(0.90, 0.36, 0.34) | bevel("all", 0.036, 2) | move(0, 1.00, 0.76)
+_web_deck = box(1.10, 1.66, 0.08) | bevel("all", 0.018, 2) | move(0, 0.00, 1.03)
+
+chassis_hull = join(_web_main, _web_nose, _web_deck) \
+    | unwrap("box", scale=1.5) | smooth(34) | pivot(0, 0, 0.78) \
+    | mat(color=(0.88, 0.85, 0.79), metallic=0.14, roughness=0.34, clearcoat=0.42, wear=0.42, dirt=0.48, grime=0.32, bump=0.018)
+
+# High-visibility expedition orange nose fascia, side stripes & science bay hatch
+chassis_accent = join(
+    box(0.82, 0.055, 0.13) | bevel("all", 0.010, 1) | move(0, 1.18, 0.78),
+    box(0.042, 1.54, 0.095) | bevel("all", 0.008, 1) | move(-0.585, 0.02, 0.86),
+    box(0.042, 1.54, 0.095) | bevel("all", 0.008, 1) | move( 0.585, 0.02, 0.86),
+    box(0.24, 0.24, 0.04) | bevel("all", 0.008, 1) | move(-0.34, 0.64, 1.08)
+) | unwrap("box", scale=1.8) | smooth(32) | pivot(0, 0, 0.78) | parent("chassis_hull") \
+  | mat(color=(0.82, 0.30, 0.10), metallic=0.12, roughness=0.36, clearcoat=0.35, wear=0.48, dirt=0.42, grime=0.25, bump=0.015)
+
+# Gold Kapton MLI thermal foil side blankets & rear propellant pressure vessels
+kapton_blankets = join(
+    box(0.036, 1.32, 0.23) | bevel("all", 0.008, 1) | move(-0.582, -0.02, 0.69),
+    box(0.036, 1.32, 0.23) | bevel("all", 0.008, 1) | move( 0.582, -0.02, 0.69),
+    box(0.90, 0.040, 0.25) | bevel("all", 0.008, 1) | move(0, -0.92, 0.76),
+    cylinder(0.105, 0.22, 24) | rot(90, 0, 0) | move(-0.28, -0.98, 0.86),
+    cylinder(0.105, 0.22, 24) | rot(90, 0, 0) | move( 0.28, -0.98, 0.86)
+) | unwrap("box", scale=2.2) | smooth(36) | pivot(0, 0, 0.78) | parent("chassis_hull") \
+  | mat(color=(0.86, 0.64, 0.16), metallic=0.92, roughness=0.22, wear=0.22, dirt=0.30, grime=0.20, bump=0.032)
+
+# Underbelly skid plate, front brush bumper & rear angled MMRTG nuclear radiator
+_skid   = box(0.94, 1.60, 0.06) | bevel("all", 0.016, 1) | move(0, 0.02, 0.53)
+_bumper = join(
+    cylinder(0.028, 1.08, 20) | rot(0, 90, 0) | move(0, 1.25, 0.69),
+    cylinder(0.022, 0.22, 16) | rot(90, 0, 0) | move(-0.38, 1.15, 0.69),
+    cylinder(0.022, 0.22, 16) | rot(90, 0, 0) | move( 0.38, 1.15, 0.69)
+)
+_rtg_fins = (box(0.018, 0.36, 0.58) | radial(4, axis="z")) | rot(62, 0, 0) | move(0, -1.16, 0.88)
+_rtg_core = join(
+    cylinder(0.140, 0.66, 26) | rot(62, 0, 0) | move(0, -1.16, 0.88),
+    cylinder(0.120, 0.06, 24) | rot(62, 0, 0) | move(0, -1.46, 1.03),
+    _rtg_fins,
+    cylinder(0.030, 0.36, 16) | rot(65, 0, 0) | move(-0.22, -1.01, 0.81),
+    cylinder(0.030, 0.36, 16) | rot(65, 0, 0) | move( 0.22, -1.01, 0.81)
+)
+rtg_and_frame = join(_skid, _bumper, _rtg_core) \
+    | unwrap("box", scale=1.5) | smooth(32) | pivot(0, 0, 0.78) | parent("chassis_hull") \
+    | mat(color=(0.16, 0.18, 0.21), metallic=0.68, roughness=0.48, wear=0.28, dirt=0.38, grime=0.48, bump=0.020)
+
+# ==================== 2. SOLAR ARRAY DECK & HIGH-GAIN X-BAND COMMS DISH ====================
+solar_panels = join(
+    box(0.96, 0.70, 0.024) | bevel("all", 0.005, 1) | move(0, -0.32, 1.084),
+    box(0.38, 0.44, 0.024) | bevel("all", 0.005, 1) | move(-0.30, 0.30, 1.084)
+) | unwrap("box", scale=2.2) | pivot(0, 0, 0.78) | parent("chassis_hull") \
+  | mat(color=(0.07, 0.13, 0.26), metallic=0.28, roughness=0.10, clearcoat=0.88, bump=0.012)
+
+_dish_bowl = revolve([
+    (0.005, 0.000), (0.080, 0.010), (0.160, 0.034), (0.240, 0.074), (0.250, 0.082),
+    (0.240, 0.094), (0.155, 0.048), (0.065, 0.022), (0.005, 0.016)
+], segs=36) | rot(-38, 16, 0) | move(-0.32, -0.58, 1.32)
+_dish_ped = join(
+    cylinder(0.032, 0.26, 18) | move(-0.32, -0.58, 1.18),
+    cylinder(0.064, 0.04, 22) | move(-0.32, -0.58, 1.09),
+    cylinder(0.014, 0.20, 14) | rot(-38, 16, 0) | move(-0.27, -0.49, 1.43),
+    sphere(0.030, 18, 10) | move(-0.23, -0.42, 1.51)
+)
+_uhf = join(
+    cylinder(0.011, 0.62, 14) | move(0.38, -0.66, 1.38),
+    cylinder(0.040, 0.05, 18) | move(0.38, -0.66, 1.09),
+    sphere(0.020, 14, 8) | move(0.38, -0.66, 1.70)
+)
+comms_suite = join(_dish_bowl, _dish_ped, _uhf) \
+    | unwrap("cyl", scale=1.6) | smooth(40) | pivot(0, 0, 0.78) | parent("chassis_hull") \
+    | mat(color=(0.74, 0.76, 0.80), metallic=0.88, roughness=0.28, aniso=0.72, wear=0.30, dirt=0.34, grime=0.24, bump=0.014)
+
+# ==================== 3. FRONT LED HEADLIGHT PODS + REFRACTIVE GLASS LENSES ====================
+lamp_housings = join(
+    cylinder(0.070, 0.11, 22) | rot(90, 0, 0) | move(-0.30, 1.17, 0.80),
+    cylinder(0.070, 0.11, 22) | rot(90, 0, 0) | move( 0.30, 1.17, 0.80)
+) | smooth(36) | pivot(0, 0, 0.78) | parent("chassis_hull") \
+  | mat(color=(0.18, 0.20, 0.23), metallic=0.78, roughness=0.38, aniso=0.55)
+
+headlights_emit = join(
+    cylinder(0.048, 0.02, 22) | rot(90, 0, 0) | move(-0.30, 1.216, 0.80),
+    cylinder(0.048, 0.02, 22) | rot(90, 0, 0) | move( 0.30, 1.216, 0.80),
+    box(0.18, 0.02, 0.024) | move(0, 1.202, 0.82)
+) | pivot(0, 0, 0.78) | parent("chassis_hull") \
+  | mat(color=(1.0, 0.96, 0.86), emission=6.5, roughness=0.14)
+
+headlights_glass = join(
+    sphere(0.058, 22, 12) | scale(1.0, 0.32, 1.0) | move(-0.30, 1.228, 0.80),
+    sphere(0.058, 22, 12) | scale(1.0, 0.32, 1.0) | move( 0.30, 1.228, 0.80)
+) | smooth(45) | pivot(0, 0, 0.78) | parent("chassis_hull") \
+  | mat(color=(0.90, 0.96, 1.00), transmission=0.92, ior=1.52, roughness=0.025, clearcoat=0.90)
+
+# ==================== 4. 6-WHEEL ROCKER-BOGIE TITANIUM SUSPENSION ====================
+_rocker_l = join(
+    cylinder(0.068, 0.14, 22) | rot(0, 90, 0) | move(-0.61, 0.16, 0.72),
+    tube([(-0.64, 0.16, 0.72), (-0.78, 0.62, 0.69), (-x_track_fr, y_front, 0.60)], r=0.032, segs=16),
+    cylinder(0.048, 0.16, 18) | move(-x_track_fr, y_front, 0.58),
+    cylinder(0.030, 0.24, 16) | move(-x_track_fr, y_front, 0.42),
+    tube([(-0.64, 0.16, 0.72), (-0.76, -0.54, 0.60)], r=0.032, segs=16),
+    cylinder(0.056, 0.12, 20) | rot(0, 90, 0) | move(-0.76, -0.54, 0.60),
+    tube([(-0.76, -0.54, 0.60), (-0.82, y_mid, z_axle)], r=0.028, segs=16),
+    cylinder(0.044, 0.18, 18) | rot(0, 90, 0) | move(-0.83, y_mid, z_axle),
+    tube([(-0.76, -0.54, 0.60), (-x_track_fr, y_rear, 0.54)], r=0.028, segs=16),
+    cylinder(0.048, 0.15, 18) | move(-x_track_fr, y_rear, 0.53),
+    cylinder(0.030, 0.22, 16) | move(-x_track_fr, y_rear, 0.39)
+)
+_rocker_r = join(
+    cylinder(0.068, 0.14, 22) | rot(0, 90, 0) | move( 0.61, 0.16, 0.72),
+    tube([( 0.64, 0.16, 0.72), ( 0.78, 0.62, 0.69), ( x_track_fr, y_front, 0.60)], r=0.032, segs=16),
+    cylinder(0.048, 0.16, 18) | move( x_track_fr, y_front, 0.58),
+    cylinder(0.030, 0.24, 16) | move( x_track_fr, y_front, 0.42),
+    tube([( 0.64, 0.16, 0.72), ( 0.76, -0.54, 0.60)], r=0.032, segs=16),
+    cylinder(0.056, 0.12, 20) | rot(0, 90, 0) | move( 0.76, -0.54, 0.60),
+    tube([( 0.76, -0.54, 0.60), ( 0.82, y_mid, z_axle)], r=0.028, segs=16),
+    cylinder(0.044, 0.18, 18) | rot(0, 90, 0) | move( 0.83, y_mid, z_axle),
+    tube([( 0.76, -0.54, 0.60), ( x_track_fr, y_rear, 0.54)], r=0.028, segs=16),
+    cylinder(0.048, 0.15, 18) | move( x_track_fr, y_rear, 0.53),
+    cylinder(0.030, 0.22, 16) | move( x_track_fr, y_rear, 0.39)
+)
+_diff_bar = join(
+    cylinder(0.024, 1.24, 16) | rot(0, 90, 0) | move(0, 0.16, 1.12),
+    cylinder(0.042, 0.09, 18) | move(0, 0.16, 1.09),
+    cylinder(0.020, 0.40, 14) | move(-0.60, 0.16, 0.92),
+    cylinder(0.020, 0.40, 14) | move( 0.60, 0.16, 0.92)
+)
+
+suspension_rockers = join(_rocker_l, _rocker_r, _diff_bar) \
+    | unwrap("cyl", scale=1.8) | smooth(36) | pivot(0, 0, 0.78) | parent("chassis_hull") \
+    | mat(color=(0.62, 0.65, 0.69), metallic=0.88, roughness=0.30, aniso=0.72, wear=0.36, dirt=0.42, grime=0.32, bump=0.015)
+
+# ==================== 5. 6 CHEVRON-TREAD WHEELS + 4 STEERING ANCHORS ====================
+# Local wheel centered at (0,0,0), rolling axis = X, outer grouser radius = 0.268 + 0.014 = 0.282m == z_axle
+_w_drum = revolve([
+    (r_wheel - 0.036, -w_tire * 0.50),
+    (r_wheel,         -w_tire * 0.50),
+    (r_wheel,          w_tire * 0.50),
+    (r_wheel - 0.036,  w_tire * 0.50),
+    (r_wheel - 0.036, -w_tire * 0.50)
+], segs=32) | rot(0, 90, 0)
+_w_rings = join(
+    torus(r_wheel - 0.022, 0.022, 28, 12) | rot(0, 90, 0) | move( w_tire * 0.44, 0, 0),
+    torus(r_wheel - 0.022, 0.022, 28, 12) | rot(0, 90, 0) | move(-w_tire * 0.44, 0, 0)
+)
+_w_cleats = (box(w_tire * 0.92, 0.024, h_grouser * 2.0) | move(0, 0, r_wheel)) | radial(16, axis="x")
+_w_hub    = cylinder(0.092, w_tire * 0.78, 22) | rot(0, 90, 0)
+_w_spokes = (box(0.034, 0.032, r_wheel - 0.090) | move(0, 0, 0.160)) | radial(6, axis="x")
+_wheel_base = join(_w_drum, _w_rings, _w_cleats, _w_hub, _w_spokes) | unwrap("cyl", axis="x", scale=2.4) | smooth(32)
+
+# Brushed alloy outer hubcap ring + 6 lugs (separate metallic contrast)
+_rim_base_r = join(
+    torus(0.145, 0.016, 26, 10) | rot(0, 90, 0) | move( 0.088, 0, 0),
+    cylinder(0.056, 0.055, 20)  | rot(0, 90, 0) | move( 0.105, 0, 0),
+    (cylinder(0.010, 0.024, 10) | rot(0, 90, 0) | move( 0.114, 0, 0.038)) | radial(6, axis="x")
+) | smooth(36)
+_rim_base_l = _rim_base_r | rot(0, 0, 180)
+
+# 4 Steering Anchors (Front Ackermann + Rear Counter-Steer)
+steer_fl = anchor(at=(-x_track_fr, y_front, z_axle), parent="chassis_hull")
+steer_fr = anchor(at=( x_track_fr, y_front, z_axle), parent="chassis_hull")
+steer_rl = anchor(at=(-x_track_fr, y_rear,  z_axle), parent="chassis_hull")
+steer_rr = anchor(at=( x_track_fr, y_rear,  z_axle), parent="chassis_hull")
+
+wheel_fl = _wheel_base | move(-x_track_fr, y_front, z_axle) | pivot(-x_track_fr, y_front, z_axle) | parent("steer_fl") \
+    | mat(color=(0.16, 0.15, 0.16), metallic=0.24, roughness=0.76, wear=0.30, dirt=0.65, grime=0.48, bump=0.030)
+wheel_fr = _wheel_base | move( x_track_fr, y_front, z_axle) | pivot( x_track_fr, y_front, z_axle) | parent("steer_fr") \
+    | mat(color=(0.16, 0.15, 0.16), metallic=0.24, roughness=0.76, wear=0.30, dirt=0.65, grime=0.48, bump=0.030)
+wheel_ml = _wheel_base | move(-x_track_m,  y_mid,   z_axle) | pivot(-x_track_m,  y_mid,   z_axle) | parent("chassis_hull") \
+    | mat(color=(0.16, 0.15, 0.16), metallic=0.24, roughness=0.76, wear=0.30, dirt=0.65, grime=0.48, bump=0.030)
+wheel_mr = _wheel_base | move( x_track_m,  y_mid,   z_axle) | pivot( x_track_m,  y_mid,   z_axle) | parent("chassis_hull") \
+    | mat(color=(0.16, 0.15, 0.16), metallic=0.24, roughness=0.76, wear=0.30, dirt=0.65, grime=0.48, bump=0.030)
+wheel_rl = _wheel_base | move(-x_track_fr, y_rear,  z_axle) | pivot(-x_track_fr, y_rear,  z_axle) | parent("steer_rl") \
+    | mat(color=(0.16, 0.15, 0.16), metallic=0.24, roughness=0.76, wear=0.30, dirt=0.65, grime=0.48, bump=0.030)
+wheel_rr = _wheel_base | move( x_track_fr, y_rear,  z_axle) | pivot( x_track_fr, y_rear,  z_axle) | parent("steer_rr") \
+    | mat(color=(0.16, 0.15, 0.16), metallic=0.24, roughness=0.76, wear=0.30, dirt=0.65, grime=0.48, bump=0.030)
+
+rim_fl = _rim_base_l | move(-x_track_fr, y_front, z_axle) | pivot(-x_track_fr, y_front, z_axle) | parent("wheel_fl") \
+    | mat(color=(0.76, 0.78, 0.82), metallic=0.92, roughness=0.24, aniso=0.68, wear=0.35, dirt=0.42)
+rim_fr = _rim_base_r | move( x_track_fr, y_front, z_axle) | pivot( x_track_fr, y_front, z_axle) | parent("wheel_fr") \
+    | mat(color=(0.76, 0.78, 0.82), metallic=0.92, roughness=0.24, aniso=0.68, wear=0.35, dirt=0.42)
+rim_ml = _rim_base_l | move(-x_track_m,  y_mid,   z_axle) | pivot(-x_track_m,  y_mid,   z_axle) | parent("wheel_ml") \
+    | mat(color=(0.76, 0.78, 0.82), metallic=0.92, roughness=0.24, aniso=0.68, wear=0.35, dirt=0.42)
+rim_mr = _rim_base_r | move( x_track_m,  y_mid,   z_axle) | pivot( x_track_m,  y_mid,   z_axle) | parent("wheel_mr") \
+    | mat(color=(0.76, 0.78, 0.82), metallic=0.92, roughness=0.24, aniso=0.68, wear=0.35, dirt=0.42)
+rim_rl = _rim_base_l | move(-x_track_fr, y_rear,  z_axle) | pivot(-x_track_fr, y_rear,  z_axle) | parent("wheel_rl") \
+    | mat(color=(0.76, 0.78, 0.82), metallic=0.92, roughness=0.24, aniso=0.68, wear=0.35, dirt=0.42)
+rim_rr = _rim_base_r | move( x_track_fr, y_rear,  z_axle) | pivot( x_track_fr, y_rear,  z_axle) | parent("wheel_rr") \
+    | mat(color=(0.76, 0.78, 0.82), metallic=0.92, roughness=0.24, aniso=0.68, wear=0.35, dirt=0.42)
+
+# ==================== 6. ARTICULATED MASTCAM-Z TURRET (PAN/TILT + REFRACTIVE OPTICS) ====================
+mx = 0.280
+my = 0.680
+
+mast_pedestal = join(
+    cylinder(0.088, 0.06, 22) | move(mx, my, 1.09),
+    cylinder(0.044, 0.46, 22) | move(mx, my, 1.34),
+    cylinder(0.062, 0.08, 22) | move(mx, my, 1.56)
+) | unwrap("cyl", scale=1.6) | smooth(36) | pivot(mx, my, 1.09) | parent("chassis_hull") \
+  | mat(color=(0.64, 0.67, 0.71), metallic=0.88, roughness=0.28, aniso=0.72, wear=0.30, dirt=0.35)
+
+# Yaw gimbal yoke
+mast_yaw = join(
+    box(0.18, 0.080, 0.036) | bevel("all", 0.008, 1) | move(mx, my, 1.615),
+    box(0.030, 0.075, 0.13) | bevel("all", 0.006, 1) | move(mx - 0.085, my, 1.675),
+    box(0.030, 0.075, 0.13) | bevel("all", 0.006, 1) | move(mx + 0.085, my, 1.675)
+) | smooth(32) | pivot(mx, my, 1.615) | parent("chassis_hull") \
+  | mat(color=(0.20, 0.22, 0.26), metallic=0.76, roughness=0.40, aniso=0.55)
+
+mast_pitch = anchor(at=(mx, my, 1.715), parent="mast_yaw")
+
+# Iconic White SuperCam / Mastcam-Z Aerospace Sensor Head
+mastcam_head = join(
+    box(0.32, 0.22, 0.19) | bevel("all", 0.024, 2) | move(mx, my + 0.02, 1.735),
+    box(0.16, 0.16, 0.10) | bevel("all", 0.018, 2) | move(mx, my + 0.02, 1.855)
+) | unwrap("box", scale=1.8) | smooth(34) | pivot(mx, my, 1.715) | parent("mast_pitch") \
+  | mat(color=(0.90, 0.88, 0.83), metallic=0.12, roughness=0.30, clearcoat=0.48, wear=0.35, dirt=0.30, grime=0.20, bump=0.015)
+
+# Stereo camera barrels + SuperCam central aperture + anodized bezels
+mastcam_barrels = join(
+    cylinder(0.056, 0.09, 26) | rot(90, 0, 0) | move(mx,         my + 0.145, 1.745),
+    cylinder(0.034, 0.08, 22) | rot(90, 0, 0) | move(mx - 0.105, my + 0.140, 1.740),
+    cylinder(0.034, 0.08, 22) | rot(90, 0, 0) | move(mx + 0.105, my + 0.140, 1.740),
+    cylinder(0.018, 0.06, 18) | rot(90, 0, 0) | move(mx,         my + 0.105, 1.855)
+) | smooth(38) | pivot(mx, my, 1.715) | parent("mastcam_head") \
+  | mat(color=(0.14, 0.15, 0.18), metallic=0.80, roughness=0.34, aniso=0.55)
+
+mastcam_brass = join(
+    torus(0.052, 0.008, 26, 10) | rot(90, 0, 0) | move(mx,         my + 0.186, 1.745),
+    torus(0.030, 0.006, 22, 10) | rot(90, 0, 0) | move(mx - 0.105, my + 0.176, 1.740),
+    torus(0.030, 0.006, 22, 10) | rot(90, 0, 0) | move(mx + 0.105, my + 0.176, 1.740)
+) | smooth(38) | pivot(mx, my, 1.715) | parent("mastcam_head") \
+  | mat(color=(0.82, 0.62, 0.24), metallic=0.94, roughness=0.20, aniso=0.55)
+
+mastcam_laser = cylinder(0.013, 0.02, 16) | rot(90, 0, 0) | move(mx, my + 0.132, 1.855) \
+    | pivot(mx, my, 1.715) | parent("mastcam_head") \
+    | mat(color=(1.0, 0.18, 0.10), emission=5.5, roughness=0.12)
+
+mastcam_status = cylinder(0.011, 0.02, 16) | rot(90, 0, 0) | move(mx + 0.052, my + 0.102, 1.855) \
+    | pivot(mx, my, 1.715) | parent("mastcam_head") \
+    | mat(color=(0.14, 0.90, 1.0), emission=4.5, roughness=0.12)
+
+# Multi-coated sapphire optical sensor discs recessed right behind the refractive glass domes
+mastcam_optics = join(
+    cylinder(0.042, 0.012, 24) | rot(90, 0, 0) | move(mx,         my + 0.184, 1.745),
+    cylinder(0.024, 0.012, 20) | rot(90, 0, 0) | move(mx - 0.105, my + 0.175, 1.740),
+    cylinder(0.024, 0.012, 20) | rot(90, 0, 0) | move(mx + 0.105, my + 0.175, 1.740)
+) | smooth(38) | pivot(mx, my, 1.715) | parent("mastcam_head") \
+  | mat(color=(0.06, 0.18, 0.48), metallic=0.88, roughness=0.06, clearcoat=0.95)
+
+# Clear refractive glass optical domes (ior=1.52, transmission=0.92)
+mastcam_lenses = join(
+    sphere(0.046, 24, 14) | scale(1.0, 0.35, 1.0) | move(mx,         my + 0.188, 1.745),
+    sphere(0.027, 20, 12) | scale(1.0, 0.35, 1.0) | move(mx - 0.105, my + 0.179, 1.740),
+    sphere(0.027, 20, 12) | scale(1.0, 0.35, 1.0) | move(mx + 0.105, my + 0.179, 1.740)
+) | smooth(48) | pivot(mx, my, 1.715) | parent("mastcam_head") \
+  | mat(color=(0.86, 0.95, 1.00), transmission=0.92, ior=1.52, roughness=0.02, clearcoat=0.92)
+
+# ==================== 7. 12-CHANNEL GLTF 2.0 ANIMATION: 'rover_traverse' ====================
+# All 6 wheels rolling forward (-360 deg around X)
+anim_track("wheel_fl", clip="rover_traverse", rot=[(0.0, (0, 0, 0)), (4.0, (-360, 0, 0))])
+anim_track("wheel_fr", clip="rover_traverse", rot=[(0.0, (0, 0, 0)), (4.0, (-360, 0, 0))])
+anim_track("wheel_ml", clip="rover_traverse", rot=[(0.0, (0, 0, 0)), (4.0, (-360, 0, 0))])
+anim_track("wheel_mr", clip="rover_traverse", rot=[(0.0, (0, 0, 0)), (4.0, (-360, 0, 0))])
+anim_track("wheel_rl", clip="rover_traverse", rot=[(0.0, (0, 0, 0)), (4.0, (-360, 0, 0))])
+anim_track("wheel_rr", clip="rover_traverse", rot=[(0.0, (0, 0, 0)), (4.0, (-360, 0, 0))])
+
+# 4-wheel counter-steering S-curve (front +/-18 deg, rear -/+10 deg)
+anim_track("steer_fl", clip="rover_traverse", rot=[(0.0, (0, 0, 0)), (1.0, (0, 0, 18)), (3.0, (0, 0, -18)), (4.0, (0, 0, 0))])
+anim_track("steer_fr", clip="rover_traverse", rot=[(0.0, (0, 0, 0)), (1.0, (0, 0, 18)), (3.0, (0, 0, -18)), (4.0, (0, 0, 0))])
+anim_track("steer_rl", clip="rover_traverse", rot=[(0.0, (0, 0, 0)), (1.0, (0, 0, -10)), (3.0, (0, 0, 10)), (4.0, (0, 0, 0))])
+anim_track("steer_rr", clip="rover_traverse", rot=[(0.0, (0, 0, 0)), (1.0, (0, 0, -10)), (3.0, (0, 0, 10)), (4.0, (0, 0, 0))])
+
+# Mastcam-Z stereo turret scanning terrain
+anim_track("mast_yaw",   clip="rover_traverse", rot=[(0.0, (0, 0, 0)), (1.2, (0, 0, 42)), (2.8, (0, 0, -36)), (4.0, (0, 0, 0))])
+anim_track("mast_pitch", clip="rover_traverse", rot=[(0.0, (0, 0, 0)), (1.0, (-14, 0, 0)), (2.6, (10, 0, 0)), (4.0, (0, 0, 0))])

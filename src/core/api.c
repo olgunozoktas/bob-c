@@ -195,6 +195,108 @@ bool bobc_scene_del_part(bobc_scene_t *s, const char *name) {
     return false;
 }
 
+bool bobc_scene_autofix(
+    bobc_ctx_t *ctx, bobc_scene_t *s, double ground_tol,
+    uint32_t *out_repaired, double *out_ground_shift)
+{
+    if (out_repaired) *out_repaired = 0u;
+    if (out_ground_shift) *out_ground_shift = 0.0;
+    if (!ctx || !s || s->part_count == 0u) return false;
+
+    uint32_t repaired = 0u;
+    bobc_part_report_t rep;
+
+    /* Pass 1: repair any non-watertight mesh parts in place */
+    for (size_t i = 0; i < s->part_count; ++i) {
+        bobc_scene_part_t *pt = &s->parts[i];
+        bobc_mesh_t *m = pt->mesh;
+        if (!m || m->tri_count == 0u) continue;
+        bobc_scene_part_report(s, i, &rep);
+        if (!pt->report.watertight) {
+            bobc_mesh_t *fixed = bobc_op_repair(ctx, m, 1e-6);
+            if (fixed) {
+                bobc_mesh_release(m);
+                pt->mesh = fixed;
+                pt->report_valid = false;
+                bobc_scene_part_report(s, i, &rep);
+                repaired++;
+            }
+        }
+    }
+
+    /* Pass 2: compute exact solid ground contact min_z and seat to z=0 if outside tolerance */
+    uint32_t mesh_parts = 0u;
+    double min_z = 1e30;
+    for (size_t i = 0; i < s->part_count; ++i) {
+        bobc_scene_part_t *pt = &s->parts[i];
+        const bobc_mesh_t *m = pt->mesh;
+        if (!m || m->tri_count == 0u) continue;
+        bobc_scene_part_report(s, i, &rep);
+        mesh_parts++;
+        if (m->mat.color[3] > 0.01f && pt->report.bbox_min[2] < min_z) {
+            min_z = pt->report.bbox_min[2];
+        }
+    }
+
+    double dz = 0.0;
+    if (mesh_parts > 0u && min_z < 1e29 && fabs(min_z) > ground_tol) {
+        dz = -min_z;
+        bobc_rig_t *shifted_rigs[64];
+        size_t shifted_rig_count = 0u;
+
+        for (size_t i = 0; i < s->part_count; ++i) {
+            bobc_scene_part_t *pt = &s->parts[i];
+            bobc_mesh_t *m = pt->mesh;
+            if (!m) continue;
+            if (m->refcount > 1u) {
+                bobc_mesh_t *cp = bobc_mesh_clone(m);
+                if (!cp) continue;
+                bobc_mesh_release(m);
+                pt->mesh = cp;
+                m = cp;
+            }
+            for (uint32_t v = 0; v < m->vert_count; ++v) {
+                m->vz[v] += dz;
+            }
+            if (m->has_custom_pivot || m->is_anchor) {
+                m->custom_pivot[2] += dz;
+            }
+            if (m->bound_rig) {
+                bool seen = false;
+                for (size_t r = 0; r < shifted_rig_count; ++r) {
+                    if (shifted_rigs[r] == m->bound_rig) { seen = true; break; }
+                }
+                if (!seen) {
+                    if (shifted_rig_count < 64u) shifted_rigs[shifted_rig_count++] = m->bound_rig;
+                    for (uint32_t b = 0; b < m->bound_rig->bone_count; ++b) {
+                        m->bound_rig->bones[b].head[2] += dz;
+                        m->bound_rig->bones[b].tail[2] += dz;
+                        m->bound_rig->bones[b].posed_head[2] += dz;
+                        m->bound_rig->bones[b].posed_tail[2] += dz;
+                    }
+                    m->bound_rig->root_move[2] += dz;
+                }
+            }
+            bobc_mesh_update_bbox(m);
+            pt->report_valid = false;
+            bobc_scene_part_report(s, i, &rep);
+        }
+
+        for (size_t ai = 0; ai < s->anim_track_count; ++ai) {
+            bobc_anim_track_t *tr = &s->anim_tracks[ai];
+            if (!tr->relative && tr->path == BOBC_ANIM_PATH_TRANSLATION && tr->vals) {
+                for (uint32_t k = 0; k < tr->count; ++k) {
+                    tr->vals[(size_t)k * 3u + 2u] += dz;
+                }
+            }
+        }
+    }
+
+    if (out_repaired) *out_repaired = repaired;
+    if (out_ground_shift) *out_ground_shift = dz;
+    return (repaired > 0u || fabs(dz) > 0.0);
+}
+
 /* =========================================================================
  * Document Lifecycle & Revisioned Edits
  * ========================================================================= */

@@ -151,8 +151,13 @@ static double glb_tile_fbm(double u, double v, int base_period) {
     return sum;
 }
 
+static bool glb_has_weathering(const bobc_material_t *mat) {
+    return mat && (mat->wear > 0.01f || mat->dirt > 0.01f || mat->grime > 0.01f);
+}
+
 static bool glb_bake_procedural_albedo_png(bobc_ctx_t *ctx, const bobc_material_t *mat, bobc_buf_t *out_png) {
-    if (!ctx || !mat || mat->shader == BOBC_SHADER_NONE) return false;
+    bool has_w = glb_has_weathering(mat);
+    if (!ctx || !mat || (mat->shader == BOBC_SHADER_NONE && !has_w)) return false;
     const uint32_t W = 128u, H = 128u;
     uint8_t *rgba = (uint8_t *)bobc_alloc(ctx, (size_t)W * (size_t)H * 4u);
     if (!rgba) return false;
@@ -162,54 +167,124 @@ static bool glb_bake_procedural_albedo_png(bobc_ctx_t *ctx, const bobc_material_
         double v = ((double)y + 0.5) / (double)H;
         for (uint32_t x = 0; x < W; ++x) {
             double u = ((double)x + 0.5) / (double)W;
-            double t = 0.5;
-            switch (mat->shader) {
-                case BOBC_SHADER_CHECKER: {
-                    int cx = (int)floor(u * (double)per), cy = (int)floor(v * (double)per);
-                    t = ((cx + cy) & 1) ? 1.0 : 0.0;
-                    break;
+            double r = mat->color[0], g = mat->color[1], b = mat->color[2];
+            if (mat->shader != BOBC_SHADER_NONE) {
+                double t = 0.5;
+                switch (mat->shader) {
+                    case BOBC_SHADER_CHECKER: {
+                        int cx = (int)floor(u * (double)per), cy = (int)floor(v * (double)per);
+                        t = ((cx + cy) & 1) ? 1.0 : 0.0;
+                        break;
+                    }
+                    case BOBC_SHADER_NOISE:
+                        t = glb_tile_fbm(u, v, per);
+                        break;
+                    case BOBC_SHADER_MARBLE:
+                        t = 0.5 + 0.5 * sin(2.0 * BOBC_PI * (u * (double)per + 1.8 * glb_tile_fbm(u, v, per)));
+                        break;
+                    case BOBC_SHADER_WOOD: {
+                        double n = glb_tile_fbm(u, v, per);
+                        double rings = (u * (double)per + 0.65 * n);
+                        t = rings - floor(rings);
+                        break;
+                    }
+                    case BOBC_SHADER_GRADIENT:
+                        t = v;
+                        break;
+                    case BOBC_SHADER_BRICK: {
+                        int row = (int)floor(v * (double)per);
+                        double bx = u * (double)per + ((row & 1) ? 0.5 : 0.0);
+                        double fx = bx - floor(bx), fy = (v * (double)per) - floor(v * (double)per);
+                        t = (fx < 0.06 || fy < 0.08) ? 1.0 : 0.15 * glb_tile_noise(u, v, per * 2);
+                        break;
+                    }
+                    case BOBC_SHADER_STRIPES:
+                        t = ((int)floor(u * (double)per * 2.0) & 1) ? 1.0 : 0.0;
+                        break;
+                    case BOBC_SHADER_WAVE:
+                    case BOBC_SHADER_RIPPLE:
+                        t = 0.5 + 0.5 * sin(2.0 * BOBC_PI * (u * (double)per + 0.35 * sin(2.0 * BOBC_PI * v * (double)per)));
+                        break;
+                    default:
+                        t = glb_tile_fbm(u, v, per);
+                        break;
                 }
-                case BOBC_SHADER_NOISE:
-                    t = glb_tile_fbm(u, v, per);
-                    break;
-                case BOBC_SHADER_MARBLE:
-                    t = 0.5 + 0.5 * sin(2.0 * BOBC_PI * (u * (double)per + 1.8 * glb_tile_fbm(u, v, per)));
-                    break;
-                case BOBC_SHADER_WOOD: {
-                    double n = glb_tile_fbm(u, v, per);
-                    double rings = (u * (double)per + 0.65 * n);
-                    t = rings - floor(rings);
-                    break;
-                }
-                case BOBC_SHADER_GRADIENT:
-                    t = v;
-                    break;
-                case BOBC_SHADER_BRICK: {
-                    int row = (int)floor(v * (double)per);
-                    double bx = u * (double)per + ((row & 1) ? 0.5 : 0.0);
-                    double fx = bx - floor(bx), fy = (v * (double)per) - floor(v * (double)per);
-                    t = (fx < 0.06 || fy < 0.08) ? 1.0 : 0.15 * glb_tile_noise(u, v, per * 2);
-                    break;
-                }
-                case BOBC_SHADER_STRIPES:
-                    t = ((int)floor(u * (double)per * 2.0) & 1) ? 1.0 : 0.0;
-                    break;
-                case BOBC_SHADER_WAVE:
-                case BOBC_SHADER_RIPPLE:
-                    t = 0.5 + 0.5 * sin(2.0 * BOBC_PI * (u * (double)per + 0.35 * sin(2.0 * BOBC_PI * v * (double)per)));
-                    break;
-                default:
-                    t = glb_tile_fbm(u, v, per);
-                    break;
+                t = bobc_clamp(t, 0.0, 1.0);
+                r = mat->color[0] * (1.0 - t) + mat->color2[0] * t;
+                g = mat->color[1] * (1.0 - t) + mat->color2[1] * t;
+                b = mat->color[2] * (1.0 - t) + mat->color2[2] * t;
             }
-            t = bobc_clamp(t, 0.0, 1.0);
-            double r = mat->color[0] * (1.0 - t) + mat->color2[0] * t;
-            double g = mat->color[1] * (1.0 - t) + mat->color2[1] * t;
-            double b = mat->color[2] * (1.0 - t) + mat->color2[2] * t;
+            if (has_w) {
+                if (mat->wear > 0.01f) {
+                    double wn = glb_tile_fbm(u + 0.17, v + 0.31, 6);
+                    double wmask = bobc_clamp((wn - (0.68 - 0.30 * (double)mat->wear)) * 4.2, 0.0, 1.0) * (double)mat->wear;
+                    r = r * (1.0 - wmask * 0.85) + 0.68 * wmask * 0.85;
+                    g = g * (1.0 - wmask * 0.85) + 0.70 * wmask * 0.85;
+                    b = b * (1.0 - wmask * 0.85) + 0.72 * wmask * 0.85;
+                }
+                if (mat->dirt > 0.01f) {
+                    double dn = glb_tile_fbm(u + 0.53, v + 0.11, 5);
+                    double dmask = bobc_clamp((0.35 + 0.75 * dn) * (double)mat->dirt * 0.75, 0.0, 0.85);
+                    r = r * (1.0 - dmask) + 0.40 * dmask;
+                    g = g * (1.0 - dmask) + 0.33 * dmask;
+                    b = b * (1.0 - dmask) + 0.24 * dmask;
+                }
+                if (mat->grime > 0.01f) {
+                    double gn = glb_tile_fbm(u + 0.79, v + 0.61, 7);
+                    double gmask = bobc_clamp(gn * (double)mat->grime * 0.95, 0.0, 0.72);
+                    double dark = 1.0 - 0.55 * gmask;
+                    r *= dark; g *= dark; b *= dark;
+                }
+            }
             size_t idx = ((size_t)y * W + x) * 4u;
             rgba[idx + 0] = (uint8_t)bobc_clamp(r * 255.0 + 0.5, 0.0, 255.0);
             rgba[idx + 1] = (uint8_t)bobc_clamp(g * 255.0 + 0.5, 0.0, 255.0);
             rgba[idx + 2] = (uint8_t)bobc_clamp(b * 255.0 + 0.5, 0.0, 255.0);
+            rgba[idx + 3] = 255u;
+        }
+    }
+    bobc_writer_t w = { out_png, glb_buf_writer_fn, 0, 0 };
+    bobc_status_t st = bobc_encode_png_rgba8(ctx, rgba, W, H, &w);
+    bobc_free(ctx, rgba, (size_t)W * (size_t)H * 4u);
+    return (st == BOBC_OK && out_png->len > 0);
+}
+
+/* Bake glTF 2.0 packed ORM texture (R=Occlusion, G=Roughness, B=Metallic) matching path-tracer wear/dirt/grime */
+static bool glb_bake_orm_png(bobc_ctx_t *ctx, const bobc_material_t *mat, bobc_buf_t *out_png) {
+    if (!ctx || !glb_has_weathering(mat)) return false;
+    const uint32_t W = 128u, H = 128u;
+    uint8_t *rgba = (uint8_t *)bobc_alloc(ctx, (size_t)W * (size_t)H * 4u);
+    if (!rgba) return false;
+    for (uint32_t y = 0; y < H; ++y) {
+        double v = ((double)y + 0.5) / (double)H;
+        for (uint32_t x = 0; x < W; ++x) {
+            double u = ((double)x + 0.5) / (double)W;
+            double occ = 1.0;
+            double rough = bobc_clamp((double)mat->roughness, 0.04, 1.0);
+            double metal = bobc_clamp((double)mat->metallic, 0.0, 1.0);
+            if (mat->wear > 0.01f) {
+                double wn = glb_tile_fbm(u + 0.17, v + 0.31, 6);
+                double wmask = bobc_clamp((wn - (0.68 - 0.30 * (double)mat->wear)) * 4.2, 0.0, 1.0) * (double)mat->wear;
+                metal = metal + (0.88 - metal) * wmask;
+                rough = rough + (0.28 - rough) * wmask;
+            }
+            if (mat->dirt > 0.01f) {
+                double dn = glb_tile_fbm(u + 0.53, v + 0.11, 5);
+                double dmask = bobc_clamp((0.35 + 0.75 * dn) * (double)mat->dirt * 0.75, 0.0, 0.85);
+                rough = rough + (0.94 - rough) * dmask;
+                metal *= (1.0 - dmask);
+                occ *= (1.0 - 0.18 * dmask);
+            }
+            if (mat->grime > 0.01f) {
+                double gn = glb_tile_fbm(u + 0.79, v + 0.61, 7);
+                double gmask = bobc_clamp(gn * (double)mat->grime * 0.95, 0.0, 0.72);
+                rough = rough + (0.86 - rough) * gmask * 0.70;
+                occ *= (1.0 - 0.42 * gmask);
+            }
+            size_t idx = ((size_t)y * W + x) * 4u;
+            rgba[idx + 0] = (uint8_t)bobc_clamp(occ * 255.0 + 0.5, 0.0, 255.0);
+            rgba[idx + 1] = (uint8_t)bobc_clamp(rough * 255.0 + 0.5, 0.0, 255.0);
+            rgba[idx + 2] = (uint8_t)bobc_clamp(metal * 255.0 + 0.5, 0.0, 255.0);
             rgba[idx + 3] = 255u;
         }
     }
@@ -297,13 +372,64 @@ static void glb_euler_zup_to_quat(double rx_deg, double ry_deg, double rz_deg, f
     out_q[3] = glb_norm_zero((float)qw);
 }
 
+typedef struct {
+    uint64_t hash;
+    size_t bin_off;
+    size_t byte_len;
+    uint32_t tex_idx;
+} glb_tex_dedup_t;
+
+static int32_t glb_emit_image_dedup(
+    const uint8_t *bytes, size_t len, const char *mime,
+    bobc_buf_t *bin, bobc_buf_t *imgs_json, bobc_buf_t *texs_json, bobc_buf_t *bvs_json,
+    uint32_t *bv_idx, uint32_t *tex_emitted,
+    glb_tex_dedup_t *dedup, uint32_t *dedup_n, uint32_t dedup_cap, bool *oom)
+{
+    if (!bytes || len == 0u) return -1;
+    uint64_t h = bobc_fnv1a64(bytes, len);
+    for (uint32_t k = 0; k < *dedup_n; ++k) {
+        if (dedup[k].hash == h && dedup[k].byte_len == len &&
+            dedup[k].bin_off + len <= bin->len &&
+            memcmp(bin->data + dedup[k].bin_off, bytes, len) == 0) {
+            return (int32_t)dedup[k].tex_idx;
+        }
+    }
+    while (bin->len & 3u) {
+        uint8_t z0 = 0;
+        if (!bobc_buf_append(bin, &z0, 1)) { *oom = true; return -1; }
+    }
+    size_t img_off = bin->len;
+    if (!bobc_buf_append(bin, bytes, len)) { *oom = true; return -1; }
+    while (bin->len & 3u) {
+        uint8_t z0 = 0;
+        if (!bobc_buf_append(bin, &z0, 1)) { *oom = true; return -1; }
+    }
+    uint32_t img_bv = (*bv_idx)++;
+    uint32_t tidx = (*tex_emitted)++;
+    char tmp[160];
+    snprintf(tmp, sizeof(tmp), ",{\"bufferView\":%u,\"mimeType\":\"%s\"}", img_bv, mime);
+    if (!bobc_buf_append(imgs_json, tidx ? tmp : tmp + 1, strlen(tidx ? tmp : tmp + 1))) { *oom = true; return -1; }
+    snprintf(tmp, sizeof(tmp), ",{\"source\":%u}", tidx);
+    if (!bobc_buf_append(texs_json, tidx ? tmp : tmp + 1, strlen(tidx ? tmp : tmp + 1))) { *oom = true; return -1; }
+    snprintf(tmp, sizeof(tmp), ",{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":%zu}", img_off, len);
+    if (!bobc_buf_append(bvs_json, tmp, strlen(tmp))) { *oom = true; return -1; }
+    if (*dedup_n < dedup_cap) {
+        dedup[*dedup_n].hash = h;
+        dedup[*dedup_n].bin_off = img_off;
+        dedup[*dedup_n].byte_len = len;
+        dedup[*dedup_n].tex_idx = tidx;
+        (*dedup_n)++;
+    }
+    return (int32_t)tidx;
+}
+
 /* =========================================================================
  * glTF 2.0 Binary (GLB) & JSON (glTF) Exporter — Z-up model units -> Y-up metres
  * Game-engine optimized (Blender, Unity, Unreal Engine, Godot, Defold, Three.js):
  *   - Crease-angle smooth vertex normals + shared (pos, normal, uv) deduplication
  *   - Automatic TEXCOORD_0 UVs (authored unwrap or triplanar box projection)
  *   - Automatic 16-bit UNSIGNED_SHORT indices when unique_verts <= 65534
- *   - Full PBR metallic-roughness + emissiveFactor + alphaMode BLEND + animations[]
+ *   - Full PBR metallic-roughness + packed ORM + content-deduplicated PNGs + animations[]
  * ========================================================================= */
 static bobc_status_t export_glb(
     bobc_ctx_t *ctx, const bobc_scene_t *scene, const bobc_export_opts_t *opts, bobc_writer_t *writer, bool as_gltf_json)
@@ -393,6 +519,8 @@ static bobc_status_t export_glb(
     }
 
     uint32_t bv_idx = 0, acc_idx = 0, tex_emitted = 0;
+    glb_tex_dedup_t tex_dedup[256];
+    uint32_t tex_dedup_n = 0u;
     uint32_t emitted = 0;
     bool used_ext_clearcoat = false, used_ext_transmission = false, used_ext_ior = false;
     for (uint32_t ni = 0; ni < n_nodes; ++ni) {
@@ -768,74 +896,81 @@ static bobc_status_t export_glb(
         if (has_ior) used_ext_ior = true;
         int32_t mat_tex_idx = -1;
         int32_t norm_tex_idx = -1;
+        int32_t orm_tex_idx = -1;
         bool baked_albedo = false;
+        bool img_oom = false;
         if (m->mat.tex && m->mat.tex->png_bytes && m->mat.tex->png_len > 0) {
-            while (bin.len & 3u) { uint8_t z0 = 0; if (!bobc_buf_append(&bin, &z0, 1)) { st = BOBC_ERR_OOM; goto cleanup; } }
-            size_t img_off = bin.len;
-            if (!bobc_buf_append(&bin, m->mat.tex->png_bytes, m->mat.tex->png_len)) { st = BOBC_ERR_OOM; goto cleanup; }
-            while (bin.len & 3u) { uint8_t z0 = 0; if (!bobc_buf_append(&bin, &z0, 1)) { st = BOBC_ERR_OOM; goto cleanup; } }
-            uint32_t img_bv = bv_idx++;
-            snprintf(tmp, sizeof(tmp), ",{\"bufferView\":%u,\"mimeType\":\"%s\"}",
-                     img_bv, m->mat.tex->is_jpeg ? "image/jpeg" : "image/png");
-            if (!bobc_buf_append(&imgs_json, tex_emitted ? tmp : tmp + 1, strlen(tex_emitted ? tmp : tmp + 1))) { st = BOBC_ERR_OOM; goto cleanup; }
-            snprintf(tmp, sizeof(tmp), ",{\"source\":%u}", tex_emitted);
-            if (!bobc_buf_append(&texs_json, tex_emitted ? tmp : tmp + 1, strlen(tex_emitted ? tmp : tmp + 1))) { st = BOBC_ERR_OOM; goto cleanup; }
-            snprintf(tmp, sizeof(tmp), ",{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":%zu}", img_off, m->mat.tex->png_len);
-            if (!bobc_buf_append(&bvs_json, tmp, strlen(tmp))) { st = BOBC_ERR_OOM; goto cleanup; }
-            mat_tex_idx = (int32_t)tex_emitted++;
-        } else if (m->mat.shader != BOBC_SHADER_NONE) {
+            mat_tex_idx = glb_emit_image_dedup(
+                m->mat.tex->png_bytes, m->mat.tex->png_len,
+                m->mat.tex->is_jpeg ? "image/jpeg" : "image/png",
+                &bin, &imgs_json, &texs_json, &bvs_json, &bv_idx, &tex_emitted,
+                tex_dedup, &tex_dedup_n, 256u, &img_oom);
+            if (img_oom) { st = BOBC_ERR_OOM; goto cleanup; }
+        } else if (m->mat.shader != BOBC_SHADER_NONE || glb_has_weathering(&m->mat)) {
             bobc_buf_t baked = {0};
             bobc_buf_init(&baked, ctx, 4096u);
             if (glb_bake_procedural_albedo_png(ctx, &m->mat, &baked)) {
-                while (bin.len & 3u) { uint8_t z0 = 0; if (!bobc_buf_append(&bin, &z0, 1)) { bobc_buf_free(&baked); st = BOBC_ERR_OOM; goto cleanup; } }
-                size_t img_off = bin.len;
-                if (!bobc_buf_append(&bin, baked.data, baked.len)) { bobc_buf_free(&baked); st = BOBC_ERR_OOM; goto cleanup; }
-                while (bin.len & 3u) { uint8_t z0 = 0; if (!bobc_buf_append(&bin, &z0, 1)) { bobc_buf_free(&baked); st = BOBC_ERR_OOM; goto cleanup; } }
-                uint32_t img_bv = bv_idx++;
-                snprintf(tmp, sizeof(tmp), ",{\"bufferView\":%u,\"mimeType\":\"image/png\"}", img_bv);
-                if (!bobc_buf_append(&imgs_json, tex_emitted ? tmp : tmp + 1, strlen(tex_emitted ? tmp : tmp + 1))) { bobc_buf_free(&baked); st = BOBC_ERR_OOM; goto cleanup; }
-                snprintf(tmp, sizeof(tmp), ",{\"source\":%u}", tex_emitted);
-                if (!bobc_buf_append(&texs_json, tex_emitted ? tmp : tmp + 1, strlen(tex_emitted ? tmp : tmp + 1))) { bobc_buf_free(&baked); st = BOBC_ERR_OOM; goto cleanup; }
-                snprintf(tmp, sizeof(tmp), ",{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":%zu}", img_off, baked.len);
-                if (!bobc_buf_append(&bvs_json, tmp, strlen(tmp))) { bobc_buf_free(&baked); st = BOBC_ERR_OOM; goto cleanup; }
-                mat_tex_idx = (int32_t)tex_emitted++;
-                baked_albedo = true;
+                mat_tex_idx = glb_emit_image_dedup(
+                    baked.data, baked.len, "image/png",
+                    &bin, &imgs_json, &texs_json, &bvs_json, &bv_idx, &tex_emitted,
+                    tex_dedup, &tex_dedup_n, 256u, &img_oom);
+                if (mat_tex_idx >= 0) baked_albedo = true;
             }
             bobc_buf_free(&baked);
+            if (img_oom) { st = BOBC_ERR_OOM; goto cleanup; }
+        }
+        if (glb_has_weathering(&m->mat)) {
+            bobc_buf_t obaked = {0};
+            bobc_buf_init(&obaked, ctx, 4096u);
+            if (glb_bake_orm_png(ctx, &m->mat, &obaked)) {
+                orm_tex_idx = glb_emit_image_dedup(
+                    obaked.data, obaked.len, "image/png",
+                    &bin, &imgs_json, &texs_json, &bvs_json, &bv_idx, &tex_emitted,
+                    tex_dedup, &tex_dedup_n, 256u, &img_oom);
+            }
+            bobc_buf_free(&obaked);
+            if (img_oom) { st = BOBC_ERR_OOM; goto cleanup; }
         }
         if (m->mat.bump > 0.005f || m->mat.bump_tex) {
             bobc_buf_t nbaked = {0};
             bobc_buf_init(&nbaked, ctx, 4096u);
             if (glb_bake_bump_normal_png(ctx, &m->mat, &nbaked)) {
-                while (bin.len & 3u) { uint8_t z0 = 0; if (!bobc_buf_append(&bin, &z0, 1)) { bobc_buf_free(&nbaked); st = BOBC_ERR_OOM; goto cleanup; } }
-                size_t img_off = bin.len;
-                if (!bobc_buf_append(&bin, nbaked.data, nbaked.len)) { bobc_buf_free(&nbaked); st = BOBC_ERR_OOM; goto cleanup; }
-                while (bin.len & 3u) { uint8_t z0 = 0; if (!bobc_buf_append(&bin, &z0, 1)) { bobc_buf_free(&nbaked); st = BOBC_ERR_OOM; goto cleanup; } }
-                uint32_t img_bv = bv_idx++;
-                snprintf(tmp, sizeof(tmp), ",{\"bufferView\":%u,\"mimeType\":\"image/png\"}", img_bv);
-                if (!bobc_buf_append(&imgs_json, tex_emitted ? tmp : tmp + 1, strlen(tex_emitted ? tmp : tmp + 1))) { bobc_buf_free(&nbaked); st = BOBC_ERR_OOM; goto cleanup; }
-                snprintf(tmp, sizeof(tmp), ",{\"source\":%u}", tex_emitted);
-                if (!bobc_buf_append(&texs_json, tex_emitted ? tmp : tmp + 1, strlen(tex_emitted ? tmp : tmp + 1))) { bobc_buf_free(&nbaked); st = BOBC_ERR_OOM; goto cleanup; }
-                snprintf(tmp, sizeof(tmp), ",{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":%zu}", img_off, nbaked.len);
-                if (!bobc_buf_append(&bvs_json, tmp, strlen(tmp))) { bobc_buf_free(&nbaked); st = BOBC_ERR_OOM; goto cleanup; }
-                norm_tex_idx = (int32_t)tex_emitted++;
+                norm_tex_idx = glb_emit_image_dedup(
+                    nbaked.data, nbaked.len, "image/png",
+                    &bin, &imgs_json, &texs_json, &bvs_json, &bv_idx, &tex_emitted,
+                    tex_dedup, &tex_dedup_n, 256u, &img_oom);
             }
             bobc_buf_free(&nbaked);
+            if (img_oom) { st = BOBC_ERR_OOM; goto cleanup; }
         }
 
         ok = bobc_buf_append(&mats_json, "{\"name\":", 8) &&
              append_json_escaped(&mats_json, m->mat.name[0] ? m->mat.name : scene->parts[i].name);
+        float mf = (orm_tex_idx >= 0) ? 1.0f : m->mat.metallic;
+        float rf = (orm_tex_idx >= 0) ? 1.0f : m->mat.roughness;
         if (mat_tex_idx >= 0) {
             float br = baked_albedo ? 1.0f : r, bg = baked_albedo ? 1.0f : g, bb = baked_albedo ? 1.0f : b;
             snprintf(tmp, sizeof(tmp),
-                ",\"pbrMetallicRoughness\":{\"baseColorFactor\":[%.5g,%.5g,%.5g,%.5g],\"baseColorTexture\":{\"index\":%d},\"metallicFactor\":%.4g,\"roughnessFactor\":%.4g}",
-                br, bg, bb, a, mat_tex_idx, m->mat.metallic, m->mat.roughness);
+                ",\"pbrMetallicRoughness\":{\"baseColorFactor\":[%.5g,%.5g,%.5g,%.5g],\"baseColorTexture\":{\"index\":%d}",
+                br, bg, bb, a, mat_tex_idx);
         } else {
             snprintf(tmp, sizeof(tmp),
-                ",\"pbrMetallicRoughness\":{\"baseColorFactor\":[%.5g,%.5g,%.5g,%.5g],\"metallicFactor\":%.4g,\"roughnessFactor\":%.4g}",
-                r, g, b, a, m->mat.metallic, m->mat.roughness);
+                ",\"pbrMetallicRoughness\":{\"baseColorFactor\":[%.5g,%.5g,%.5g,%.5g]",
+                r, g, b, a);
         }
         if (ok) ok = bobc_buf_append(&mats_json, tmp, strlen(tmp));
+        if (ok && orm_tex_idx >= 0) {
+            snprintf(tmp, sizeof(tmp), ",\"metallicRoughnessTexture\":{\"index\":%d}", orm_tex_idx);
+            ok = bobc_buf_append(&mats_json, tmp, strlen(tmp));
+        }
+        if (ok) {
+            snprintf(tmp, sizeof(tmp), ",\"metallicFactor\":%.4g,\"roughnessFactor\":%.4g}", mf, rf);
+            ok = bobc_buf_append(&mats_json, tmp, strlen(tmp));
+        }
+        if (ok && orm_tex_idx >= 0) {
+            snprintf(tmp, sizeof(tmp), ",\"occlusionTexture\":{\"index\":%d,\"strength\":0.85}", orm_tex_idx);
+            ok = bobc_buf_append(&mats_json, tmp, strlen(tmp));
+        }
         if (ok && norm_tex_idx >= 0) {
             snprintf(tmp, sizeof(tmp), ",\"normalTexture\":{\"index\":%d,\"scale\":%.3g}",
                      norm_tex_idx, (double)bobc_clamp(m->mat.bump > 0.0f ? m->mat.bump * 15.0f : 1.0f, 0.25, 2.0));
