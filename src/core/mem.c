@@ -364,6 +364,7 @@ bobc_ctx_t *bobc_ctx_create(const bobc_allocator_t *alloc, const bobc_budget_t *
 void bobc_ctx_destroy(bobc_ctx_t *ctx) {
     if (!ctx) return;
     bobc_cache_clear(ctx);
+    bobc_textures_clear(ctx);
 #ifdef BOBC_MUSL_POOL_ACTIVE
     if (ctx->using_musl_pool) {
         musl_pool_drain(ctx);

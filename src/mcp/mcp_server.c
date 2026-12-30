@@ -1597,6 +1597,31 @@ static bool mcp_exec_tool(
     return is_err;
 }
 
+static bobc_status_t mcp_asset_load(void *ud, const char *path, uint8_t **out_data, size_t *out_len) {
+    const char *root_real = (const char *)ud;
+    if (!path || !out_data || !out_len) return BOBC_ERR_INVALID_ARG;
+    char safe_path[PATH_MAX];
+    if (!mcp_resolve_path(root_real, path, false, safe_path, sizeof(safe_path))) return BOBC_ERR_IO;
+    FILE *f = fopen(safe_path, "rb");
+    if (!f) return BOBC_ERR_IO;
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return BOBC_ERR_IO; }
+    long sz = ftell(f);
+    if (sz <= 0 || sz > 32L * 1024L * 1024L) { fclose(f); return BOBC_ERR_IO; }
+    rewind(f);
+    uint8_t *buf = (uint8_t *)malloc((size_t)sz);
+    if (!buf) { fclose(f); return BOBC_ERR_OOM; }
+    if (fread(buf, 1, (size_t)sz, f) != (size_t)sz) { free(buf); fclose(f); return BOBC_ERR_IO; }
+    fclose(f);
+    *out_data = buf;
+    *out_len = (size_t)sz;
+    return BOBC_OK;
+}
+
+static void mcp_asset_release(void *ud, uint8_t *data, size_t len) {
+    (void)ud; (void)len;
+    free(data);
+}
+
 int bobc_mcp_run_stdio_opts(const char *root_dir, size_t max_mem_mb) {
     char root_real[PATH_MAX];
     if (!mcp_init_root(root_dir, root_real)) return 1;
@@ -1610,6 +1635,8 @@ int bobc_mcp_run_stdio_opts(const char *root_dir, size_t max_mem_mb) {
     bobc_ctx_t *ctx = bobc_ctx_create(NULL, &budget);
     bobc_doc_t *doc = bobc_doc_create(ctx);
     if (!ctx || !doc) { bobc_doc_destroy(doc); bobc_ctx_destroy(ctx); return 1; }
+    bobc_asset_loader_t al = { root_real, mcp_asset_load, mcp_asset_release };
+    bobc_ctx_set_asset_loader(ctx, &al);
 
     scene_snap_t prev_snap;
     memset(&prev_snap, 0, sizeof(prev_snap));
@@ -1777,6 +1804,8 @@ int bobc_batch_run_stdio_opts(const char *root_dir, size_t max_mem_mb) {
     bobc_ctx_t *ctx = bobc_ctx_create(NULL, &budget);
     bobc_doc_t *doc = bobc_doc_create(ctx);
     if (!ctx || !doc) { bobc_doc_destroy(doc); bobc_ctx_destroy(ctx); return 1; }
+    bobc_asset_loader_t al = { root_real, mcp_asset_load, mcp_asset_release };
+    bobc_ctx_set_asset_loader(ctx, &al);
 
     scene_snap_t prev_snap;
     memset(&prev_snap, 0, sizeof(prev_snap));

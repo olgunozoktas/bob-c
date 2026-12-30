@@ -1,0 +1,107 @@
+{
+  "trials": 15,
+  "cases": {
+    "relief_64": {
+      "parts": 1,
+      "tris": 5878,
+      "watertight": true,
+      "bobc_static": {
+        "p50_ms": 16.52,
+        "p95_ms": 17.2,
+        "peak_rss_kb": 2364,
+        "peak_rss_mib": 2.31
+      },
+      "bobc_avx2": {
+        "p50_ms": 17.21,
+        "p95_ms": 17.76,
+        "peak_rss_kb": 4256,
+        "peak_rss_mib": 4.16
+      }
+    },
+    "relief_96": {
+      "parts": 1,
+      "tris": 12654,
+      "watertight": true,
+      "bobc_static": {
+        "p50_ms": 18.27,
+        "p95_ms": 21.36,
+        "peak_rss_kb": 2864,
+        "peak_rss_mib": 2.8
+      },
+      "bobc_avx2": {
+        "p50_ms": 18.14,
+        "p95_ms": 18.97,
+        "peak_rss_kb": 4376,
+        "peak_rss_mib": 4.27
+      }
+    },
+    "silhouette_logo": {
+      "parts": 1,
+      "tris": 2976,
+      "watertight": true,
+      "bobc_static": {
+        "p50_ms": 1.76,
+        "p95_ms": 1.98,
+        "peak_rss_kb": 1384,
+        "peak_rss_mib": 1.35
+      },
+      "bobc_avx2": {
+        "p50_ms": 3.05,
+        "p95_ms": 3.33,
+        "peak_rss_kb": 3132,
+        "peak_rss_mib": 3.06
+      }
+    },
+    "image_revolve_vase": {
+      "parts": 1,
+      "tris": 3392,
+      "watertight": true,
+      "bobc_static": {
+        "p50_ms": 1.87,
+        "p95_ms": 2.35,
+        "peak_rss_kb": 1356,
+        "peak_rss_mib": 1.32
+      },
+      "bobc_avx2": {
+        "p50_ms": 3.25,
+        "p95_ms": 4.21,
+        "peak_rss_kb": 3176,
+        "peak_rss_mib": 3.1
+      }
+    },
+    "visual_hull_mac": {
+      "parts": 1,
+      "tris": 5032,
+      "watertight": true,
+      "bobc_static": {
+        "p50_ms": 10.86,
+        "p95_ms": 14.3,
+        "peak_rss_kb": 3272,
+        "peak_rss_mib": 3.2
+      },
+      "bobc_avx2": {
+        "p50_ms": 9.83,
+        "p95_ms": 10.58,
+        "peak_rss_kb": 5064,
+        "peak_rss_mib": 4.95
+      }
+    },
+    "mac_studio_photo3d": {
+      "parts": 21,
+      "tris": 4878,
+      "watertight": true,
+      "bobc_static": {
+        "p50_ms": 30.23,
+        "p95_ms": 36.87,
+        "peak_rss_kb": 4480,
+        "peak_rss_mib": 4.38
+      },
+      "bobc_avx2": {
+        "p50_ms": 28.58,
+        "p95_ms": 29.58,
+        "peak_rss_kb": 5216,
+        "peak_rss_mib": 5.09
+      }
+    }
+  }
+}

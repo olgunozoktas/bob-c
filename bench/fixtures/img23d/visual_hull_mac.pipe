@@ -1,0 +1,1 @@
+m = visual_hull("examples/assets/mac_front_mask.png", "examples/assets/mac_side_mask.png", w=0.20, d=0.20, h=0.10, res=24)

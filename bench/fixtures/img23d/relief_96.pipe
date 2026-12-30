@@ -1,0 +1,1 @@
+m = relief("examples/assets/mac_photo_full.png", w=1.2, max_h=0.12, base_h=0.03, res=96)

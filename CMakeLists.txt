@@ -45,6 +45,7 @@ set(BOBC_CORE_SOURCES
     src/codec/png_gif_y4m.c
     src/codec/mesh_export.c
     src/codec/mesh_import.c
+    src/codec/img_import.c
     src/core/api.c
 )
 

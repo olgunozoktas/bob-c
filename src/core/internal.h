@@ -43,6 +43,7 @@ static inline bobc_v3 v3_max(bobc_v3 a, bobc_v3 b) {
  * ========================================================================= */
 
 typedef struct bobc_cache_entry bobc_cache_entry_t;
+typedef struct bobc_texture bobc_texture_t;
 
 struct bobc_ctx {
     bobc_allocator_t alloc;
@@ -62,6 +63,11 @@ struct bobc_ctx {
     size_t cache_bytes;
     uint64_t cache_hits;
     uint64_t cache_misses;
+
+    /* Context-owned interned decoded image textures (deduplicated by content hash) */
+    bobc_texture_t **textures;
+    size_t tex_count;
+    size_t tex_cap;
 
 #ifdef BOBC_STATIC_MUSL
     void *bin_head[12];
@@ -146,6 +152,19 @@ typedef enum {
     BOBC_SHADER_RIPPLE
 } bobc_shader_t;
 
+struct bobc_texture {
+    bobc_ctx_t *ctx;
+    uint32_t refcount;
+    uint32_t width;
+    uint32_t height;
+    uint8_t *rgba;       /* width * height * 4 bytes, sRGB RGBA8 */
+    uint8_t *png_bytes;  /* optional original PNG bytes for direct GLB embedding */
+    size_t png_len;
+    uint64_t hash;
+};
+
+void bobc_textures_clear(bobc_ctx_t *ctx);
+
 typedef struct bobc_material {
     char name[64];
     float color[4];      /* sRGB 0..1 */
@@ -176,6 +195,7 @@ typedef struct bobc_material {
     float fur_thick;
     float fur_curl;
     float fur_tip[3];
+    bobc_texture_t *tex;
     bool is_set;
 } bobc_material_t;
 
@@ -582,5 +602,15 @@ bobc_status_t bobc_encode_png_rgba8(bobc_ctx_t *ctx, const uint8_t *rgba, uint32
 bobc_status_t bobc_encode_gif_rgba8(bobc_ctx_t *ctx, const uint8_t *const *frames, uint32_t n_frames, uint32_t w, uint32_t h, uint32_t delay_cs, bobc_writer_t *writer);
 bobc_status_t bobc_encode_y4m_rgba8(bobc_ctx_t *ctx, const uint8_t *const *frames, uint32_t n_frames, uint32_t w, uint32_t h, double fps, bobc_writer_t *writer);
 bobc_status_t bobc_import_mesh_bytes(bobc_ctx_t *ctx, const uint8_t *data, size_t len, bobc_format_t hint, bobc_mesh_t **out_mesh);
+
+/* Pure-C23 Zero-Dependency Image Decoder (PNG/PPM/BMP) & Watertight Image-to-3D */
+bobc_texture_t *bobc_texture_decode_bytes(bobc_ctx_t *ctx, const uint8_t *data, size_t len);
+bobc_texture_t *bobc_texture_retain(bobc_texture_t *t);
+void bobc_texture_release(bobc_texture_t *t);
+void bobc_texture_sample_bilinear(const bobc_texture_t *t, double u, double v, float out_rgba[4]);
+bobc_mesh_t *bobc_prim_relief(bobc_ctx_t *ctx, const bobc_texture_t *img, double w, double d, double max_h, double base_h, int res, bool invert);
+bobc_mesh_t *bobc_prim_silhouette(bobc_ctx_t *ctx, const bobc_texture_t *img, double w, double h_extrude, double thresh, bool invert, int res);
+bobc_mesh_t *bobc_prim_image_revolve(bobc_ctx_t *ctx, const bobc_texture_t *img, double h, int segs, double thresh, bool invert);
+bobc_mesh_t *bobc_prim_visual_hull(bobc_ctx_t *ctx, const bobc_texture_t *front, const bobc_texture_t *side, double w, double d, double h, double thresh, bool invert, int res);
 
 #endif /* BOBC_INTERNAL_H */

@@ -2,14 +2,13 @@
 """
 Generate zero-CDN 60 FPS Photorealistic PBR WebGL 3D Model Viewers from Bob-C GLB outputs.
 
-Features:
-  - Cook-Torrance GGX microfacet PBR shader (metallic, roughness, Fresnel-Schlick, Smith-GGX)
-  - Analytical HDRI studio/daylight/sunset/night environment IBL reflections
-  - Crease-angle (42 deg) smooth vertex normal reconstruction for silky curves & sharp edges
-  - ACES Filmic tone mapping + emissive glow + soft ground contact shadow & AO
-  - Real UV-mapped glossy screen texture for the Apple Studio Display (from user reference photo)
-  - 4 lighting presets, camera presets, wireframe toggle, auto-spin, and 1-click PNG capture
-  - Zero external CDN dependencies (100% CSP-safe inside sandboxed srcdoc iframes & GitHub Pages)
+Supports ALL embedded glTF 2.0 PNG/JPEG textures (`baseColorTexture` + `TEXCOORD_0` UVs)
+directly from Bob-C exported `.glb` files:
+  1. mac    : Full Photo-to-3D Mac Studio + Studio Display 5K (real screen, runner & mousepad textures + 3D silhouette Apple logo)
+  2. relief : Automatic 1-Line Photo-to-3D Watertight Relief straight from raw user PNG (12,654 tris, textured)
+  3. villa  : Modern Mediterranean Villa (28 parts, 3,616 tris)
+  4. cabin  : Nordic A-Frame Mountain Cabin (14 parts, 3,458 tris)
+  5. farm   : Farm Game 3D Asset Pack (30 parts, 15,956 tris)
 """
 from __future__ import annotations
 
@@ -22,25 +21,21 @@ from PIL import Image
 
 ROOT = Path("/home/antigravity/bob-c")
 ART_DIR = Path("/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/972ebafd-2fa7-4201-abaa-56b968f76c0f")
-REF_PHOTO = Path("/home/antigravity/upload/4c354003-3864-49da-a13d-550df3725535/image.png")
 
 
-def extract_screen_texture_b64() -> str:
-    """Crop the active macOS Sequoia monitor screen from the reference photo as a crisp JPEG data URI."""
-    if not REF_PHOTO.is_file():
-        return ""
-    im = Image.open(REF_PHOTO).convert("RGB")
-    w, h = im.size
-    # Precise crop of the Studio Display active screen inside the black bezel
-    crop = im.crop((int(w * 0.125), int(h * 0.072), int(w * 0.742), int(h * 0.618)))
-    crop = crop.resize((640, 360), Image.Resampling.LANCZOS)
+def compress_img_b64(raw_bytes: bytes, max_w: int = 512, quality: int = 84) -> str:
+    """Re-encode embedded GLB PNG texture to crisp compact JPEG data URI for fast HTML loading."""
+    im = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
+    if im.width > max_w:
+        nh = max(1, int(im.height * max_w / im.width))
+        im = im.resize((max_w, nh), Image.Resampling.LANCZOS)
     buf = io.BytesIO()
-    crop.save(buf, format="JPEG", quality=86, optimize=True)
+    im.save(buf, format="JPEG", quality=quality, optimize=True)
     return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
 
 
-def parse_glb_scene(glb_path: Path, skip_names: set[str] | None = None) -> dict:
-    """Parse a Bob-C binary glTF (.glb) into compact base64 float32/uint16 scene payload."""
+def parse_glb_scene(glb_path: Path, min_parts: int = 1) -> dict:
+    """Parse a Bob-C binary glTF (.glb) including TEXCOORD_0 UVs and embedded textures."""
     data = glb_path.read_bytes()
     magic, ver, length = struct.unpack_from("<4sII", data, 0)
     assert magic == b"glTF", f"Not a GLB file: {glb_path}"
@@ -55,13 +50,27 @@ def parse_glb_scene(glb_path: Path, skip_names: set[str] | None = None) -> dict:
     mats = gltf.get("materials", [])
     meshes = gltf.get("meshes", [])
     nodes = gltf.get("nodes", [])
+    images = gltf.get("images", [])
+    textures = gltf.get("textures", [])
+
+    # Extract embedded GLB textures as compact data URIs
+    tex_uris: list[str] = []
+    for tex in textures:
+        img_i = tex.get("source", 0)
+        if img_i < len(images):
+            bv = views[images[img_i]["bufferView"]]
+            off = bv.get("byteOffset", 0)
+            blen = bv["byteLength"]
+            tex_uris.append(compress_img_b64(bin_buf[off:off + blen]))
+        else:
+            tex_uris.append("")
 
     mesh_names = {}
     for nd in nodes:
         if "mesh" in nd and "name" in nd:
             mesh_names[nd["mesh"]] = nd["name"]
 
-    def read_acc(idx: int) -> bytes:
+    def read_acc(idx: int) -> tuple[bytes, dict]:
         a = accs[idx]
         bv = views[a["bufferView"]]
         off = bv.get("byteOffset", 0) + a.get("byteOffset", 0)
@@ -74,14 +83,11 @@ def parse_glb_scene(glb_path: Path, skip_names: set[str] | None = None) -> dict:
     parts = []
     for mi, mesh in enumerate(meshes):
         mname = mesh.get("name") or mesh_names.get(mi, f"part_{mi}")
-        if skip_names and mname in skip_names:
-            continue
         for prim in mesh.get("primitives", []):
             pos_raw, pos_acc = read_acc(prim["attributes"]["POSITION"])
             idx_raw, idx_acc = read_acc(prim["indices"])
             vc = pos_acc["count"]
             ic = idx_acc["count"]
-            # Convert uint32 indices to uint16 if possible for compact payload
             if idx_acc["componentType"] == 5125:
                 vals = struct.unpack(f"<{ic}I", idx_raw)
                 if vc < 65536:
@@ -100,25 +106,28 @@ def parse_glb_scene(glb_path: Path, skip_names: set[str] | None = None) -> dict:
             rgh = float(pbr.get("roughnessFactor", 0.5))
             emi = m.get("emissiveFactor", [0.0, 0.0, 0.0])
             emi_strength = max(emi) if emi else 0.0
-            # Recognize glass/water transparency by material name or low roughness glass tint
+            bct = pbr.get("baseColorTexture")
+            tex_id = int(bct["index"]) if (bct and "index" in bct) else -1
+
+            uv_b64 = ""
+            if tex_id >= 0 and "TEXCOORD_0" in prim["attributes"]:
+                uv_raw, _ = read_acc(prim["attributes"]["TEXCOORD_0"])
+                uv_b64 = base64.b64encode(uv_raw).decode("ascii")
+
             m_low = (m.get("name", "") + " " + mname).lower()
             alpha = float(col[3]) if len(col) > 3 else 1.0
-            if "glass" in m_low or "water" in m_low or "pool_water" in m_low:
-                if "bezel" not in m_low and "webcam" not in m_low:
-                    alpha = min(alpha, 0.42)
-            # Boost emissive for neon/glow/led/lights/fire parts
-            if any(k in m_low for k in ("neon", "led", "light", "fire_glow", "screen_", "dock_")):
+            if ("glass" in m_low or "water" in m_low or "pool_water" in m_low) and "bezel" not in m_low and "webcam" not in m_low:
+                alpha = min(alpha, 0.42)
+            if any(k in m_low for k in ("neon", "led", "light", "fire_glow", "disp_screen")):
                 emi_strength = max(emi_strength, 0.95)
-            # Slight metallic polish for aluminum/steel/chrome/brass
             if any(k in m_low for k in ("aluminum", "chrome", "stand_", "mac_studio_body", "mac_studio_logo", "kb_chassis", "mouse_base")):
                 met = max(met, 0.86)
-                rgh = min(rgh, 0.24)
+                rgh = min(rgh, 0.28)
             if "chrome" in m_low or "logo" in m_low:
                 met = 0.98
                 rgh = 0.07
 
-            parts.append({
-                "n": mname,
+            part_obj = {
                 "vc": vc,
                 "tc": ic // 3,
                 "i32": i32,
@@ -126,10 +135,16 @@ def parse_glb_scene(glb_path: Path, skip_names: set[str] | None = None) -> dict:
                 "m": round(met, 2),
                 "r": round(max(0.04, rgh), 2),
                 "e": round(emi_strength, 2),
+                "t": tex_id,
                 "v": base64.b64encode(pos_raw).decode("ascii"),
                 "i": base64.b64encode(idx_raw).decode("ascii"),
-            })
-    return {"parts": parts}
+            }
+            if uv_b64:
+                part_obj["u"] = uv_b64
+            parts.append(part_obj)
+
+    assert len(parts) >= min_parts, f"{glb_path.name}: expected >= {min_parts} parts, got {len(parts)} (did you forget --scene?)"
+    return {"parts": parts, "tex": tex_uris}
 
 
 HTML_TEMPLATE = r'''<!DOCTYPE html>
@@ -142,12 +157,12 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
     :root{--bg:#070d19;--fg:#f1f5f9;--muted:#94a3b8;--card:#111c30;--border:#23324d;--pri:#0ea5e9;--pri-fg:#fff;--acc:#10b981}
     *{box-sizing:border-box}
     body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--fg);margin:0;padding:__PAD__}
-    .wrap{max-width:1180px;margin:0 auto;display:flex;flex-direction:column;gap:10px}
+    .wrap{max-width:1180px;margin:0 auto;display:flex;flex-direction:column;gap:9px}
     .bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding-bottom:8px;border-bottom:1px solid var(--border)}
     .title{margin:0;font-size:__TSIZE__;font-weight:800;letter-spacing:-0.02em}
     .sub{margin:2px 0 0;font-size:11.5px;color:var(--muted)}
-    .row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-    button{cursor:pointer;color:var(--fg);background:var(--card);border:1px solid var(--border);border-radius:8px;padding:5px 10px;font-size:11.5px;font-weight:600;transition:all .14s ease}
+    .row{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+    button{cursor:pointer;color:var(--fg);background:var(--card);border:1px solid var(--border);border-radius:8px;padding:5px 9px;font-size:11.5px;font-weight:600;transition:all .14s ease}
     button:hover{border-color:#38bdf8;background:#172540}
     button.active{background:var(--pri);border-color:var(--pri);color:var(--pri-fg);box-shadow:0 0 14px rgba(14,165,233,.32)}
     button.lbtn.active{background:var(--acc);border-color:var(--acc);color:#042f2e;box-shadow:0 0 12px rgba(16,185,129,.35)}
@@ -156,22 +171,23 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
     canvas:active{cursor:grabbing}
     .overlay-tr{position:absolute;top:10px;right:10px;display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-end}
     .overlay-tl{position:absolute;top:10px;left:10px;display:flex;flex-wrap:wrap;gap:5px}
-    .overlay-bl{position:absolute;bottom:10px;left:10px;padding:5px 10px;border-radius:8px;font-size:11px;font-family:ui-monospace,SFMono-Regular,monospace;background:rgba(10,17,32,.78);border:1px solid rgba(148,163,184,.25);color:#e2e8f0;backdrop-filter:blur(6px)}
+    .overlay-bl{position:absolute;bottom:10px;left:10px;padding:5px 10px;border-radius:8px;font-size:11px;font-family:ui-monospace,SFMono-Regular,monospace;background:rgba(10,17,32,.80);border:1px solid rgba(148,163,184,.25);color:#e2e8f0;backdrop-filter:blur(6px)}
     .overlay-br{position:absolute;bottom:10px;right:10px;display:flex;gap:5px}
-    .glass-btn{background:rgba(12,20,36,.78);border:1px solid rgba(148,163,184,.28);backdrop-filter:blur(6px);color:#e2e8f0;padding:4px 9px;font-size:11px}
+    .glass-btn{background:rgba(12,20,36,.80);border:1px solid rgba(148,163,184,.28);backdrop-filter:blur(6px);color:#e2e8f0;padding:4px 9px;font-size:11px}
     .glass-btn:hover{border-color:#38bdf8;color:#fff}
-    .badge{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;font-size:10.5px;font-weight:700;background:rgba(16,185,129,.16);color:#34d399;border:1px solid rgba(16,185,129,.35)}
+    .badge{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:700;background:rgba(16,185,129,.16);color:#34d399;border:1px solid rgba(16,185,129,.35)}
   </style>
 </head>
 <body>
   <div class="wrap">
     <div class="bar">
       <div>
-        <h1 class="title">Bob-C Photorealistic PBR 3D Viewer <span class="badge">Cook-Torrance GGX · 60 FPS</span></h1>
+        <h1 class="title">Bob-C Photorealistic PBR 3D Viewer <span class="badge">Cook-Torrance GGX · Textured GLB · 60 FPS</span></h1>
         <p class="sub">Sol tık sürükle: 360° Döndür · Tekerlek: Yakınlaş · Sağ tık / Shift: Kaydır · Gerçek zamanlı IBL PBR &amp; PNG Çıktı</p>
       </div>
       <div class="row">
-        <button data-model="mac" class="mbtn active">Mac Studio + Display</button>
+        <button data-model="mac" class="mbtn active">Mac Studio (Foto-3D)</button>
+        <button data-model="relief" class="mbtn">Foto → 3D Relief</button>
         <button data-model="villa" class="mbtn">Modern Villa</button>
         <button data-model="cabin" class="mbtn">A-Frame Dağ Evi</button>
         <button data-model="farm" class="mbtn">Farm Oyunu Paketi</button>
@@ -201,7 +217,6 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
 
 <script>
 const SCENES = __SCENES_JSON__;
-const SCREEN_TEX_URI = "__SCREEN_TEX__";
 
 (() => {
   const canvas = document.getElementById('glcanvas');
@@ -224,7 +239,6 @@ const SCREEN_TEX_URI = "__SCREEN_TEX__";
       gl_Position = uMVP * vec4(aPos, 1.0);
     }`;
 
-  // True Cook-Torrance GGX PBR + Procedural HDRI Environment IBL + ACES Filmic Tone Mapping
   const fsSrc = `
     precision highp float;
     varying vec3 vWorld;
@@ -243,39 +257,25 @@ const SCREEN_TEX_URI = "__SCREEN_TEX__";
     uniform sampler2D uTex;
 
     const float PI = 3.14159265359;
-
-    vec3 aces(vec3 x) {
-      return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
-    }
+    vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 
     vec3 envRadiance(vec3 dir, float rough, float preset) {
       float h = clamp(dir.y * 0.5 + 0.5, 0.0, 1.0);
-      vec3 skyLo, skyHi, gnd, sunCol;
-      vec3 sunDir;
+      vec3 skyLo, skyHi, gnd, sunCol, sunDir;
       if (preset < 0.5) {
-        // Studio Daylight
-        skyLo = vec3(0.76, 0.84, 0.94);
-        skyHi = vec3(0.32, 0.54, 0.88);
-        gnd   = vec3(0.18, 0.17, 0.16);
-        sunCol = vec3(2.4, 2.3, 2.15);
+        skyLo = vec3(0.76, 0.84, 0.94); skyHi = vec3(0.32, 0.54, 0.88);
+        gnd = vec3(0.18, 0.17, 0.16); sunCol = vec3(2.4, 2.3, 2.15);
         sunDir = normalize(vec3(0.55, 0.72, 0.42));
       } else if (preset < 1.5) {
-        // Golden Hour
-        skyLo = vec3(1.05, 0.62, 0.34);
-        skyHi = vec3(0.24, 0.34, 0.66);
-        gnd   = vec3(0.18, 0.13, 0.10);
-        sunCol = vec3(3.0, 1.75, 0.85);
+        skyLo = vec3(1.05, 0.62, 0.34); skyHi = vec3(0.24, 0.34, 0.66);
+        gnd = vec3(0.18, 0.13, 0.10); sunCol = vec3(3.0, 1.75, 0.85);
         sunDir = normalize(vec3(-0.72, 0.32, 0.58));
       } else {
-        // Night / Studio Glow
-        skyLo = vec3(0.10, 0.15, 0.25);
-        skyHi = vec3(0.04, 0.07, 0.14);
-        gnd   = vec3(0.04, 0.045, 0.06);
-        sunCol = vec3(0.65, 0.82, 1.15);
+        skyLo = vec3(0.10, 0.15, 0.25); skyHi = vec3(0.04, 0.07, 0.14);
+        gnd = vec3(0.04, 0.045, 0.06); sunCol = vec3(0.65, 0.82, 1.15);
         sunDir = normalize(vec3(0.45, 0.80, 0.35));
       }
       vec3 sky = mix(gnd, mix(skyLo, skyHi, smoothstep(0.48, 0.95, h)), smoothstep(0.42, 0.54, h));
-      // Studio softbox reflection strips for realistic brushed aluminum & glass highlights
       float box1 = smoothstep(0.72 - rough * 0.35, 0.98, dot(dir, normalize(vec3(-0.45, 0.78, 0.52))));
       float box2 = smoothstep(0.76 - rough * 0.35, 0.99, dot(dir, normalize(vec3(0.75, 0.52, -0.40))));
       float sunSpec = pow(max(dot(dir, sunDir), 0.0), mix(96.0, 6.0, rough));
@@ -306,34 +306,31 @@ const SCREEN_TEX_URI = "__SCREEN_TEX__";
     }
 
     void main() {
-      if (uWire > 0.5) {
-        gl_FragColor = vec4(0.18, 0.78, 0.98, 0.95);
-        return;
-      }
+      if (uWire > 0.5) { gl_FragColor = vec4(0.18, 0.78, 0.98, 0.95); return; }
       vec3 N = normalize(vNorm);
       vec3 V = normalize(uCamPos - vWorld);
       if (dot(N, V) < 0.0) N = -N;
 
-      // Textured Studio Display screen with glossy glass Fresnel reflection!
+      vec3 baseCol = uColor.rgb;
       if (uUseTex > 0.5) {
-        vec3 texRGB = texture2D(uTex, vUV).rgb;
-        vec3 texLin = pow(texRGB, vec3(2.2));
-        vec3 R = reflect(-V, N);
-        float fres = 0.04 + 0.16 * pow(1.0 - max(dot(N, V), 0.0), 4.0);
-        vec3 refl = envRadiance(R, 0.06, uPreset) * 0.22;
-        float glowBoost = (uPreset > 1.5) ? 1.25 : 1.05;
-        vec3 col = texLin * glowBoost + refl * fres;
-        col = pow(aces(col), vec3(1.0 / 2.2));
-        gl_FragColor = vec4(col, 1.0);
-        return;
+        vec3 texRGB = texture2D(uTex, clamp(vUV, 0.002, 0.998)).rgb;
+        baseCol = texRGB * baseCol;
       }
-
-      vec3 albedo = pow(max(uColor.rgb, vec3(0.001)), vec3(2.2));
+      vec3 albedo = pow(max(baseCol, vec3(0.001)), vec3(2.2));
       float rough = clamp(uRough, 0.04, 0.98);
       float met = clamp(uMetal, 0.0, 1.0);
       vec3 F0 = mix(vec3(0.04), albedo, met);
 
-      // 3-Point Physically Based Studio / Sky Lighting
+      // Emissive textured display (e.g., Apple Studio Display 5K) with glossy Fresnel glass coat
+      if (uUseTex > 0.5 && uEmissive > 0.5) {
+        vec3 R = reflect(-V, N);
+        float fres = 0.04 + 0.18 * pow(1.0 - max(dot(N, V), 0.0), 4.0);
+        vec3 refl = envRadiance(R, 0.06, uPreset) * 0.25;
+        vec3 col = albedo * (uPreset > 1.5 ? 1.35 : 1.05) + refl * fres;
+        gl_FragColor = vec4(pow(aces(col), vec3(1.0 / 2.2)), 1.0);
+        return;
+      }
+
       vec3 L1, C1, L2, C2, L3, C3;
       if (uPreset < 0.5) {
         L1 = normalize(vec3(0.55, 0.80, 0.45)); C1 = vec3(2.55, 2.48, 2.36);
@@ -349,12 +346,10 @@ const SCREEN_TEX_URI = "__SCREEN_TEX__";
         L3 = normalize(vec3(0.10, 0.25, -0.95)); C3 = vec3(0.28, 0.36, 0.55);
       }
 
-      vec3 Lo = vec3(0.0);
-      Lo += evalLight(N, V, L1, C1, albedo, met, rough, F0);
-      Lo += evalLight(N, V, L2, C2, albedo, met, rough, F0);
-      Lo += evalLight(N, V, L3, C3, albedo, met, rough, F0);
+      vec3 Lo = evalLight(N, V, L1, C1, albedo, met, rough, F0)
+              + evalLight(N, V, L2, C2, albedo, met, rough, F0)
+              + evalLight(N, V, L3, C3, albedo, met, rough, F0);
 
-      // IBL diffuse irradiance + rough-aware specular reflection
       vec3 R = reflect(-V, N);
       float NdotV = max(dot(N, V), 0.001);
       vec3 F_ibl = F0 + (max(vec3(1.0 - rough), F0) - F0) * pow(1.0 - NdotV, 5.0);
@@ -362,42 +357,30 @@ const SCREEN_TEX_URI = "__SCREEN_TEX__";
       vec3 irr = envRadiance(N, 0.92, uPreset) * 0.42;
       vec3 pref = envRadiance(R, rough, uPreset) * mix(0.92, 0.22, rough);
 
-      // Soft height-based contact ambient occlusion near desk/ground plane
       float hAbove = max(0.0, (vWorld.y - uFloorY) / max(uRadius * 0.35, 0.02));
       float contactAO = mix(0.76, 1.0, smoothstep(0.0, 1.0, hAbove));
       float hemiAO = 0.80 + 0.20 * (N.y * 0.5 + 0.5);
       float ao = contactAO * hemiAO;
 
       vec3 color = Lo * (0.78 + 0.22 * contactAO) + (kD_ibl * albedo * irr + F_ibl * pref) * ao;
-
-      // Emissive contribution (glowing screen, LEDs, hearth, sconces)
-      if (uEmissive > 0.01) {
-        float emScale = (uPreset > 1.5) ? 2.1 : 1.15;
-        color += albedo * uEmissive * emScale;
-      }
-
-      color = aces(color);
-      color = pow(color, vec3(1.0 / 2.2));
+      if (uEmissive > 0.01) color += albedo * uEmissive * (uPreset > 1.5 ? 2.1 : 1.1);
+      color = pow(aces(color), vec3(1.0 / 2.2));
 
       float alpha = uColor.a;
-      if (alpha < 0.98) {
-        alpha = clamp(alpha + 0.35 * pow(1.0 - NdotV, 3.0), 0.26, 0.86);
-      }
+      if (alpha < 0.98) alpha = clamp(alpha + 0.35 * pow(1.0 - NdotV, 3.0), 0.26, 0.86);
       gl_FragColor = vec4(color, alpha);
     }`;
 
   function compile(type, src) {
     const s = gl.createShader(type);
-    gl.shaderSource(s, src);
-    gl.compileShader(s);
+    gl.shaderSource(s, src); gl.compileShader(s);
     if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
     return s;
   }
   const prog = gl.createProgram();
   gl.attachShader(prog, compile(gl.VERTEX_SHADER, vsSrc));
   gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fsSrc));
-  gl.linkProgram(prog);
-  gl.useProgram(prog);
+  gl.linkProgram(prog); gl.useProgram(prog);
 
   const locPos = gl.getAttribLocation(prog, 'aPos');
   const locNorm = gl.getAttribLocation(prog, 'aNorm');
@@ -415,24 +398,6 @@ const SCREEN_TEX_URI = "__SCREEN_TEX__";
   const uRadius = gl.getUniformLocation(prog, 'uRadius');
   const uTex = gl.getUniformLocation(prog, 'uTex');
 
-  // Load real Mac Studio Display screen texture
-  let screenTex = null;
-  let screenTexReady = false;
-  if (SCREEN_TEX_URI) {
-    screenTex = gl.createTexture();
-    const img = new Image();
-    img.onload = () => {
-      gl.bindTexture(gl.TEXTURE_2D, screenTex);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
-      screenTexReady = true;
-    };
-    img.src = SCREEN_TEX_URI;
-  }
-
   function b64ToBytes(b64) {
     const bin = atob(b64);
     const out = new Uint8Array(bin.length);
@@ -440,12 +405,29 @@ const SCREEN_TEX_URI = "__SCREEN_TEX__";
     return out;
   }
 
-  // Decode mesh with crease-angle smooth vertex normals (42 deg threshold)
   const COS_CREASE = Math.cos(42 * Math.PI / 180);
   const cache = {};
   function getScene(key) {
     if (cache[key]) return cache[key];
     const raw = SCENES[key];
+    const gpuTex = (raw.tex || []).map(uri => {
+      if (!uri) return { tex: null, ready: false };
+      const t = gl.createTexture();
+      const entry = { tex: t, ready: false };
+      const img = new Image();
+      img.onload = () => {
+        gl.bindTexture(gl.TEXTURE_2D, t);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+        entry.ready = true;
+      };
+      img.src = uri;
+      return entry;
+    });
+
     const gpuParts = [];
     let minX = 1e9, minY = 1e9, minZ = 1e9, maxX = -1e9, maxY = -1e9, maxZ = -1e9;
     let totalTris = 0;
@@ -457,12 +439,13 @@ const SCREEN_TEX_URI = "__SCREEN_TEX__";
       const idx = p.i32
         ? new Uint32Array(ib.buffer, ib.byteOffset, ib.byteLength / 4)
         : new Uint16Array(ib.buffer, ib.byteOffset, ib.byteLength / 2);
+      const uvSrc = p.u ? (() => { const ub = b64ToBytes(p.u); return new Float32Array(ub.buffer, ub.byteOffset, ub.byteLength / 4); })() : null;
       const tc = p.tc;
       totalTris += tc;
 
-      // Compute face normals & group triangles per vertex for crease-angle smoothing
       const fNorms = new Float32Array(tc * 3);
       const vMap = new Map();
+      const doSmooth = tc <= 2500;
       for (let t = 0; t < tc; t++) {
         const i0 = idx[t * 3] * 3, i1 = idx[t * 3 + 1] * 3, i2 = idx[t * 3 + 2] * 3;
         const x0 = verts[i0], y0 = verts[i0 + 1], z0 = verts[i0 + 2];
@@ -473,16 +456,17 @@ const SCREEN_TEX_URI = "__SCREEN_TEX__";
         let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
         const nl = Math.hypot(nx, ny, nz) || 1.0;
         fNorms[t * 3] = nx / nl; fNorms[t * 3 + 1] = ny / nl; fNorms[t * 3 + 2] = nz / nl;
-
         for (let k = 0; k < 3; k++) {
           const vi = idx[t * 3 + k] * 3;
           const vx0 = verts[vi], vy0 = verts[vi + 1], vz0 = verts[vi + 2];
           if (vx0 < minX) minX = vx0; if (vy0 < minY) minY = vy0; if (vz0 < minZ) minZ = vz0;
           if (vx0 > maxX) maxX = vx0; if (vy0 > maxY) maxY = vy0; if (vz0 > maxZ) maxZ = vz0;
-          const hk = `${Math.round(vx0 * 2000)},${Math.round(vy0 * 2000)},${Math.round(vz0 * 2000)}`;
-          let arr = vMap.get(hk);
-          if (!arr) { arr = []; vMap.set(hk, arr); }
-          arr.push(t);
+          if (doSmooth) {
+            const hk = `${Math.round(vx0 * 2000)},${Math.round(vy0 * 2000)},${Math.round(vz0 * 2000)}`;
+            let arr = vMap.get(hk);
+            if (!arr) { arr = []; vMap.set(hk, arr); }
+            arr.push(t);
+          }
         }
       }
 
@@ -492,25 +476,31 @@ const SCREEN_TEX_URI = "__SCREEN_TEX__";
       for (let t = 0; t < tc; t++) {
         const fnx = fNorms[t * 3], fny = fNorms[t * 3 + 1], fnz = fNorms[t * 3 + 2];
         for (let k = 0; k < 3; k++) {
-          const vi = idx[t * 3 + k] * 3;
+          const rawVi = idx[t * 3 + k];
+          const vi = rawVi * 3;
           const vx0 = verts[vi], vy0 = verts[vi + 1], vz0 = verts[vi + 2];
           const o = (t * 3 + k) * 3;
           posArr[o] = vx0; posArr[o + 1] = vy0; posArr[o + 2] = vz0;
-
-          const hk = `${Math.round(vx0 * 2000)},${Math.round(vy0 * 2000)},${Math.round(vz0 * 2000)}`;
-          const adj = vMap.get(hk);
+          if (uvSrc) {
+            uvArr[(t * 3 + k) * 2] = uvSrc[rawVi * 2];
+            uvArr[(t * 3 + k) * 2 + 1] = uvSrc[rawVi * 2 + 1];
+          }
           let snx = fnx, sny = fny, snz = fnz;
-          if (adj && adj.length > 1 && adj.length < 32) {
-            snx = 0; sny = 0; snz = 0;
-            for (let a = 0; a < adj.length; a++) {
-              const at = adj[a] * 3;
-              const anx = fNorms[at], any = fNorms[at + 1], anz = fNorms[at + 2];
-              if (anx * fnx + any * fny + anz * fnz >= COS_CREASE) {
-                snx += anx; sny += any; snz += anz;
+          if (doSmooth) {
+            const hk = `${Math.round(vx0 * 2000)},${Math.round(vy0 * 2000)},${Math.round(vz0 * 2000)}`;
+            const adj = vMap.get(hk);
+            if (adj && adj.length > 1 && adj.length < 32) {
+              snx = 0; sny = 0; snz = 0;
+              for (let a = 0; a < adj.length; a++) {
+                const at = adj[a] * 3;
+                const anx = fNorms[at], any = fNorms[at + 1], anz = fNorms[at + 2];
+                if (anx * fnx + any * fny + anz * fnz >= COS_CREASE) {
+                  snx += anx; sny += any; snz += anz;
+                }
               }
+              const sl = Math.hypot(snx, sny, snz) || 1.0;
+              snx /= sl; sny /= sl; snz /= sl;
             }
-            const sl = Math.hypot(snx, sny, snz) || 1.0;
-            snx /= sl; sny /= sl; snz /= sl;
           }
           normArr[o] = snx; normArr[o + 1] = sny; normArr[o + 2] = snz;
         }
@@ -522,57 +512,29 @@ const SCREEN_TEX_URI = "__SCREEN_TEX__";
       gpuParts.push({
         pBuf, nBuf, uBuf, count: tc * 3,
         color: p.c, metal: p.m, rough: p.r, emissive: p.e || 0.0,
-        transparent: p.c[3] < 0.95, textured: false,
-      });
-    }
-
-    // Add real UV-mapped glossy screen quad to the Mac Studio Display (glTF Y-up coords: X=x, Y=z, Z=-y)
-    if (key === 'mac' && SCREEN_TEX_URI) {
-      // disp_cx=-0.06, disp_cy=-0.015 (front surface y=-0.0242 => glTF Z = +0.0242), disp_cz=0.296, w=0.596, h=0.336
-      const x0 = -0.358, x1 = 0.238, y0 = 0.128, y1 = 0.464, zf = 0.0242;
-      const qPos = new Float32Array([
-        x0, y0, zf,  x1, y0, zf,  x1, y1, zf,
-        x0, y0, zf,  x1, y1, zf,  x0, y1, zf,
-      ]);
-      const qNorm = new Float32Array([
-        0, 0, 1,  0, 0, 1,  0, 0, 1,
-        0, 0, 1,  0, 0, 1,  0, 0, 1,
-      ]);
-      const qUV = new Float32Array([
-        0, 1,  1, 1,  1, 0,
-        0, 1,  1, 0,  0, 0,
-      ]);
-      const pBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, pBuf); gl.bufferData(gl.ARRAY_BUFFER, qPos, gl.STATIC_DRAW);
-      const nBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, nBuf); gl.bufferData(gl.ARRAY_BUFFER, qNorm, gl.STATIC_DRAW);
-      const uBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, uBuf); gl.bufferData(gl.ARRAY_BUFFER, qUV, gl.STATIC_DRAW);
-      gpuParts.push({
-        pBuf, nBuf, uBuf, count: 6,
-        color: [1, 1, 1, 1], metal: 0.0, rough: 0.05, emissive: 1.0,
-        transparent: false, textured: true,
+        transparent: p.c[3] < 0.95, texId: (p.t >= 0 && uvSrc) ? p.t : -1,
       });
     }
 
     const cx = (minX + maxX) * 0.5, cy = (minY + maxY) * 0.5, cz = (minZ + maxZ) * 0.5;
     const radius = Math.max(0.25, Math.hypot(maxX - minX, maxY - minY, maxZ - minZ) * 0.5);
-    const built = { gpuParts, center: [cx, cy, cz], floorY: minY, radius, tris: totalTris, partCount: raw.parts.length };
+    const built = { gpuParts, gpuTex, center: [cx, cy, cz], floorY: minY, radius, tris: totalTris, partCount: raw.parts.length };
     cache[key] = built;
     return built;
   }
 
   let curKey = 'mac', lightPreset = 0, autoSpin = true, showWire = false;
-  let yaw = 0.22, pitch = 0.22, dist = 1.65, panX = 0, panY = 0;
+  let yaw = 0.16, pitch = 0.18, dist = 1.62, panX = 0, panY = 0;
   let dragging = false, panMode = false, lx = 0, ly = 0;
 
   function setCamPreset(mode) {
     panX = 0; panY = 0;
     if (mode === 'hero') {
-      if (curKey === 'mac') { yaw = 0.12; pitch = 0.16; dist = 1.62; }
+      if (curKey === 'mac') { yaw = 0.12; pitch = 0.16; dist = 1.60; }
+      else if (curKey === 'relief') { yaw = 0.34; pitch = 0.18; dist = 1.72; }
       else { yaw = 0.62; pitch = 0.34; dist = 1.85; }
-    } else if (mode === 'iso') {
-      yaw = 0.68; pitch = 0.44; dist = 1.92;
-    } else if (mode === 'top') {
-      yaw = 0.0; pitch = 1.38; dist = 1.95;
-    }
+    } else if (mode === 'iso') { yaw = 0.68; pitch = 0.44; dist = 1.92; }
+    else if (mode === 'top') { yaw = 0.0; pitch = 1.38; dist = 1.95; }
   }
 
   function mat4Persp(fovy, aspect, near, far) {
@@ -609,31 +571,29 @@ const SCREEN_TEX_URI = "__SCREEN_TEX__";
   }
 
   let frames = 0, lastFpsT = performance.now(), fpsVal = 60;
-  function drawPart(p) {
+  function drawPart(sc, p) {
     gl.bindBuffer(gl.ARRAY_BUFFER, p.pBuf);
-    gl.enableVertexAttribArray(locPos);
-    gl.vertexAttribPointer(locPos, 3, gl.FLOAT, false, 0, 0);
+    gl.enableVertexAttribArray(locPos); gl.vertexAttribPointer(locPos, 3, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, p.nBuf);
-    gl.enableVertexAttribArray(locNorm);
-    gl.vertexAttribPointer(locNorm, 3, gl.FLOAT, false, 0, 0);
+    gl.enableVertexAttribArray(locNorm); gl.vertexAttribPointer(locNorm, 3, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, p.uBuf);
-    gl.enableVertexAttribArray(locUV);
-    gl.vertexAttribPointer(locUV, 2, gl.FLOAT, false, 0, 0);
+    gl.enableVertexAttribArray(locUV); gl.vertexAttribPointer(locUV, 2, gl.FLOAT, false, 0, 0);
 
     gl.uniform4f(uColor, p.color[0], p.color[1], p.color[2], p.transparent ? Math.max(0.32, p.color[3]) : 1.0);
     gl.uniform1f(uMetal, p.metal);
     gl.uniform1f(uRough, p.rough);
     gl.uniform1f(uEmissive, p.emissive);
-    if (p.textured && screenTexReady) {
+    const te = (p.texId >= 0 && sc.gpuTex[p.texId] && sc.gpuTex[p.texId].ready) ? sc.gpuTex[p.texId] : null;
+    if (te) {
       gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, screenTex);
+      gl.bindTexture(gl.TEXTURE_2D, te.tex);
       gl.uniform1i(uTex, 0);
       gl.uniform1f(uUseTex, 1.0);
     } else {
       gl.uniform1f(uUseTex, 0.0);
     }
     gl.drawArrays(gl.TRIANGLES, 0, p.count);
-    if (showWire && !p.textured) {
+    if (showWire) {
       gl.uniform1f(uWire, 1.0);
       gl.drawArrays(gl.LINES, 0, p.count - (p.count % 2));
       gl.uniform1f(uWire, 0.0);
@@ -643,7 +603,7 @@ const SCREEN_TEX_URI = "__SCREEN_TEX__";
   function draw(now) {
     resize();
     const sc = getScene(curKey);
-    if (autoSpin && !dragging) yaw += (curKey === 'mac' ? 0.0038 : 0.0052);
+    if (autoSpin && !dragging) yaw += (curKey === 'mac' || curKey === 'relief') ? 0.0036 : 0.0052;
 
     const r = sc.radius * dist;
     const tx = sc.center[0] + panX, ty = sc.center[1] + panY, tz = sc.center[2];
@@ -660,8 +620,7 @@ const SCREEN_TEX_URI = "__SCREEN_TEX__";
     else gl.clearColor(0.03, 0.05, 0.10, 1.0);
 
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.enable(gl.DEPTH_TEST);
-    gl.depthFunc(gl.LEQUAL);
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
     gl.uniformMatrix4fv(uMVP, false, mvp);
     gl.uniform3f(uCamPos, ex, ey, ez);
     gl.uniform1f(uPreset, lightPreset);
@@ -669,23 +628,23 @@ const SCREEN_TEX_URI = "__SCREEN_TEX__";
     gl.uniform1f(uRadius, sc.radius);
     gl.uniform1f(uWire, 0.0);
 
-    // Pass 1: Opaque PBR parts
-    gl.disable(gl.BLEND);
-    gl.depthMask(true);
-    for (const p of sc.gpuParts) if (!p.transparent) drawPart(p);
-
-    // Pass 2: Transparent glass & water
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    gl.depthMask(false);
-    for (const p of sc.gpuParts) if (p.transparent) drawPart(p);
+    gl.disable(gl.BLEND); gl.depthMask(true);
+    for (const p of sc.gpuParts) if (!p.transparent) drawPart(sc, p);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+    for (const p of sc.gpuParts) if (p.transparent) drawPart(sc, p);
     gl.depthMask(true);
 
     frames++;
     if (now - lastFpsT >= 500) {
       fpsVal = Math.round(frames * 1000 / (now - lastFpsT));
       frames = 0; lastFpsT = now;
-      const names = { mac: 'Mac Studio + Display 5K', villa: 'Modern Villa', cabin: 'A-Frame Dağ Evi', farm: 'Farm Oyunu Paketi' };
+      const names = {
+        mac: 'Mac Studio + Display 5K (Foto-3D)',
+        relief: 'Otomatik Foto → 3D Relief',
+        villa: 'Modern Villa',
+        cabin: 'A-Frame Dağ Evi',
+        farm: 'Farm Oyunu Paketi'
+      };
       hud.textContent = `${names[curKey]} · ${sc.partCount} parça · ${sc.tris.toLocaleString()} üçgen · ${fpsVal} FPS PBR WebGL`;
     }
     requestAnimationFrame(draw);
@@ -694,14 +653,12 @@ const SCREEN_TEX_URI = "__SCREEN_TEX__";
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   canvas.addEventListener('pointerdown', e => {
     dragging = true; panMode = (e.button === 2 || e.shiftKey);
-    lx = e.clientX; ly = e.clientY;
-    canvas.setPointerCapture(e.pointerId);
+    lx = e.clientX; ly = e.clientY; canvas.setPointerCapture(e.pointerId);
   });
   canvas.addEventListener('pointerup', () => { dragging = false; });
   canvas.addEventListener('pointermove', e => {
     if (!dragging) return;
-    const dx = e.clientX - lx, dy = e.clientY - ly;
-    lx = e.clientX; ly = e.clientY;
+    const dx = e.clientX - lx, dy = e.clientY - ly; lx = e.clientX; ly = e.clientY;
     if (panMode) {
       const sc = getScene(curKey), s = sc.radius * dist * 0.002;
       panX -= dx * s * Math.cos(yaw); panY += dy * s;
@@ -712,12 +669,11 @@ const SCREEN_TEX_URI = "__SCREEN_TEX__";
   });
   canvas.addEventListener('wheel', e => {
     e.preventDefault();
-    dist = Math.max(0.48, Math.min(4.8, dist * (e.deltaY > 0 ? 1.1 : 0.9)));
+    dist = Math.max(0.45, Math.min(4.8, dist * (e.deltaY > 0 ? 1.1 : 0.9)));
   }, { passive: false });
 
   function setModel(k) {
-    curKey = k;
-    setCamPreset('hero');
+    curKey = k; setCamPreset('hero');
     document.querySelectorAll('.mbtn').forEach(b => b.classList.toggle('active', b.dataset.model === curKey));
   }
   document.querySelectorAll('.mbtn').forEach(b => b.addEventListener('click', () => setModel(b.dataset.model)));
@@ -728,20 +684,11 @@ const SCREEN_TEX_URI = "__SCREEN_TEX__";
   document.querySelectorAll('.cbtn').forEach(b => b.addEventListener('click', () => setCamPreset(b.dataset.cam)));
 
   const spinBtn = document.getElementById('spinBtn');
-  spinBtn.addEventListener('click', () => {
-    autoSpin = !autoSpin;
-    spinBtn.textContent = 'Oto-Dön: ' + (autoSpin ? 'Açık' : 'Kapalı');
-  });
+  spinBtn.addEventListener('click', () => { autoSpin = !autoSpin; spinBtn.textContent = 'Oto-Dön: ' + (autoSpin ? 'Açık' : 'Kapalı'); });
   const wireBtn = document.getElementById('wireBtn');
-  wireBtn.addEventListener('click', () => {
-    showWire = !showWire;
-    wireBtn.classList.toggle('active', showWire);
-  });
+  wireBtn.addEventListener('click', () => { showWire = !showWire; wireBtn.classList.toggle('active', showWire); });
   document.getElementById('snapBtn').addEventListener('click', () => {
-    const a = document.createElement('a');
-    a.download = `bobc_${curKey}_pbr.png`;
-    a.href = canvas.toDataURL('image/png');
-    a.click();
+    const a = document.createElement('a'); a.download = `bobc_${curKey}_pbr.png`; a.href = canvas.toDataURL('image/png'); a.click();
   });
 
   const qModel = new URLSearchParams(location.search).get('model');
@@ -755,18 +702,12 @@ const SCREEN_TEX_URI = "__SCREEN_TEX__";
 
 
 def main() -> None:
-    tex_b64 = extract_screen_texture_b64()
-    # For Mac Studio in textured WebGL mode, skip stylized 3D screen sub-layers since real photo quad sits flush on glass
-    mac_skip = {
-        "screen_backdrop", "screen_sunlight", "screen_redwoods", "screen_ferns",
-        "screen_menubar", "screen_folders", "dock_bar",
-        "dock_icons_blue", "dock_icons_warm", "dock_icons_green",
-    }
     scenes = {
-        "mac":   parse_glb_scene(ART_DIR / "mac_studio_desk.glb", skip_names=mac_skip if tex_b64 else None),
-        "villa": parse_glb_scene(ART_DIR / "modern_villa.glb"),
-        "cabin": parse_glb_scene(ART_DIR / "aframe_cabin.glb"),
-        "farm":  parse_glb_scene(ART_DIR / "farm_game_pack.glb"),
+        "mac":    parse_glb_scene(ART_DIR / "mac_studio_photo3d.glb", min_parts=20),
+        "relief": parse_glb_scene(ART_DIR / "mac_photo_relief.glb", min_parts=2),
+        "villa":  parse_glb_scene(ART_DIR / "modern_villa.glb", min_parts=25),
+        "cabin":  parse_glb_scene(ART_DIR / "aframe_cabin.glb", min_parts=12),
+        "farm":   parse_glb_scene(ART_DIR / "farm_game_pack.glb", min_parts=25),
     }
     s_json = json.dumps(scenes, separators=(",", ":"))
 
@@ -778,7 +719,6 @@ def main() -> None:
             .replace("__TSIZE__", tsize)
             .replace("__CH__", ch)
             .replace("__SCENES_JSON__", s_json)
-            .replace("__SCREEN_TEX__", tex_b64)
         )
 
     full_html = render_html("Bob-C Photorealistic PBR 3D Viewer", "16px", "18px", "72vh;min-height:480px")
@@ -787,7 +727,10 @@ def main() -> None:
     (ROOT / "docs" / "viewer3d.html").write_text(full_html, encoding="utf-8")
     (ART_DIR / "bobc_3d_viewer.html").write_text(full_html, encoding="utf-8")
     (ART_DIR / "bobc_3d_viewer_inline.html").write_text(inline_html, encoding="utf-8")
-    print(f"[build_3d_viewer] Wrote viewer3d.html ({len(full_html)//1024} KB), inline ({len(inline_html)//1024} KB), screen_tex={len(tex_b64)//1024} KB")
+    for k, v in scenes.items():
+        pts = v["parts"]
+        print(f"  [viewer] {k:7s}: {len(pts):2d} parts, {sum(p['tc'] for p in pts):6d} tris, {len(v['tex'])} embedded GLB textures")
+    print(f"[build_3d_viewer] Wrote viewer3d.html ({len(full_html)//1024} KB), inline ({len(inline_html)//1024} KB)")
 
 
 if __name__ == "__main__":

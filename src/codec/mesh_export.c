@@ -142,19 +142,24 @@ static bobc_status_t export_glb(
     bobc_buf_t bvs_json = {0}, accs_json = {0}, meshes_json = {0}, nodes_json = {0}, mats_json = {0};
     bobc_status_t st = BOBC_OK;
 
+    bobc_buf_t imgs_json, texs_json;
+    memset(&imgs_json, 0, sizeof(imgs_json));
+    memset(&texs_json, 0, sizeof(texs_json));
     if (!bobc_buf_init(&bin, ctx, 4096) || !bobc_buf_init(&json, ctx, 2048) ||
         !bobc_buf_init(&bvs_json, ctx, 512) || !bobc_buf_init(&accs_json, ctx, 1024) ||
         !bobc_buf_init(&meshes_json, ctx, 512) || !bobc_buf_init(&nodes_json, ctx, 512) ||
-        !bobc_buf_init(&mats_json, ctx, 512)) {
+        !bobc_buf_init(&mats_json, ctx, 512) || !bobc_buf_init(&imgs_json, ctx, 256) ||
+        !bobc_buf_init(&texs_json, ctx, 256)) {
         st = BOBC_ERR_OOM;
         goto cleanup;
     }
 
-    uint32_t bv_idx = 0, acc_idx = 0;
+    uint32_t bv_idx = 0, acc_idx = 0, tex_emitted = 0;
     uint32_t emitted = 0;
     for (size_t i = sp; i < ep; ++i) {
         const bobc_mesh_t *m = scene->parts[i].mesh;
         if (!m || m->tri_count == 0) continue;
+        if (m->mat.tex && !m->bbox_valid) bobc_mesh_update_bbox((bobc_mesh_t *)m);
 
         uint32_t max_vc = 0, ic = 0, max_pos_len = 0, max_uv_len = 0, max_idx_len = 0;
         if (!bobc_checked_mul_u32(m->tri_count, 3u, &max_vc) ||
@@ -241,6 +246,23 @@ static bobc_status_t export_glb(
                 if (m->has_uvs && m->uv_u && m->uv_v) {
                     tu = glb_norm_zero(m->uv_u[vid]);
                     tv = glb_norm_zero(m->uv_v[vid]);
+                } else if (m->mat.tex) {
+                    double bx = (m->bbox_max[0] - m->bbox_min[0]) * to_m; if (bx < 1e-6) bx = 1.0;
+                    double by = (m->bbox_max[2] - m->bbox_min[2]) * to_m; if (by < 1e-6) by = 1.0;
+                    double bz = (m->bbox_max[1] - m->bbox_min[1]) * to_m; if (bz < 1e-6) bz = 1.0;
+                    double min_gx = m->bbox_min[0] * to_m;
+                    double min_gy = m->bbox_min[2] * to_m;
+                    double min_gz = -m->bbox_max[1] * to_m;
+                    if (az >= ax && az >= ay) {
+                        tu = glb_norm_zero((float)((px - min_gx) / bx));
+                        tv = glb_norm_zero((float)(1.0 - (py - min_gy) / by));
+                    } else if (ay >= ax) {
+                        tu = glb_norm_zero((float)((px - min_gx) / bx));
+                        tv = glb_norm_zero((float)((pz - min_gz) / bz));
+                    } else {
+                        tu = glb_norm_zero((float)((pz - min_gz) / bz));
+                        tv = glb_norm_zero((float)(1.0 - (py - min_gy) / by));
+                    }
                 } else if (ax >= ay && ax >= az) {
                     tu = glb_norm_zero(pz); tv = glb_norm_zero(py);
                 } else if (ay >= ax && ay >= az) {
@@ -381,17 +403,44 @@ static bobc_status_t export_glb(
         float a = m->mat.color[3];
         bool is_blend = (a < 0.999f || m->mat.transmission > 0.05f);
         if (m->mat.transmission > 0.05f && a > 0.95f) a = 1.0f - m->mat.transmission * 0.72f;
+        int32_t mat_tex_idx = -1;
+        if (m->mat.tex && m->mat.tex->png_bytes && m->mat.tex->png_len > 0) {
+            while (bin.len & 3u) { uint8_t z0 = 0; if (!bobc_buf_append(&bin, &z0, 1)) { st = BOBC_ERR_OOM; goto cleanup; } }
+            size_t img_off = bin.len;
+            if (!bobc_buf_append(&bin, m->mat.tex->png_bytes, m->mat.tex->png_len)) { st = BOBC_ERR_OOM; goto cleanup; }
+            while (bin.len & 3u) { uint8_t z0 = 0; if (!bobc_buf_append(&bin, &z0, 1)) { st = BOBC_ERR_OOM; goto cleanup; } }
+            uint32_t img_bv = bv_idx + 4u;
+            snprintf(tmp, sizeof(tmp), ",{\"bufferView\":%u,\"mimeType\":\"image/png\"}", img_bv);
+            if (!bobc_buf_append(&imgs_json, tex_emitted ? tmp : tmp + 1, strlen(tex_emitted ? tmp : tmp + 1))) { st = BOBC_ERR_OOM; goto cleanup; }
+            snprintf(tmp, sizeof(tmp), ",{\"source\":%u}", tex_emitted);
+            if (!bobc_buf_append(&texs_json, tex_emitted ? tmp : tmp + 1, strlen(tex_emitted ? tmp : tmp + 1))) { st = BOBC_ERR_OOM; goto cleanup; }
+            snprintf(tmp, sizeof(tmp), ",{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":%zu}", img_off, m->mat.tex->png_len);
+            if (!bobc_buf_append(&bvs_json, tmp, strlen(tmp))) { st = BOBC_ERR_OOM; goto cleanup; }
+            mat_tex_idx = (int32_t)tex_emitted;
+            tex_emitted++;
+        }
+
         ok = bobc_buf_append(&mats_json, "{\"name\":", 8) &&
              append_json_escaped(&mats_json, m->mat.name[0] ? m->mat.name : scene->parts[i].name);
-        snprintf(tmp, sizeof(tmp),
-            ",\"pbrMetallicRoughness\":{\"baseColorFactor\":[%.5g,%.5g,%.5g,%.5g],\"metallicFactor\":%.4g,\"roughnessFactor\":%.4g}",
-            r, g, b, a, m->mat.metallic, m->mat.roughness);
+        if (mat_tex_idx >= 0) {
+            snprintf(tmp, sizeof(tmp),
+                ",\"pbrMetallicRoughness\":{\"baseColorFactor\":[%.5g,%.5g,%.5g,%.5g],\"baseColorTexture\":{\"index\":%d},\"metallicFactor\":%.4g,\"roughnessFactor\":%.4g}",
+                r, g, b, a, mat_tex_idx, m->mat.metallic, m->mat.roughness);
+        } else {
+            snprintf(tmp, sizeof(tmp),
+                ",\"pbrMetallicRoughness\":{\"baseColorFactor\":[%.5g,%.5g,%.5g,%.5g],\"metallicFactor\":%.4g,\"roughnessFactor\":%.4g}",
+                r, g, b, a, m->mat.metallic, m->mat.roughness);
+        }
         if (ok) ok = bobc_buf_append(&mats_json, tmp, strlen(tmp));
         if (ok && m->mat.emission > 0.001f) {
             float er = (float)bobc_clamp(srgb_to_lin(m->mat.emissive[0]) * m->mat.emission, 0.0, 1.0);
             float eg = (float)bobc_clamp(srgb_to_lin(m->mat.emissive[1]) * m->mat.emission, 0.0, 1.0);
             float eb = (float)bobc_clamp(srgb_to_lin(m->mat.emissive[2]) * m->mat.emission, 0.0, 1.0);
-            snprintf(tmp, sizeof(tmp), ",\"emissiveFactor\":[%.5g,%.5g,%.5g]", er, eg, eb);
+            if (mat_tex_idx >= 0) {
+                snprintf(tmp, sizeof(tmp), ",\"emissiveFactor\":[1,1,1],\"emissiveTexture\":{\"index\":%d}", mat_tex_idx);
+            } else {
+                snprintf(tmp, sizeof(tmp), ",\"emissiveFactor\":[%.5g,%.5g,%.5g]", er, eg, eb);
+            }
             ok = bobc_buf_append(&mats_json, tmp, strlen(tmp));
         }
         if (ok && is_blend) {
@@ -400,7 +449,9 @@ static bobc_status_t export_glb(
         if (ok) ok = bobc_buf_append(&mats_json, "}", 1);
         if (!ok) { st = BOBC_ERR_OOM; goto cleanup; }
 
-        bv_idx += 4u; acc_idx += 4u; emitted++;
+        bv_idx += (mat_tex_idx >= 0) ? 5u : 4u;
+        acc_idx += 4u;
+        emitted++;
     }
 
     /* Assemble glTF 2.0 JSON chunk */
@@ -425,6 +476,15 @@ static bobc_status_t export_glb(
         !bobc_buf_append(&json, bvs_json.data, bvs_json.len)) {
         st = BOBC_ERR_OOM;
         goto cleanup;
+    }
+    if (tex_emitted > 0) {
+        if (!bobc_buf_append(&json, "],\"images\":[", 12) ||
+            !bobc_buf_append(&json, imgs_json.data, imgs_json.len) ||
+            !bobc_buf_append(&json, "],\"textures\":[", 14) ||
+            !bobc_buf_append(&json, texs_json.data, texs_json.len)) {
+            st = BOBC_ERR_OOM;
+            goto cleanup;
+        }
     }
 
     if (bin.len > 0) {
@@ -455,6 +515,8 @@ static bobc_status_t export_glb(
     }
 
 cleanup:
+    bobc_buf_free(&imgs_json);
+    bobc_buf_free(&texs_json);
     bobc_buf_free(&bvs_json);
     bobc_buf_free(&accs_json);
     bobc_buf_free(&meshes_json);

@@ -15,6 +15,7 @@ static const char SPEC_CORE[] =
 "  icosphere(r,subdiv=1) torus(R,r,segs=32,rings=16) pipe(ro,ri,h,segs=32) plane(sx,sy) hull(a,b,...)\n"
 "  extrude2d(sketch,z0,z1,plane=xy,twist=0,scale_top=1,divs=0) revolve([(r,z),...],segs=32) tube(pts,r=0.08) arc_tube(center,rx,rz,start,end,r)\n"
 "  sweep(prof2d,path3d) loft([(z,prof),...]) sheet(grid,t=0.05) gear(teeth,module,h,bore=) thread(r_min,r_maj,pitch,turns) text3d(s,size,depth) terrain(sx,sy,h,res=)\n"
+"  Image-to-3D (zero-dep PNG/PPM/BMP): relief(path,w=,d=,max_h=,base_h=,res=,invert=,textured=) silhouette(path,w=,h=,thresh=,invert=,res=) image_revolve(path,h=,segs=,thresh=) visual_hull(front,side,w=,d=,h=,res=)\n"
 "  counterbore(r,depth,cb_r,cb_depth,segs=32) countersink(r,depth,cs_r,angle=90,segs=32) rib(len,h,thick) / gusset(w,h,thick)\n"
 "Ops:\n"
 "  add(b,at=) cut(b,at=) intersect(b) (or + - *) mirror(x|y|z) array(n,(dx,dy,dz)) radial(n,r=,axis=)\n"
@@ -23,12 +24,12 @@ static const char SPEC_CORE[] =
 "  shell(t,open_top=true) solidify(t,open_top=false) offset(t) inset(top,amt,depth=) subsurf(levels) smooth(angle=35) flat() bisect(normal,offset)\n"
 "  remesh(voxel_size=) decimate(ratio|faces=) unwrap() repair() deform(bend|twist|taper|shear|noise,...) displace(amp=,freq=,seed=) slice(z) split_parts() join(...) scatter(part,n,seed=,faces=) units(\"mm\") del(\"name\")\n"
 "2D sketches: rect2d circle2d ellipse2d slot2d regpoly2d | fillet2d chamfer2d offset2d union2d cut2d\n"
-"Look: mat(\"preset\"|color=(r,g,b),metallic=,roughness=,transmission=,ior=,emissive=) ground(...) light(...) camera(at,look,fov=) render(size=(w,h),spp=) clips(...)\n"
+"Look: mat(\"preset\"|color=(r,g,b),texture=\"img.png\",metallic=,roughness=,transmission=,ior=,emissive=) ground(...) light(...) camera(at,look,fov=) render(size=(w,h),spp=) clips(...)\n"
 "Checks & Kinematics: volume(p) bbox(p) clearance(a,b) swing_clear(a,b,origin=,axis=,deg=) slide_clear(a,b,dir=,dist=) section(p,z) features(p) assert <cond>[, \"msg\"]\n";
 
 static const char SPEC_MATERIALS[] =
 "Materials:\n"
-"  mat(name, color=(r,g,b[,a]), metallic=, roughness=, transmission=, ior=, clearcoat=, sheen=, subsurface=, emissive=, emission=, shader=, color2=, scale=)\n"
+"  mat(name, color=(r,g,b[,a]), texture=\"file.png\", metallic=, roughness=, transmission=, ior=, clearcoat=, sheen=, subsurface=, emissive=, emission=, shader=, color2=, scale=)\n"
 "  Presets: steel brushed_steel chrome aluminum gold brass copper glass water plastic rubber ceramic wood walnut marble concrete fabric neon leather skin brick clay leaf windows alpine\n"
 "  Color words tint presets (e.g. red_plastic, dark_walnut); CSS hex strings \"#cc2222\" supported.\n"
 "  Shaders: checker noise marble wood gradient brick voronoi wave stripes alpine windows ripple\n";

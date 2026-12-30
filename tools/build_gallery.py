@@ -40,8 +40,10 @@ def main() -> None:
     DOCS_ASSETS.mkdir(parents=True, exist_ok=True)
 
     # Convert new renders to optimized JPEGs in docs/assets/ and inline data URIs
-    mac_pbr = png_to_jpg_b64(ART / "mac_studio_desk_pbr.png", DOCS_ASSETS / "mac_studio_desk_pbr.jpg", max_w=960, quality=86)
+    mac_pbr = png_to_jpg_b64(ART / "mac_studio_photo3d_pbr.png", DOCS_ASSETS / "mac_studio_desk_pbr.jpg", max_w=960, quality=88)
+    mac_fast = png_to_jpg_b64(ART / "mac_studio_photo3d_fast.png", DOCS_ASSETS / "mac_studio_photo3d_fast.jpg", max_w=960, quality=86)
     mac_quad = png_to_jpg_b64(ART / "mac_studio_desk_quad.png", DOCS_ASSETS / "mac_studio_desk_quad.jpg", max_w=800, quality=82)
+    relief_pbr = png_to_jpg_b64(ART / "mac_photo_relief_pbr.png", DOCS_ASSETS / "mac_photo_relief_pbr.jpg", max_w=800, quality=85)
     ref_b64 = png_to_jpg_b64(REF_PHOTO, None, max_w=640, quality=78) if REF_PHOTO.is_file() else ""
 
     villa_pbr = png_to_jpg_b64(ART / "modern_villa_pbr.png", DOCS_ASSETS / "modern_villa_pbr.jpg", max_w=960, quality=85)
@@ -59,10 +61,12 @@ def main() -> None:
     cmp_json = json.loads((ROOT / "bench" / "results" / "render_compare_results.json").read_text())
     rw_json = json.loads((ROOT / "bench" / "results" / "realworld_scenes_results.json").read_text())
 
+    svg_img = (DOCS_ASSETS / "bench_img23d.svg").read_text() if (DOCS_ASSETS / "bench_img23d.svg").is_file() else ""
     svg_rw = (DOCS_ASSETS / "bench_realworld_scenes.svg").read_text()
     svg_speed = (DOCS_ASSETS / "bench_speed_geomean.svg").read_text()
     svg_agent = (DOCS_ASSETS / "bench_agent_channels.svg").read_text()
     svg_foot = (DOCS_ASSETS / "bench_footprint.svg").read_text()
+    _ = (mac_fast, relief_pbr, svg_img)
 
     b_ms = cmp_json["bobc_pbr32"]["ms"]
     b_ram = cmp_json["bobc_pbr32"]["peak_rss_mib"]
@@ -156,10 +160,11 @@ def main() -> None:
       <div class="card">
         <img id="img-mac" src="{mac_pbr}" alt="Mac Studio Workstation PBR">
         <div class="cb">
-          <div class="row"><strong>Mac Studio + Studio Display 5K (Hero PBR)</strong><span class="chip ok">33/33 WT · 4.37 ms</span></div>
+          <div class="row"><strong>Mac Studio + Display 5K (Foto → 3D PBR)</strong><span class="chip ok">21/21 WT · 4 PNG Doku · 30.2 ms</span></div>
           <div class="toggles">
             <button class="active" onclick="swap('mac','pbr',this)">PBR Render</button>
-            <button onclick="swap('mac','quad',this)">4-Görünüm CAD</button>
+            <button onclick="swap('mac','fast',this)">Hızlı Render (89ms)</button>
+            <button onclick="swap('mac','relief',this)">1-Satır 3D Relief</button>
             <button onclick="swap('mac','ref',this)">Orijinal Foto</button>
           </div>
         </div>
@@ -198,7 +203,8 @@ def main() -> None:
   </section>
 
   <section>
-    <h2>3. Doğrulanmış Benchmark Grafikleri (Hız + RAM + Agent API)</h2>
+    <h2>3. Doğrulanmış Benchmark Grafikleri (Image-to-3D + 3 Motor + Agent API + RAM)</h2>
+    <div class="svgbox">{svg_img}</div>
     <div class="svgbox">{svg_rw}</div>
     <div class="svgbox">{svg_speed}</div>
     <div class="svgbox">{svg_agent}</div>
@@ -207,7 +213,7 @@ def main() -> None:
 </div>
 <script>
 const IMGS = {{
-  mac:   {{ pbr: "{mac_pbr}", quad: "{mac_quad}", ref: "{ref_b64}" }},
+  mac:   {{ pbr: "{mac_pbr}", fast: "{mac_fast}", relief: "{relief_pbr}", quad: "{mac_quad}", ref: "{ref_b64}" }},
   villa: {{ pbr: "{villa_pbr}", quad: "{villa_quad}" }},
   cabin: {{ pbr: "{cabin_pbr}", quad: "{cabin_quad}" }},
   farm:  {{ pbr: "{farm_pbr}", quad: "{farm_quad}" }}

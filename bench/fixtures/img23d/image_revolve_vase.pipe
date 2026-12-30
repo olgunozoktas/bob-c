@@ -1,0 +1,1 @@
+m = image_revolve("examples/assets/vase_profile.png", h=0.25, segs=32)

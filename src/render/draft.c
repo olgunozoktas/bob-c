@@ -131,6 +131,7 @@ static void render_viewport(
     for (size_t pi = 0; pi < scene->part_count; ++pi) {
         const bobc_mesh_t *m = scene->parts[pi].mesh;
         if (!m || m->tri_count == 0) continue;
+        if (m->mat.tex && !m->bbox_valid) bobc_mesh_update_bbox((bobc_mesh_t *)m);
 
         float base_r = m->mat.color[0], base_g = m->mat.color[1], base_b = m->mat.color[2];
         float alpha = m->mat.transmission > 0.1f ? (1.0f - 0.65f * m->mat.transmission) : m->mat.color[3];
@@ -159,6 +160,7 @@ static void render_viewport(
                 float tx = bx, ty = by, tz = bz;
                 bx = cx; by = cy; bz = cz;
                 cx = tx; cy = ty; cz = tz;
+                bobc_v3 tp = pb; pb = pc; pc = tp;
                 area = -area;
             }
 
@@ -240,10 +242,43 @@ static void render_viewport(
                         rgba[idx * 4 + 3] = 255u;
                     } else {
                         zbuf[idx] = z;
-                        rgba[idx * 4 + 0] = cr;
-                        rgba[idx * 4 + 1] = cg;
-                        rgba[idx * 4 + 2] = cb_u8;
-                        rgba[idx * 4 + 3] = 255u;
+                        if (m->mat.tex) {
+                            double ia_z = (az > 1e-4f) ? (double)l0 / (double)az : (double)l0;
+                            double ib_z = (bz > 1e-4f) ? (double)l1 / (double)bz : (double)l1;
+                            double ic_z = (cz > 1e-4f) ? (double)l2 / (double)cz : (double)l2;
+                            double isum = ia_z + ib_z + ic_z;
+                            if (isum > 1e-12) { ia_z /= isum; ib_z /= isum; ic_z /= isum; }
+                            bobc_v3 wp = v3(ia_z * pa.x + ib_z * pb.x + ic_z * pc.x,
+                                            ia_z * pa.y + ib_z * pb.y + ic_z * pc.y,
+                                            ia_z * pa.z + ib_z * pb.z + ic_z * pc.z);
+                            double dx = m->bbox_max[0] - m->bbox_min[0]; if (dx < 1e-6) dx = 1.0;
+                            double dy = m->bbox_max[1] - m->bbox_min[1]; if (dy < 1e-6) dy = 1.0;
+                            double dz = m->bbox_max[2] - m->bbox_min[2]; if (dz < 1e-6) dz = 1.0;
+                            double axn = fabs(n.x), ayn = fabs(n.y), azn = fabs(n.z);
+                            double tu, tv;
+                            if (ayn >= axn && ayn >= azn) {
+                                tu = (wp.x - m->bbox_min[0]) / dx;
+                                tv = 1.0 - (wp.z - m->bbox_min[2]) / dz;
+                            } else if (azn >= axn) {
+                                tu = (wp.x - m->bbox_min[0]) / dx;
+                                tv = 1.0 - (wp.y - m->bbox_min[1]) / dy;
+                            } else {
+                                tu = (wp.y - m->bbox_min[1]) / dy;
+                                tv = 1.0 - (wp.z - m->bbox_min[2]) / dz;
+                            }
+                            float trgb[4];
+                            bobc_texture_sample_bilinear(m->mat.tex, tu, tv, trgb);
+                            float shade = (m->mat.emission > 0.0f) ? 1.0f : (0.28f + 0.72f * diff_l);
+                            rgba[idx * 4 + 0] = f2u8(trgb[0] * base_r * shade);
+                            rgba[idx * 4 + 1] = f2u8(trgb[1] * base_g * shade);
+                            rgba[idx * 4 + 2] = f2u8(trgb[2] * base_b * shade);
+                            rgba[idx * 4 + 3] = 255u;
+                        } else {
+                            rgba[idx * 4 + 0] = cr;
+                            rgba[idx * 4 + 1] = cg;
+                            rgba[idx * 4 + 2] = cb_u8;
+                            rgba[idx * 4 + 3] = 255u;
+                        }
                     }
                 }
             }

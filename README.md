@@ -43,6 +43,8 @@ Generated deterministically via [`bench/generate_charts.py`](bench/generate_char
 
 ![Real-World 3D Scenes Benchmark: Mac Studio, Modern Villa, A-Frame Cabin & Farm Game Pack](docs/assets/bench_realworld_scenes.svg)
 
+![Native C23 Zero-Dependency Image-to-3D Performance](docs/assets/bench_img23d.svg)
+
 ![AI Agent Control Channel Latency and Throughput](docs/assets/bench_agent_channels.svg)
 
 ![Binary Size, Freestanding WASM and Peak RAM Footprint](docs/assets/bench_footprint.svg)

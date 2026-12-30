@@ -126,6 +126,9 @@ static bool pt_accel_build(pt_accel_t *a, bobc_ctx_t *ctx, const bobc_scene_t *s
         if (!a->part_c1 || !a->part_c2) return false;
         for (size_t pi = 0; pi < scene->part_count; ++pi) {
             if (!scene->parts[pi].mesh) continue;
+            if (scene->parts[pi].mesh->mat.tex && !scene->parts[pi].mesh->bbox_valid) {
+                bobc_mesh_update_bbox(scene->parts[pi].mesh);
+            }
             const bobc_material_t *m = &scene->parts[pi].mesh->mat;
             a->part_c1[pi] = v3(pow((double)m->color[0], 2.2), pow((double)m->color[1], 2.2), pow((double)m->color[2], 2.2));
             a->part_c2[pi] = v3(pow((double)m->color2[0], 2.2), pow((double)m->color2[1], 2.2), pow((double)m->color2[2], 2.2));
@@ -377,10 +380,37 @@ static bool pt_intersect(const pt_accel_t *a, bobc_v3 ro, bobc_v3 rd, double tma
     return false;
 }
 
-static bobc_v3 eval_procedural_albedo(const pt_accel_t *acc, int part, const bobc_material_t *m, bobc_v3 p) {
+static bobc_v3 eval_procedural_albedo(
+    const bobc_scene_t *scene, const pt_accel_t *acc, int part,
+    const bobc_material_t *m, bobc_v3 p, bobc_v3 n)
+{
     bobc_v3 c1 = (part >= 0 && (size_t)part < acc->part_count && acc->part_c1)
         ? acc->part_c1[part]
         : v3(pow((double)m->color[0], 2.2), pow((double)m->color[1], 2.2), pow((double)m->color[2], 2.2));
+    if (m->tex && part >= 0 && (size_t)part < scene->part_count && scene->parts[part].mesh) {
+        const bobc_mesh_t *bm = scene->parts[part].mesh;
+        double dx = bm->bbox_max[0] - bm->bbox_min[0]; if (dx < 1e-6) dx = 1.0;
+        double dy = bm->bbox_max[1] - bm->bbox_min[1]; if (dy < 1e-6) dy = 1.0;
+        double dz = bm->bbox_max[2] - bm->bbox_min[2]; if (dz < 1e-6) dz = 1.0;
+        double ax = fabs(n.x), ay = fabs(n.y), az = fabs(n.z);
+        double u, v;
+        if (ay >= ax && ay >= az) {
+            u = (p.x - bm->bbox_min[0]) / dx;
+            v = 1.0 - (p.z - bm->bbox_min[2]) / dz;
+        } else if (az >= ax) {
+            u = (p.x - bm->bbox_min[0]) / dx;
+            v = 1.0 - (p.y - bm->bbox_min[1]) / dy;
+        } else {
+            u = (p.y - bm->bbox_min[1]) / dy;
+            v = 1.0 - (p.z - bm->bbox_min[2]) / dz;
+        }
+        float trgb[4];
+        bobc_texture_sample_bilinear(m->tex, u, v, trgb);
+        double lr = (double)trgb[0] * (double)trgb[0];
+        double lg = (double)trgb[1] * (double)trgb[1];
+        double lb = (double)trgb[2] * (double)trgb[2];
+        return v3(lr * c1.x, lg * c1.y, lb * c1.z);
+    }
     if (m->shader == BOBC_SHADER_NONE) return c1;
     bobc_v3 c2 = (part >= 0 && (size_t)part < acc->part_count && acc->part_c2)
         ? acc->part_c2[part]
@@ -391,18 +421,18 @@ static bobc_v3 eval_procedural_albedo(const pt_accel_t *acc, int part, const bob
         return parity ? c2 : c1;
     }
     if (m->shader == BOBC_SHADER_WOOD) {
-        double n = bobc_query_noise3(p.x * sc * 0.5, p.y * sc * 0.5, p.z * sc * 0.1, 7u);
-        double ring = 0.5 + 0.5 * sin((sqrt(p.x*p.x + p.y*p.y) * sc * 6.0) + n * 5.0);
+        double nv = bobc_query_noise3(p.x * sc * 0.5, p.y * sc * 0.5, p.z * sc * 0.1, 7u);
+        double ring = 0.5 + 0.5 * sin((sqrt(p.x*p.x + p.y*p.y) * sc * 6.0) + nv * 5.0);
         return v3_lerp(c2, c1, ring);
     }
     if (m->shader == BOBC_SHADER_MARBLE) {
-        double n = bobc_query_noise3(p.x * sc, p.y * sc, p.z * sc, 13u);
-        double v = 0.5 + 0.5 * sin((p.x + p.y) * sc * 3.0 + n * 6.0);
+        double nv = bobc_query_noise3(p.x * sc, p.y * sc, p.z * sc, 13u);
+        double v = 0.5 + 0.5 * sin((p.x + p.y) * sc * 3.0 + nv * 6.0);
         return v3_lerp(c2, c1, v);
     }
     if (m->shader == BOBC_SHADER_NOISE || m->shader == BOBC_SHADER_BRICK) {
-        double n = bobc_query_noise3(p.x * sc, p.y * sc, p.z * sc, 29u);
-        return v3_lerp(c2, c1, 0.35 + 0.65 * n);
+        double nv = bobc_query_noise3(p.x * sc, p.y * sc, p.z * sc, 29u);
+        return v3_lerp(c2, c1, 0.35 + 0.65 * nv);
     }
     return c1;
 }
@@ -504,16 +534,23 @@ static bobc_v3 trace_ray(
             roughness = 0.86;
         } else {
             const bobc_material_t *mat = &scene->parts[part].mesh->mat;
-            albedo = eval_procedural_albedo(acc, part, mat, p);
+            albedo = eval_procedural_albedo(scene, acc, part, mat, p, n);
             metallic = mat->metallic;
             roughness = bobc_clamp(mat->roughness, 0.02, 0.99);
             trans = mat->transmission;
             ior = mat->ior > 1.0 ? mat->ior : 1.5;
             if (mat->emission > 0.0f) {
-                radiance = v3_add(radiance, v3(
-                    throughput.x * mat->emissive[0] * mat->emission,
-                    throughput.y * mat->emissive[1] * mat->emission,
-                    throughput.z * mat->emissive[2] * mat->emission));
+                if (mat->tex) {
+                    radiance = v3_add(radiance, v3(
+                        throughput.x * albedo.x * mat->emission,
+                        throughput.y * albedo.y * mat->emission,
+                        throughput.z * albedo.z * mat->emission));
+                } else {
+                    radiance = v3_add(radiance, v3(
+                        throughput.x * mat->emissive[0] * mat->emission,
+                        throughput.y * mat->emissive[1] * mat->emission,
+                        throughput.z * mat->emissive[2] * mat->emission));
+                }
             }
         }
 

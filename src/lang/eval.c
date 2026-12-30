@@ -1772,6 +1772,86 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
         bobc_mesh_t *m = bobc_prim_terrain(ev->ctx, sx, sy, h, res, seed, oct, rg ? val_truthy(rg) : false);
         return apply_placement(ev, m, &eff);
     }
+    if (strcmp(name, "relief") == 0 || strcmp(name, "silhouette") == 0 ||
+        strcmp(name, "image_revolve") == 0 || strcmp(name, "visual_hull") == 0) {
+        if (!ev->ctx->has_assets) {
+            eval_fail(ev, BOBC_ERR_IO, line, col, "image-to-3d blocked: no asset loader configured", "configure workspace asset loader");
+            return val_none();
+        }
+        const val_t *p0 = arg_get(&eff, 0, "path", "src");
+        if (!p0 || p0->kind != VAL_STR || !p0->u.str) {
+            eval_fail(ev, BOBC_ERR_INVALID_ARG, line, col, "expected image path string as first argument", "e.g. relief(\"photo.png\", w=1.0)");
+            return val_none();
+        }
+        uint8_t *raw0 = NULL; size_t len0 = 0;
+        if (ev->ctx->assets.load(ev->ctx->assets.user_data, p0->u.str, &raw0, &len0) != BOBC_OK || !raw0) {
+            eval_fail(ev, BOBC_ERR_IO, line, col, "failed to load image asset", p0->u.str);
+            return val_none();
+        }
+        bobc_texture_t *tex0 = bobc_texture_decode_bytes(ev->ctx, raw0, len0);
+        if (ev->ctx->assets.release) ev->ctx->assets.release(ev->ctx->assets.user_data, raw0, len0);
+        if (!tex0) {
+            eval_fail(ev, BOBC_ERR_IO, line, col, "unsupported or corrupt image (PNG/PPM/BMP required)", p0->u.str);
+            return val_none();
+        }
+        const val_t *invv = arg_kw(&eff, "invert", NULL);
+        bool inv = invv ? val_truthy(invv) : false;
+        bobc_mesh_t *m = NULL;
+        if (strcmp(name, "relief") == 0) {
+            double w = val_as_num(arg_get(&eff, 1, "w", "width"), 1.0);
+            double d = val_as_num(arg_get(&eff, 2, "d", "depth"), 0.0);
+            double max_h = val_as_num(arg_get(&eff, 3, "max_h", "h"), 0.12 * w);
+            double base_h = val_as_num(arg_kw(&eff, "base_h", "base"), 0.02 * w);
+            int res = (int)val_as_num(arg_kw(&eff, "res", NULL), 64.0);
+            m = bobc_prim_relief(ev->ctx, tex0, w, d, max_h, base_h, res, inv);
+            const val_t *txv = arg_kw(&eff, "textured", NULL);
+            if (m && (!txv || val_truthy(txv))) {
+                m->mat.tex = tex0;
+                m->mat.color[0] = m->mat.color[1] = m->mat.color[2] = m->mat.color[3] = 1.0f;
+                m->mat.roughness = 0.55f;
+                m->mat.is_set = true;
+            }
+        } else if (strcmp(name, "silhouette") == 0) {
+            double w = val_as_num(arg_get(&eff, 1, "w", "width"), 1.0);
+            double h = val_as_num(arg_get(&eff, 2, "h", "height"), 0.2 * w);
+            double thr = val_as_num(arg_kw(&eff, "thresh", "threshold"), 0.5);
+            int res = (int)val_as_num(arg_kw(&eff, "res", NULL), 64.0);
+            m = bobc_prim_silhouette(ev->ctx, tex0, w, h, thr, inv, res);
+        } else if (strcmp(name, "image_revolve") == 0) {
+            double h = val_as_num(arg_get(&eff, 1, "h", "height"), 1.0);
+            int segs = (int)val_as_num(arg_kw(&eff, "segs", NULL), 32.0);
+            double thr = val_as_num(arg_kw(&eff, "thresh", "threshold"), 0.5);
+            m = bobc_prim_image_revolve(ev->ctx, tex0, h, segs, thr, inv);
+        } else {
+            const val_t *p1 = arg_get(&eff, 1, "side", NULL);
+            if (!p1 || p1->kind != VAL_STR || !p1->u.str) {
+                eval_fail(ev, BOBC_ERR_INVALID_ARG, line, col, "visual_hull() requires front and side image paths", "visual_hull(\"front.png\", \"side.png\")");
+                return val_none();
+            }
+            uint8_t *raw1 = NULL; size_t len1 = 0;
+            if (ev->ctx->assets.load(ev->ctx->assets.user_data, p1->u.str, &raw1, &len1) != BOBC_OK || !raw1) {
+                eval_fail(ev, BOBC_ERR_IO, line, col, "failed to load side image asset", p1->u.str);
+                return val_none();
+            }
+            bobc_texture_t *tex1 = bobc_texture_decode_bytes(ev->ctx, raw1, len1);
+            if (ev->ctx->assets.release) ev->ctx->assets.release(ev->ctx->assets.user_data, raw1, len1);
+            if (!tex1) {
+                eval_fail(ev, BOBC_ERR_IO, line, col, "unsupported or corrupt side image", p1->u.str);
+                return val_none();
+            }
+            double w = val_as_num(arg_get(&eff, 2, "w", "size"), 1.0);
+            double d = val_as_num(arg_get(&eff, 3, "d", NULL), w);
+            double h = val_as_num(arg_get(&eff, 4, "h", NULL), w);
+            double thr = val_as_num(arg_kw(&eff, "thresh", "threshold"), 0.5);
+            int res = (int)val_as_num(arg_kw(&eff, "res", NULL), 32.0);
+            m = bobc_prim_visual_hull(ev->ctx, tex0, tex1, w, d, h, thr, inv, res);
+        }
+        if (!m) {
+            eval_fail(ev, BOBC_ERR_GEOM, line, col, "image-to-3d reconstruction failed", p0->u.str);
+            return val_none();
+        }
+        return apply_placement(ev, m, &eff);
+    }
 
     /* ==================== CSG BOOLEANS (CACHED!) ==================== */
     if (strcmp(name, "add") == 0 || strcmp(name, "union") == 0 ||
@@ -2140,21 +2220,58 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
         if (parse_color_val(arg_kw(&eff, "color2", NULL), col4)) {
             for (int k = 0; k < 4; ++k) c->mat.color2[k] = col4[k];
         }
-        if (parse_color_val(arg_kw(&eff, "emissive", NULL), col4)) {
-            for (int k = 0; k < 3; ++k) c->mat.emissive[k] = col4[k];
-            if (c->mat.emission <= 0.0f) c->mat.emission = 4.0f;
+        const val_t *emv = arg_kw(&eff, "emissive", NULL);
+        if (emv) {
+            if (emv->kind == VAL_NUM) {
+                c->mat.emission = (float)emv->u.num;
+                c->mat.emissive[0] = c->mat.color[0];
+                c->mat.emissive[1] = c->mat.color[1];
+                c->mat.emissive[2] = c->mat.color[2];
+            } else if (parse_color_val(emv, col4)) {
+                for (int k = 0; k < 3; ++k) c->mat.emissive[k] = col4[k];
+                if (c->mat.emission <= 0.0f) c->mat.emission = 4.0f;
+            }
         }
         const val_t *kv;
-        if ((kv = arg_kw(&eff, "metallic", NULL)))     c->mat.metallic = (float)val_as_num(kv, 0.0);
-        if ((kv = arg_kw(&eff, "roughness", NULL)))    c->mat.roughness = (float)val_as_num(kv, 0.4);
+        if ((kv = arg_kw(&eff, "metallic", "metal")))  c->mat.metallic = (float)val_as_num(kv, 0.0);
+        if ((kv = arg_kw(&eff, "roughness", "rough"))) c->mat.roughness = (float)val_as_num(kv, 0.4);
         if ((kv = arg_kw(&eff, "transmission", NULL))) c->mat.transmission = (float)val_as_num(kv, 0.0);
         if ((kv = arg_kw(&eff, "ior", NULL)))          c->mat.ior = (float)val_as_num(kv, 1.5);
         if ((kv = arg_kw(&eff, "clearcoat", NULL)))    c->mat.clearcoat = (float)val_as_num(kv, 0.0);
         if ((kv = arg_kw(&eff, "sheen", NULL)))        c->mat.sheen = (float)val_as_num(kv, 0.0);
         if ((kv = arg_kw(&eff, "subsurface", NULL)))   c->mat.subsurface = (float)val_as_num(kv, 0.0);
-        if ((kv = arg_kw(&eff, "emission", NULL)))     c->mat.emission = (float)val_as_num(kv, 0.0);
+        if ((kv = arg_kw(&eff, "emission", NULL))) {
+            c->mat.emission = (float)val_as_num(kv, 0.0);
+            if (c->mat.emission > 0.0f &&
+                c->mat.emissive[0] == 0.0f && c->mat.emissive[1] == 0.0f && c->mat.emissive[2] == 0.0f) {
+                c->mat.emissive[0] = c->mat.color[0];
+                c->mat.emissive[1] = c->mat.color[1];
+                c->mat.emissive[2] = c->mat.color[2];
+            }
+        }
         if ((kv = arg_kw(&eff, "alpha", NULL)))        c->mat.color[3] = (float)val_as_num(kv, 1.0);
         if ((kv = arg_kw(&eff, "scale", NULL)))        c->mat.scale = (float)val_as_num(kv, 1.0);
+        if ((kv = arg_kw(&eff, "texture", "tex")) && kv->kind == VAL_STR && kv->u.str && kv->u.str[0]) {
+            if (!ev->ctx->has_assets) {
+                eval_fail(ev, BOBC_ERR_IO, line, col, "mat(texture=...) blocked: no asset loader configured", kv->u.str);
+            } else {
+                uint8_t *raw = NULL; size_t rlen = 0;
+                if (ev->ctx->assets.load(ev->ctx->assets.user_data, kv->u.str, &raw, &rlen) == BOBC_OK && raw) {
+                    bobc_texture_t *t = bobc_texture_decode_bytes(ev->ctx, raw, rlen);
+                    if (ev->ctx->assets.release) ev->ctx->assets.release(ev->ctx->assets.user_data, raw, rlen);
+                    if (t) {
+                        c->mat.tex = t;
+                        if (!arg_kw(&eff, "color", NULL)) {
+                            c->mat.color[0] = c->mat.color[1] = c->mat.color[2] = 1.0f;
+                        }
+                    } else {
+                        eval_fail(ev, BOBC_ERR_IO, line, col, "failed to decode texture image (PNG/PPM/BMP)", kv->u.str);
+                    }
+                } else {
+                    eval_fail(ev, BOBC_ERR_IO, line, col, "failed to load texture image", kv->u.str);
+                }
+            }
+        }
         if ((kv = arg_kw(&eff, "shader", NULL)) && kv->kind == VAL_STR) {
             if (strcmp(kv->u.str, "checker") == 0) c->mat.shader = BOBC_SHADER_CHECKER;
             else if (strcmp(kv->u.str, "noise") == 0) c->mat.shader = BOBC_SHADER_NOISE;

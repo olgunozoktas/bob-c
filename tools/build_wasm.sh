@@ -31,6 +31,7 @@ SOURCES=(
   "$ROOT/src/codec/png_gif_y4m.c"
   "$ROOT/src/codec/mesh_export.c"
   "$ROOT/src/codec/mesh_import.c"
+  "$ROOT/src/codec/img_import.c"
 )
 
 COMMON_FLAGS=(
