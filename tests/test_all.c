@@ -913,6 +913,57 @@ static void test_phase6_aniso_and_clear_glass(void) {
     bobc_ctx_destroy(ctx);
 }
 
+static void test_phase7_gltf_skinning_and_tangents(void) {
+    printf("[test] Phase 7 glTF 2.0 skins[], JOINTS_0/WEIGHTS_0/IBM, rig_clip(), QEM skinning & TANGENT...\n");
+    bobc_ctx_t *ctx = bobc_ctx_create(NULL, NULL);
+    assert(ctx != NULL);
+
+    const char *src =
+        "r = skeleton(\"biped\", size=1.7)\n"
+        "body = cylinder(0.14, 0.9, 24) | move(0, 0, 0.85) | smooth(40) | bind(r) | mat(color=(0.8,0.8,0.8), bump=0.03)\n"
+        "helm = sphere(0.13, 24, 14) | move(0, 0, 1.60) | smooth(40) | bind(r, \"head\") | mat(color=(0.9,0.7,0.2), metallic=0.95, roughness=0.1)\n"
+        "rig_clip(r, \"walk\", clip=\"walk_cycle\", duration=1.2, samples=8)\n";
+
+    bobc_doc_t *doc = bobc_doc_create(ctx);
+    bobc_eval_opts_t ev = bobc_eval_opts_default();
+    assert(bobc_doc_set_source(doc, src, strlen(src)) == BOBC_OK);
+    assert(bobc_doc_eval(doc, &ev, NULL) == BOBC_OK);
+    const bobc_scene_t *scene = bobc_doc_scene(doc);
+    assert(scene != NULL && bobc_scene_part_count(scene) == 2);
+    assert(scene->parts[0].mesh->has_skin && scene->parts[1].mesh->has_skin);
+
+    /* QEM decimation must preserve skinning & rigid single-bone binding */
+    bobc_mesh_t *lod1_helm = bobc_op_decimate(ctx, scene->parts[1].mesh, 0.5, 0u);
+    assert(lod1_helm != NULL && lod1_helm->has_skin && lod1_helm->bone_idx && lod1_helm->bone_weight);
+    assert(lod1_helm->bone_idx[0] == 4u && fabsf(lod1_helm->bone_weight[0] - 1.0f) < 1e-4f); /* bone 4 == "head" */
+    bobc_mesh_release(lod1_helm);
+
+    /* Export GLB and verify skins[], JOINTS_0, WEIGHTS_0, TANGENT, inverseBindMatrices, and walk_cycle */
+    mem_sink_t glb = {0};
+    bobc_writer_t gw = { &glb, mem_write_fn, 0, 0 };
+    bobc_export_opts_t eo = bobc_export_opts_default();
+    eo.format = BOBC_FMT_GLB;
+    eo.scene_all = true;
+    assert(bobc_scene_export(ctx, scene, &eo, &gw) == BOBC_OK);
+    uint32_t jlen = bobc_read_le32(glb.buf + 12);
+    char *jcopy = (char *)malloc((size_t)jlen + 1);
+    assert(jcopy != NULL);
+    memcpy(jcopy, glb.buf + 20, jlen);
+    jcopy[jlen] = '\0';
+    assert(strstr(jcopy, "\"skins\":[") != NULL);
+    assert(strstr(jcopy, "\"inverseBindMatrices\":") != NULL);
+    assert(strstr(jcopy, "\"JOINTS_0\":") != NULL);
+    assert(strstr(jcopy, "\"WEIGHTS_0\":") != NULL);
+    assert(strstr(jcopy, "\"TANGENT\":") != NULL);
+    assert(strstr(jcopy, "\"type\":\"MAT4\"") != NULL);
+    assert(strstr(jcopy, "\"name\":\"walk_cycle\"") != NULL);
+    free(jcopy);
+    free(glb.buf);
+
+    bobc_doc_destroy(doc);
+    bobc_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_first_milestone_and_error_recovery();
     test_kernel_closed_and_glb_bounds();
@@ -926,6 +977,7 @@ int main(void) {
     test_phase3_animations_and_qem_lod();
     test_phase4_khr_extensions_and_uvs();
     test_phase6_aniso_and_clear_glass();
+    test_phase7_gltf_skinning_and_tangents();
     printf("ALL UNIT TESTS PASSED!\n");
     return 0;
 }

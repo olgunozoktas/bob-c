@@ -27,14 +27,14 @@ static const char SPEC_CORE[] =
   "  window_frame(w=1.2,h=1.5,depth=0.14,mullions_x=2,mullions_y=2,split=false) door_frame(w=0.95,h=2.1,depth=0.14,open_deg=0,panels=2,split=false)\n"
   "  remesh(voxel_size=) decimate(ratio|faces=) unwrap() repair() deform(bend|twist|taper|shear|noise,...) displace(amp=,freq=,seed=) slice(z) split_parts() join(...) scatter(part,n,seed=,faces=) units(\"mm\") del(\"name\")\n"
   "Hierarchy: pivot(\"center\"|\"base\"|(x,y,z)) parent(\"name\") node_rot(rx,ry,rz) anchor(at=(x,y,z),parent=,rot=)\n"
-  "Animation: anim_track(target, clip=\"name\", rot=[(t,(rx,ry,rz)),...], pos=[(t,(dx,dy,dz)),...], scale=[(t,(sx,sy,sz)),...])\n"
+  "Animation: anim_track(target, clip=\"name\", rot=[(t,(rx,ry,rz)),...], pos=[(t,(dx,dy,dz)),...], scale=[(t,(sx,sy,sz)),...]) rig_clip(rig, \"walk\"|\"run\"|\"wave\"|\"idle\"|\"flap\", clip=, duration=, samples=)\n"
   "2D sketches: rect2d circle2d ellipse2d slot2d regpoly2d | fillet2d chamfer2d offset2d union2d cut2d\n"
-  "Look: mat(\"preset\"|color=(r,g,b),texture=\"img.png|.jpg\",bump=,metallic=,roughness=,transmission=,ior=,clearcoat=,emissive=) ground(...) light(...) camera(at,look,fov=) render(size=(w,h),spp=) clips(...)\n"
+  "Look: mat(\"preset\"|color=(r,g,b),texture=\"img.png|.jpg\",bump=,metallic=,roughness=,transmission=,ior=,clearcoat=,sheen=,aniso=,wear=,dirt=,grime=,emissive=) ground(...) light(...) camera(at,look,fov=) render(size=(w,h),spp=) clips(...)\n"
   "Checks & Kinematics: volume(p) bbox(p) clearance(a,b) swing_clear(a,b,origin=,axis=,deg=) slide_clear(a,b,dir=,dist=) section(p,z) features(p) assert <cond>[, \"msg\"]\n";
 
 static const char SPEC_MATERIALS[] =
 "Materials:\n"
-"  mat(name, color=(r,g,b[,a]), texture=\"file.png|.jpg\" (PNG alpha cuts holes in leaves/fences), bump=\"file.png|.jpg\"|strength, bump_strength=, metallic=, roughness=, transmission=, ior=, clearcoat=, sheen=, subsurface=, emissive=, emission=, shader=, color2=, scale=)\n"
+"  mat(name, color=(r,g,b[,a]), texture=\"file.png|.jpg\" (PNG alpha cuts holes in leaves/fences), bump=\"file.png|.jpg\"|strength, bump_strength=, metallic=, roughness=, transmission=, ior=, clearcoat=, sheen=, aniso=, wear=, dirt=, grime=, subsurface=, emissive=, emission=, shader=, color2=, scale=)\n"
 "  Presets: steel brushed_steel chrome aluminum gold brass copper glass water plastic rubber ceramic wood walnut marble concrete fabric neon leather skin brick clay leaf windows alpine\n"
 "  Color words tint presets (e.g. red_plastic, dark_walnut); CSS hex strings \"#cc2222\" supported.\n"
 "  Shaders: checker noise marble wood gradient brick voronoi wave stripes alpine windows ripple\n";
@@ -55,7 +55,7 @@ static const char SPEC_ANIM[] =
 "  keys(t, [(t0,v0),(t1,v1,\"ease\")], ease=\"smooth\", loop=false|true|\"pingpong\"), follow(path3d, dist) -> (pos, yaw_deg, total_len)\n"
 "  ease(x, \"smooth\"|\"linear\"|\"hold\"|\"in\"|\"out\"|\"bounce\"|\"spring\"), lerp(a,b,x)\n"
 "  skeleton(\"biped\"|\"bird\"|\"quadruped\", size=1.7) pose(rig, bone=(rx,ry,rz)) cycle(rig, \"walk\"|\"run\"|\"idle\"|\"wave\"|\"flap\", n)\n"
-"  reach(pose, \"foot_l\", target) part | bind(pose)\n";
+"  reach(pose, \"foot_l\", target) part | bind(rig[, \"bone\"]) rig_clip(rig, \"walk\", clip=\"walk_cycle\", duration=1.2) -> glTF 2.0 skins[] + animations[]\n";
 
 static const char SPEC_SCULTA[] =
 "Sculta-Pipe Compatibility:\n"

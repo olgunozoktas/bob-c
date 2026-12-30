@@ -1906,6 +1906,14 @@ bobc_mesh_t *bobc_op_decimate(bobc_ctx_t *ctx, const bobc_mesh_t *m, double rati
                 joined->has_custom_pivot = m->has_custom_pivot;
                 joined->is_anchor = m->is_anchor;
                 bobc_mesh_update_bbox(joined);
+                if (m->has_skin && m->bound_rig && m->bone_idx && m->bone_weight && m->vert_count > 0u) {
+                    /* Detect uniform single-bone rigid binding (e.g. helmet -> "head") */
+                    int uniform_b = (m->bone_weight[0] > 0.999f) ? (int)m->bone_idx[0] : -1;
+                    for (uint32_t v = 1; uniform_b >= 0 && v < m->vert_count; ++v) {
+                        if (m->bone_idx[v * 4u] != (uint16_t)uniform_b || m->bone_weight[v * 4u] <= 0.999f) uniform_b = -1;
+                    }
+                    bobc_rig_rebind_weights(ctx, joined, m->bound_rig, uniform_b);
+                }
                 return joined;
             }
         } else {
@@ -1917,7 +1925,15 @@ bobc_mesh_t *bobc_op_decimate(bobc_ctx_t *ctx, const bobc_mesh_t *m, double rati
         bobc_free(ctx, comps, (size_t)ncomps * sizeof(bobc_mesh_t *));
     }
 
-    return decimate_single_component(ctx, m, ratio, target_faces);
+    bobc_mesh_t *res = decimate_single_component(ctx, m, ratio, target_faces);
+    if (res && !res->has_skin && m->has_skin && m->bound_rig && m->bone_idx && m->bone_weight && m->vert_count > 0u) {
+        int uniform_b = (m->bone_weight[0] > 0.999f) ? (int)m->bone_idx[0] : -1;
+        for (uint32_t v = 1; uniform_b >= 0 && v < m->vert_count; ++v) {
+            if (m->bone_idx[v * 4u] != (uint16_t)uniform_b || m->bone_weight[v * 4u] <= 0.999f) uniform_b = -1;
+        }
+        bobc_rig_rebind_weights(ctx, res, m->bound_rig, uniform_b);
+    }
+    return res;
 }
 
 bobc_mesh_t *bobc_op_unwrap_ex(bobc_ctx_t *ctx, const bobc_mesh_t *m, const char *mode, int axis, double scale) {

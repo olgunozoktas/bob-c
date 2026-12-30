@@ -259,6 +259,7 @@ typedef struct bobc_bone {
     double posed_tail[3];
     double rot_deg[3];
     double shift[3];
+    double posed_mat[9];
     bool is_socket;
 } bobc_bone_t;
 
@@ -522,6 +523,7 @@ void bobc_rig_apply_pose_bone(bobc_rig_t *rig, const char *bone_name, double rx,
 void bobc_rig_apply_cycle(bobc_rig_t *rig, const char *motion, double cycles, double style);
 void bobc_rig_solve_fk(bobc_rig_t *rig);
 void bobc_rig_reach_ik(bobc_rig_t *rig, const char *bone_name, bobc_v3 target, bobc_v3 bend);
+void bobc_rig_rebind_weights(bobc_ctx_t *ctx, bobc_mesh_t *m, const bobc_rig_t *rig, int single_bone_idx);
 bobc_mesh_t *bobc_rig_bind_mesh(bobc_ctx_t *ctx, const bobc_mesh_t *m, const bobc_rig_t *rig, const char *single_bone);
 
 /* =========================================================================

@@ -2969,6 +2969,67 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
         if (!mv || mv->kind != VAL_MESH || !rv || rv->kind != VAL_RIG) return val_none();
         return val_mesh(bobc_rig_bind_mesh(ev->ctx, mv->u.mesh, rv->u.rig, (bn && bn->kind == VAL_STR) ? bn->u.str : NULL));
     }
+    if (strcmp(name, "rig_clip") == 0) {
+        const val_t *rv = arg_get(&eff, 0, NULL, NULL);
+        const val_t *mv = arg_get(&eff, 1, "motion", NULL);
+        if (!rv || rv->kind != VAL_RIG || !rv->u.rig) return val_none();
+        const char *motion = (mv && mv->kind == VAL_STR && mv->u.str[0]) ? mv->u.str : "walk";
+        const val_t *cv = arg_kw(&eff, "clip", "name");
+        const char *clip = (cv && cv->kind == VAL_STR && cv->u.str[0]) ? cv->u.str : motion;
+        double dur = val_as_num(arg_kw(&eff, "duration", "dur"), 1.2);
+        if (dur <= 1e-4) dur = 1.2;
+        double sty = val_as_num(arg_kw(&eff, "style", NULL), 1.0);
+        int nsamp = (int)val_as_num(arg_kw(&eff, "samples", "steps"), 16.0);
+        if (nsamp < 4) nsamp = 4;
+        if (nsamp > 64) nsamp = 64;
+        uint32_t kc = (uint32_t)nsamp + 1u;
+        uint32_t bc = rv->u.rig->bone_count;
+        float *ts = (float *)bobc_alloc(ev->ctx, (size_t)kc * sizeof(float));
+        double *vs = (double *)bobc_alloc(ev->ctx, (size_t)kc * 3u * sizeof(double));
+        if (ts && vs) {
+            for (uint32_t k = 0; k < kc; ++k) ts[k] = (float)(dur * ((double)k / (double)nsamp));
+            /* Emit rotation track for every bone that moves during the cycle */
+            for (uint32_t bi = 0; bi < bc; ++bi) {
+                double max_a = 0.0;
+                for (uint32_t k = 0; k < kc; ++k) {
+                    bobc_rig_t tmp = *rv->u.rig;
+                    bobc_rig_apply_cycle(&tmp, motion, (double)k / (double)nsamp, sty);
+                    double rx = tmp.bones[bi].rot_deg[0];
+                    double ry = tmp.bones[bi].rot_deg[1];
+                    double rz = tmp.bones[bi].rot_deg[2];
+                    vs[k * 3u + 0u] = rx;
+                    vs[k * 3u + 1u] = ry;
+                    vs[k * 3u + 2u] = rz;
+                    if (fabs(rx) > max_a) max_a = fabs(rx);
+                    if (fabs(ry) > max_a) max_a = fabs(ry);
+                    if (fabs(rz) > max_a) max_a = fabs(rz);
+                }
+                if (max_a > 1e-4) {
+                    bobc_scene_add_anim_track(ev->scene, clip, rv->u.rig->bones[bi].name,
+                                              BOBC_ANIM_PATH_ROTATION, ts, vs, kc, false);
+                }
+            }
+            /* Emit root bone translation track when cycle includes vertical/root bounce */
+            if (bc > 0u) {
+                double max_m = 0.0;
+                for (uint32_t k = 0; k < kc; ++k) {
+                    bobc_rig_t tmp = *rv->u.rig;
+                    bobc_rig_apply_cycle(&tmp, motion, (double)k / (double)nsamp, sty);
+                    vs[k * 3u + 0u] = tmp.root_move[0];
+                    vs[k * 3u + 1u] = tmp.root_move[1];
+                    vs[k * 3u + 2u] = tmp.root_move[2];
+                    for (int c = 0; c < 3; ++c) if (fabs(tmp.root_move[c]) > max_m) max_m = fabs(tmp.root_move[c]);
+                }
+                if (max_m > 1e-5) {
+                    bobc_scene_add_anim_track(ev->scene, clip, rv->u.rig->bones[0].name,
+                                              BOBC_ANIM_PATH_TRANSLATION, ts, vs, kc, true);
+                }
+            }
+        }
+        if (ts) bobc_free(ev->ctx, ts, (size_t)kc * sizeof(float));
+        if (vs) bobc_free(ev->ctx, vs, (size_t)kc * 3u * sizeof(double));
+        return val_none();
+    }
     if (strcmp(name, "load") == 0 || strcmp(name, "import") == 0) {
         const val_t *pv = arg_get(&eff, 0, NULL, NULL);
         if (!pv || pv->kind != VAL_STR || !pv->u.str) return val_none();

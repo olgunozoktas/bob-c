@@ -582,10 +582,133 @@ def check_watch_glb(glb_path: Path):
           f"ground_y={b_stand[1]:.4f}m sec90_sweep={sec_move:.3f}m gear_spin={gear_move:.3f}m anim=clockwork_sweep({n_ch}ch) sapphire=1.77")
 
 
+def unpack_accessor_raw(gltf, bin_data, acc_idx):
+    acc = gltf["accessors"][acc_idx]
+    ct = acc["componentType"]
+    comps = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}[acc["type"]]
+    c_fmt, c_sz = {5123: ("H", 2), 5125: ("I", 4), 5126: ("f", 4)}[ct]
+    bv = gltf["bufferViews"][acc["bufferView"]]
+    off = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
+    stride = bv.get("byteStride", comps * c_sz)
+    fmt = "<" + (c_fmt * comps)
+    out = []
+    for i in range(acc["count"]):
+        vals = struct.unpack_from(fmt, bin_data, off + i * stride)
+        out.append(vals[0] if comps == 1 else vals)
+    return acc, out
+
+
+def colmajor_to_mat4(c16):
+    return [[c16[col * 4 + row] for col in range(4)] for row in range(4)]
+
+
+def eval_skinned_world_verts(gltf, bin_data, node_dict, world_x_by_idx, ibms, joint_node_idxs):
+    mesh = gltf["meshes"][node_dict["mesh"]]
+    pts = []
+    rest_pts = []
+    skin_mats = [mat4_mul(world_x_by_idx[jni], ibms[k]) for k, jni in enumerate(joint_node_idxs)]
+    for prim in mesh.get("primitives", []):
+        attrs = prim["attributes"]
+        _, pos = unpack_accessor_raw(gltf, bin_data, attrs["POSITION"])
+        _, jnt = unpack_accessor_raw(gltf, bin_data, attrs["JOINTS_0"])
+        _, wgt = unpack_accessor_raw(gltf, bin_data, attrs["WEIGHTS_0"])
+        assert len(pos) == len(jnt) == len(wgt)
+        for v, j4, w4 in zip(pos, jnt, wgt):
+            wsum = sum(w4)
+            assert abs(wsum - 1.0) < 1e-3, f"unnormalized skin weight sum={wsum}"
+            ax = ay = az = 0.0
+            for ji, wi in zip(j4, w4):
+                assert 0 <= ji < len(skin_mats), f"joint index {ji} out of range {len(skin_mats)}"
+                if wi > 0.0:
+                    p = mat4_point(skin_mats[ji], v)
+                    ax += wi * p[0]; ay += wi * p[1]; az += wi * p[2]
+            pts.append((ax, ay, az))
+            rest_pts.append(v)
+    return rest_pts, pts
+
+
+def check_skinned_glb(glb_path: Path):
+    gltf, bin_data = parse_glb(glb_path)
+    nodes = gltf.get("nodes", [])
+    skins = gltf.get("skins", [])
+    assert len(skins) == 1, f"{glb_path}: expected 1 skin, got {len(skins)}"
+    sk = skins[0]
+    joints = sk["joints"]
+    assert len(joints) == 17, f"{glb_path}: expected 17 biped joints, got {len(joints)}"
+    _, ibm_raw = unpack_accessor_raw(gltf, bin_data, sk["inverseBindMatrices"])
+    assert len(ibm_raw) == len(joints)
+    ibms = [colmajor_to_mat4(c16) for c16 in ibm_raw]
+
+    # Check TANGENT VEC4 on every primitive with normalTexture
+    mats = gltf.get("materials", [])
+    tan_checked = 0
+    for mesh in gltf.get("meshes", []):
+        for prim in mesh.get("primitives", []):
+            mi = prim.get("material", -1)
+            if mi >= 0 and "normalTexture" in mats[mi]:
+                assert "TANGENT" in prim["attributes"], f"{glb_path}: normalTexture primitive missing TANGENT"
+                _, nrms = unpack_accessor_raw(gltf, bin_data, prim["attributes"]["NORMAL"])
+                _, tans = unpack_accessor_raw(gltf, bin_data, prim["attributes"]["TANGENT"])
+                assert len(nrms) == len(tans)
+                for n, t in zip(nrms, tans):
+                    tl = math.sqrt(t[0]*t[0] + t[1]*t[1] + t[2]*t[2])
+                    assert abs(tl - 1.0) < 1e-2, f"{glb_path}: non-unit tangent len={tl}"
+                    assert abs(abs(t[3]) - 1.0) < 1e-4, f"{glb_path}: invalid tangent handedness {t[3]}"
+                    dp = abs(n[0]*t[0] + n[1]*t[1] + n[2]*t[2])
+                    assert dp < 2e-2, f"{glb_path}: non-orthogonal tangent dot={dp}"
+                tan_checked += 1
+    assert tan_checked >= 2, f"{glb_path}: expected >= 2 TANGENT-verified normal-mapped parts, got {tan_checked}"
+
+    # Verify exact rest-pose skinning identity across all skinned parts
+    rest_x = compute_world_transforms(gltf)
+    rest_by_idx = {ni: m for (m, ni, _) in rest_x.values()}
+    max_rest_err = 0.0
+    skinned_nodes = {}
+    for nm, (wm, ni, nd) in rest_x.items():
+        if "skin" in nd and "mesh" in nd:
+            rp, sp = eval_skinned_world_verts(gltf, bin_data, nd, rest_by_idx, ibms, joints)
+            err = max_vert_delta(rp, sp)
+            if err > max_rest_err:
+                max_rest_err = err
+            skinned_nodes[nm] = (nd, rp)
+    assert len(skinned_nodes) >= 8, f"{glb_path}: expected >= 8 skinned mesh parts"
+    assert max_rest_err < 1e-4, f"{glb_path}: rest-pose skinning identity error {max_rest_err:.2e}m"
+
+    b_boots, _, _ = bbox_and_center(skinned_nodes["eva_boots"][1])
+    assert abs(b_boots[1]) < 0.002, f"{glb_path}: eva_boots ground Y={b_boots[1]:.5f}m"
+
+    # Evaluate walk_cycle at t=0.30s and wave_hello at t=0.40s
+    walk_x, n_walk = verify_and_sample_animation(
+        gltf, bin_data, "walk_cycle", 0.30,
+        ["hips", "thigh_l", "thigh_r", "arm_l", "arm_r"],
+    )
+    walk_by_idx = {ni: m for (m, ni, _) in walk_x.values()}
+    _, boots_walk = eval_skinned_world_verts(gltf, bin_data, skinned_nodes["eva_boots"][0], walk_by_idx, ibms, joints)
+    boot_stride = max_vert_delta(skinned_nodes["eva_boots"][1], boots_walk)
+    assert boot_stride > 0.15, f"{glb_path}: walk_cycle boot stride too small ({boot_stride:.4f}m)"
+
+    wave_x, n_wave = verify_and_sample_animation(
+        gltf, bin_data, "wave_hello", 0.40,
+        ["arm_l", "forearm_l"],
+    )
+    wave_by_idx = {ni: m for (m, ni, _) in wave_x.values()}
+    _, gloves_wave = eval_skinned_world_verts(gltf, bin_data, skinned_nodes["eva_gloves"][0], wave_by_idx, ibms, joints)
+    glove_wave = max_vert_delta(skinned_nodes["eva_gloves"][1], gloves_wave)
+    assert glove_wave > 0.25, f"{glb_path}: wave_hello glove sweep too small ({glove_wave:.4f}m)"
+
+    total_tris = sum(
+        gltf["accessors"][p["indices"]]["count"] // 3
+        for m in gltf.get("meshes", [])
+        for p in m.get("primitives", [])
+    )
+    print(f"  [PASS] {glb_path.name:34s} nodes={len(nodes):2d} joints={len(joints):2d} tris={total_tris:5d} "
+          f"ground_y={b_boots[1]:.4f}m rest_err={max_rest_err:.1e}m stride={boot_stride:.3f}m wave={glove_wave:.3f}m TAN={tan_checked}")
+
+
 def main():
     args = sys.argv[1:]
     if not args:
-        print("usage: test_articulation.py [--tractor <glb...>] [--lamp <glb...>] [--robot <glb...>] [--espresso <glb...>] [--watch <glb...>]")
+        print("usage: test_articulation.py [--tractor <glb...>] [--lamp <glb...>] [--robot <glb...>] [--espresso <glb...>] [--watch <glb...>] [--skinned <glb...>]")
         sys.exit(2)
     i = 0
     while i < len(args):
@@ -615,6 +738,11 @@ def main():
             i += 1
             while i < len(args) and not args[i].startswith("--"):
                 check_watch_glb(Path(args[i]))
+                i += 1
+        elif args[i] == "--skinned":
+            i += 1
+            while i < len(args) and not args[i].startswith("--"):
+                check_skinned_glb(Path(args[i]))
                 i += 1
         else:
             check_tractor_glb(Path(args[i]))

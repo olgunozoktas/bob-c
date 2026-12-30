@@ -1096,6 +1096,13 @@ static bool mcp_exec_tool(
                         bool found = false;
                         for (size_t j = 0; j < sc->part_count; ++j) {
                             if (strcmp(sc->parts[j].name, sc->anim_tracks[ai].target) == 0) { found = true; break; }
+                            const bobc_mesh_t *bm = sc->parts[j].mesh;
+                            if (bm && bm->has_skin && bm->bound_rig) {
+                                for (uint32_t bi = 0; bi < bm->bound_rig->bone_count; ++bi) {
+                                    if (strcmp(bm->bound_rig->bones[bi].name, sc->anim_tracks[ai].target) == 0) { found = true; break; }
+                                }
+                                if (found) break;
+                            }
                         }
                         if (!found) dangling_anims++;
                     }

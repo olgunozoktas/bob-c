@@ -67,7 +67,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
-const MODELS = [{"key": "watch", "title": "Chronograph Watch", "clip": "clockwork_sweep", "meta": "15 nodes \u00b7 360\u00b0 second sweep + 720\u00b0 balance gear \u00b7 sapphire IOR 1.77", "lods": {"LOD0": "assets/chronograph_watch.glb", "LOD1": "assets/chronograph_watch_LOD1.glb", "LOD2": "assets/chronograph_watch_LOD2.glb"}}, {"key": "espresso", "title": "E61 Espresso Machine", "clip": "brew_cycle", "meta": "17 nodes \u00b7 E61 lever + steam wand + portafilter \u00b7 wood/glass KHR", "lods": {"LOD0": "assets/espresso_machine.glb", "LOD1": "assets/espresso_machine_LOD1.glb", "LOD2": "assets/espresso_machine_LOD2.glb"}}, {"key": "robot_arm", "title": "5-Axis Robot Arm", "clip": "pick_and_place", "meta": "12 nodes \u00b7 5-axis chain \u00b7 2 baked normal maps \u00b7 KHR clearcoat", "lods": {"LOD0": "assets/robot_arm.glb", "LOD1": "assets/robot_arm_LOD1.glb", "LOD2": "assets/robot_arm_LOD2.glb"}}, {"key": "tractor_game", "title": "Drivable Game Tractor", "clip": "drive_turn", "meta": "16 nodes \u00b7 4-wheel spin + \u00b122\u00b0 steer \u00b7 KHR clearcoat/glass", "lods": {"LOD0": "assets/tractor_game_realistic.glb", "LOD1": "assets/tractor_game_realistic_LOD1.glb", "LOD2": "assets/tractor_game_realistic_LOD2.glb"}}, {"key": "desk_lamp", "title": "Articulated Desk Lamp", "clip": null, "meta": "8 nodes \u00b7 3-hinge kinematic chain \u00b7 QEM 6640\u21923320\u21921656 tris", "lods": {"LOD0": "assets/desk_lamp.glb", "LOD1": "assets/desk_lamp_LOD1.glb", "LOD2": "assets/desk_lamp_LOD2.glb"}}, {"key": "tractor_photoreal", "title": "Photoreal Tractor (v3)", "clip": null, "meta": "17 parts \u00b7 36,312 tris \u00b7 concave fenders \u00b7 KHR clearcoat/glass", "lods": {"LOD0": "assets/tractor_photoreal.glb"}}];
+const MODELS = [{"key": "astronaut", "title": "Skinned Astronaut", "clip": "walk_cycle", "meta": "27 nodes \u00b7 17-bone glTF skin + TANGENT \u00b7 walk_cycle & wave_hello \u00b7 QEM LOD", "lods": {"LOD0": "assets/astronaut_explorer.glb", "LOD1": "assets/astronaut_explorer_LOD1.glb", "LOD2": "assets/astronaut_explorer_LOD2.glb"}}, {"key": "watch", "title": "Chronograph Watch", "clip": "clockwork_sweep", "meta": "15 nodes \u00b7 360\u00b0 second sweep + 720\u00b0 balance gear \u00b7 sapphire IOR 1.77", "lods": {"LOD0": "assets/chronograph_watch.glb", "LOD1": "assets/chronograph_watch_LOD1.glb", "LOD2": "assets/chronograph_watch_LOD2.glb"}}, {"key": "espresso", "title": "E61 Espresso Machine", "clip": "brew_cycle", "meta": "17 nodes \u00b7 E61 lever + steam wand + portafilter \u00b7 wood/glass KHR", "lods": {"LOD0": "assets/espresso_machine.glb", "LOD1": "assets/espresso_machine_LOD1.glb", "LOD2": "assets/espresso_machine_LOD2.glb"}}, {"key": "robot_arm", "title": "5-Axis Robot Arm", "clip": "pick_and_place", "meta": "12 nodes \u00b7 5-axis chain \u00b7 2 baked normal maps \u00b7 KHR clearcoat", "lods": {"LOD0": "assets/robot_arm.glb", "LOD1": "assets/robot_arm_LOD1.glb", "LOD2": "assets/robot_arm_LOD2.glb"}}, {"key": "tractor_game", "title": "Drivable Game Tractor", "clip": "drive_turn", "meta": "16 nodes \u00b7 4-wheel spin + \u00b122\u00b0 steer \u00b7 KHR clearcoat/glass", "lods": {"LOD0": "assets/tractor_game_realistic.glb", "LOD1": "assets/tractor_game_realistic_LOD1.glb", "LOD2": "assets/tractor_game_realistic_LOD2.glb"}}, {"key": "desk_lamp", "title": "Articulated Desk Lamp", "clip": null, "meta": "8 nodes \u00b7 3-hinge kinematic chain \u00b7 QEM 6640\u21923320\u21921656 tris", "lods": {"LOD0": "assets/desk_lamp.glb", "LOD1": "assets/desk_lamp_LOD1.glb", "LOD2": "assets/desk_lamp_LOD2.glb"}}, {"key": "tractor_photoreal", "title": "Photoreal Tractor (v3)", "clip": null, "meta": "17 parts \u00b7 36,312 tris \u00b7 concave fenders \u00b7 KHR clearcoat/glass", "lods": {"LOD0": "assets/tractor_photoreal.glb"}}];
 const stage = document.getElementById("stage");
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -98,7 +98,7 @@ const grid = new THREE.GridHelper(6, 24, 0x30363d, 0x21262d);
 scene.add(grid);
 
 const loader = new GLTFLoader();
-let currentRoot = null, mixer = null, activeAction = null, clipDuration = 0;
+let currentRoot = null, mixer = null, activeAction = null, clipDuration = 0, currentClips = [], currentClipIdx = 0;
 let playing = true, wireframe = false, turntable = false;
 let currentModelIdx = 0, currentLod = "LOD0";
 const clock = new THREE.Clock();
@@ -108,6 +108,21 @@ const lodEl = document.getElementById("lod-btns");
 const scrub = document.getElementById("scrub");
 const btnPlay = document.getElementById("btn-play");
 const clipBadge = document.getElementById("clip-badge");
+clipBadge.style.cursor = "pointer";
+clipBadge.title = "Click to switch clip when multiple clips exist";
+clipBadge.onclick = () => {
+  if (!mixer || currentClips.length < 2) return;
+  currentClipIdx = (currentClipIdx + 1) % currentClips.length;
+  mixer.stopAllAction();
+  const clip = currentClips[currentClipIdx];
+  clipDuration = clip.duration;
+  activeAction = mixer.clipAction(clip);
+  activeAction.play();
+  playing = true;
+  btnPlay.textContent = "Pause";
+  btnPlay.classList.add("on");
+  clipBadge.textContent = `Clip [${currentClipIdx + 1}/${currentClips.length}]: ${clip.name} (${clip.duration.toFixed(1)}s)`;
+};
 
 function fitCamera(obj) {
   const box = new THREE.Box3().setFromObject(obj);
@@ -156,7 +171,7 @@ function loadModel(idx, lodKey) {
   });
 
   if (currentRoot) { scene.remove(currentRoot); currentRoot = null; }
-  mixer = null; activeAction = null; clipDuration = 0;
+  mixer = null; activeAction = null; clipDuration = 0; currentClips = []; currentClipIdx = 0;
 
   loader.load(m.lods[lodKey], (gltf) => {
     currentRoot = gltf.scene;
@@ -166,15 +181,18 @@ function loadModel(idx, lodKey) {
       `Nodes: ${st.nodes} · Meshes: ${st.meshes} · Tris: ${st.tris.toLocaleString()} · Clips: ${gltf.animations.length}`;
     fitCamera(currentRoot);
     if (gltf.animations && gltf.animations.length > 0) {
+      currentClips = gltf.animations;
+      currentClipIdx = 0;
       mixer = new THREE.AnimationMixer(currentRoot);
-      const clip = gltf.animations[0];
+      const clip = currentClips[0];
       clipDuration = clip.duration;
       activeAction = mixer.clipAction(clip);
       activeAction.play();
       playing = true;
       btnPlay.textContent = "Pause";
       btnPlay.classList.add("on");
-      clipBadge.textContent = `Clip: ${clip.name} (${clip.duration.toFixed(1)}s)`;
+      const multi = currentClips.length > 1 ? ` [1/${currentClips.length} ↻]` : "";
+      clipBadge.textContent = `Clip${multi}: ${clip.name} (${clip.duration.toFixed(1)}s)`;
     } else {
       clipBadge.textContent = "Static / Kinematic";
       btnPlay.classList.remove("on");

@@ -314,18 +314,20 @@ static bobc_status_t export_glb(
 
     bobc_buf_t bin = {0}, json = {0};
     bobc_buf_t bvs_json = {0}, accs_json = {0}, meshes_json = {0}, nodes_json = {0}, mats_json = {0};
-    bobc_buf_t anims_json = {0};
+    bobc_buf_t anims_json = {0}, skins_json = {0};
     bobc_status_t st = BOBC_OK;
 
     typedef struct {
         size_t part_idx;
         int32_t mesh_idx;
         int32_t parent_ni;
+        int32_t skin_idx;
         double piv[3];
         double rot_deg[3];
     } glb_node_rec_t;
     size_t n_range = (ep > sp) ? (ep - sp) : 0u;
     glb_node_rec_t *nrecs = NULL;
+    const bobc_rig_t *skin_rig = NULL;
 
     bobc_buf_t imgs_json, texs_json;
     memset(&imgs_json, 0, sizeof(imgs_json));
@@ -334,7 +336,8 @@ static bobc_status_t export_glb(
         !bobc_buf_init(&bvs_json, ctx, 512) || !bobc_buf_init(&accs_json, ctx, 1024) ||
         !bobc_buf_init(&meshes_json, ctx, 512) || !bobc_buf_init(&nodes_json, ctx, 512) ||
         !bobc_buf_init(&mats_json, ctx, 512) || !bobc_buf_init(&imgs_json, ctx, 256) ||
-        !bobc_buf_init(&texs_json, ctx, 256) || !bobc_buf_init(&anims_json, ctx, 256)) {
+        !bobc_buf_init(&texs_json, ctx, 256) || !bobc_buf_init(&anims_json, ctx, 256) ||
+        !bobc_buf_init(&skins_json, ctx, 256)) {
         st = BOBC_ERR_OOM;
         goto cleanup;
     }
@@ -351,7 +354,12 @@ static bobc_status_t export_glb(
         nr->part_idx = i;
         nr->mesh_idx = -1;
         nr->parent_ni = -1;
-        if (m->has_custom_pivot) {
+        nr->skin_idx = -1;
+        if (m->has_skin && m->bone_idx && m->bone_weight && m->bound_rig && m->bound_rig->bone_count > 0) {
+            if (!skin_rig) skin_rig = m->bound_rig;
+            /* Skinned meshes bind in world coordinates with identity node transform per glTF 2.0 spec */
+            nr->skin_idx = 0;
+        } else if (m->has_custom_pivot) {
             nr->piv[0] = m->custom_pivot[0]; nr->piv[1] = m->custom_pivot[1]; nr->piv[2] = m->custom_pivot[2];
         } else if (m->tri_count > 0 && m->pivot_mode == BOBC_PIVOT_CENTER) {
             nr->piv[0] = 0.5 * (m->bbox_min[0] + m->bbox_max[0]);
@@ -394,6 +402,9 @@ static bobc_status_t export_glb(
         nrecs[ni].mesh_idx = (int32_t)emitted;
         double px0 = nrecs[ni].piv[0], py0 = nrecs[ni].piv[1], pz0 = nrecs[ni].piv[2];
 
+        bool has_skin = (nrecs[ni].skin_idx >= 0 && m->has_skin && m->bone_idx && m->bone_weight);
+        bool need_tangent = (m->mat.bump > 0.005f || m->mat.bump_tex != NULL);
+
         uint32_t max_vc = 0, ic = 0, max_pos_len = 0, max_uv_len = 0, max_idx_len = 0;
         if (!bobc_checked_mul_u32(m->tri_count, 3u, &max_vc) ||
             !bobc_checked_mul_u32(max_vc, 12u, &max_pos_len) ||
@@ -411,15 +422,19 @@ static bobc_status_t export_glb(
         float *nrm = (float *)bobc_alloc(ctx, (size_t)max_pos_len);
         float *uvs = (float *)bobc_alloc(ctx, (size_t)max_uv_len);
         uint32_t *idx32 = (uint32_t *)bobc_alloc(ctx, (size_t)max_idx_len);
+        uint16_t *jnt = has_skin ? (uint16_t *)bobc_alloc(ctx, (size_t)max_vc * 4u * sizeof(uint16_t)) : NULL;
+        float *wgt = has_skin ? (float *)bobc_alloc(ctx, (size_t)max_vc * 4u * sizeof(float)) : NULL;
         uint32_t hcap = 64u;
         while (hcap < max_vc * 2u && hcap < (1u << 26)) hcap <<= 1u;
         uint32_t *htab = (uint32_t *)bobc_alloc(ctx, (size_t)hcap * sizeof(uint32_t));
-        if (!pos || !nrm || !uvs || !idx32 || !htab) {
+        if (!pos || !nrm || !uvs || !idx32 || !htab || (has_skin && (!jnt || !wgt))) {
             if (cnorm) bobc_free(ctx, cnorm, (size_t)m->tri_count * 3u * sizeof(bobc_v3));
             if (pos) bobc_free(ctx, pos, (size_t)max_pos_len);
             if (nrm) bobc_free(ctx, nrm, (size_t)max_pos_len);
             if (uvs) bobc_free(ctx, uvs, (size_t)max_uv_len);
             if (idx32) bobc_free(ctx, idx32, (size_t)max_idx_len);
+            if (jnt) bobc_free(ctx, jnt, (size_t)max_vc * 4u * sizeof(uint16_t));
+            if (wgt) bobc_free(ctx, wgt, (size_t)max_vc * 4u * sizeof(float));
             if (htab) bobc_free(ctx, htab, (size_t)hcap * sizeof(uint32_t));
             st = BOBC_ERR_OOM;
             goto cleanup;
@@ -476,23 +491,38 @@ static bobc_status_t export_glb(
                     tu = glb_norm_zero(px); tv = glb_norm_zero(py);
                 }
 
-                /* Deduplicate exact (pos, normal, uv) vertices for optimal GPU vertex cache & size */
+                uint16_t vj[4] = {0, 0, 0, 0};
+                float vw[4] = {1.0f, 0.0f, 0.0f, 0.0f};
+                if (has_skin) {
+                    for (int s = 0; s < 4; ++s) {
+                        vj[s] = m->bone_idx[(size_t)vid * 4u + (size_t)s];
+                        vw[s] = glb_norm_zero(m->bone_weight[(size_t)vid * 4u + (size_t)s]);
+                    }
+                }
+
+                /* Deduplicate exact (pos, normal, uv[, skin]) vertices for optimal GPU vertex cache & size */
                 uint64_t hk = bobc_hash_mix64(
                     bobc_hash_mix64(((uint64_t)glb_f32_bits(px) << 32) | glb_f32_bits(py),
                                     ((uint64_t)glb_f32_bits(pz) << 32) | glb_f32_bits(nx)),
                     bobc_hash_mix64(((uint64_t)glb_f32_bits(ny) << 32) | glb_f32_bits(nz),
                                     ((uint64_t)glb_f32_bits(tu) << 32) | glb_f32_bits(tv)));
+                if (has_skin) {
+                    hk = bobc_hash_mix64(hk, ((uint64_t)vj[0] << 16) | (uint64_t)vj[1]);
+                }
                 uint32_t slot = (uint32_t)(hk & hmask);
                 uint32_t found = UINT32_MAX;
                 uint32_t probes = 0;
                 while (htab[slot] != UINT32_MAX && probes < 64u) {
                     uint32_t e = htab[slot];
-                    if (pos[e*3+0] == px && pos[e*3+1] == py && pos[e*3+2] == pz &&
-                        nrm[e*3+0] == nx && nrm[e*3+1] == ny && nrm[e*3+2] == nz &&
-                        uvs[e*2+0] == tu && uvs[e*2+1] == tv) {
-                        found = e;
-                        break;
+                    bool match = (pos[e*3+0] == px && pos[e*3+1] == py && pos[e*3+2] == pz &&
+                                  nrm[e*3+0] == nx && nrm[e*3+1] == ny && nrm[e*3+2] == nz &&
+                                  uvs[e*2+0] == tu && uvs[e*2+1] == tv);
+                    if (match && has_skin) {
+                        for (int s = 0; s < 4; ++s) {
+                            if (jnt[e*4+s] != vj[s] || wgt[e*4+s] != vw[s]) { match = false; break; }
+                        }
                     }
+                    if (match) { found = e; break; }
                     slot = (slot + 1u) & hmask;
                     probes++;
                 }
@@ -501,6 +531,12 @@ static bobc_status_t export_glb(
                     pos[found*3+0] = px; pos[found*3+1] = py; pos[found*3+2] = pz;
                     nrm[found*3+0] = nx; nrm[found*3+1] = ny; nrm[found*3+2] = nz;
                     uvs[found*2+0] = tu; uvs[found*2+1] = tv;
+                    if (has_skin) {
+                        for (int s = 0; s < 4; ++s) {
+                            jnt[found*4+s] = vj[s];
+                            wgt[found*4+s] = vw[s];
+                        }
+                    }
                     if (htab[slot] == UINT32_MAX) htab[slot] = found;
                     if (px < mn[0]) mn[0] = px; if (px > mx[0]) mx[0] = px;
                     if (py < mn[1]) mn[1] = py; if (py > mx[1]) mx[1] = py;
@@ -512,9 +548,73 @@ static bobc_status_t export_glb(
         if (cnorm) bobc_free(ctx, cnorm, (size_t)m->tri_count * 3u * sizeof(bobc_v3));
         bobc_free(ctx, htab, (size_t)hcap * sizeof(uint32_t));
 
+        /* Compute Lengyel/MikkTSpace orthogonal VEC4 TANGENT when normalTexture will be emitted */
+        float *tangents = NULL;
+        uint32_t tan_len = 0u;
+        if (need_tangent && vc > 0u) {
+            float *tan1 = (float *)bobc_calloc(ctx, (size_t)vc * 3u, sizeof(float));
+            float *tan2 = (float *)bobc_calloc(ctx, (size_t)vc * 3u, sizeof(float));
+            tangents = (float *)bobc_alloc(ctx, (size_t)vc * 4u * sizeof(float));
+            if (tan1 && tan2 && tangents) {
+                for (uint32_t t = 0; t < m->tri_count; ++t) {
+                    uint32_t i0 = idx32[t*3u+0u], i1 = idx32[t*3u+1u], i2 = idx32[t*3u+2u];
+                    double x1 = pos[i1*3+0] - pos[i0*3+0], x2 = pos[i2*3+0] - pos[i0*3+0];
+                    double y1 = pos[i1*3+1] - pos[i0*3+1], y2 = pos[i2*3+1] - pos[i0*3+1];
+                    double z1 = pos[i1*3+2] - pos[i0*3+2], z2 = pos[i2*3+2] - pos[i0*3+2];
+                    double s1 = uvs[i1*2+0] - uvs[i0*2+0], s2 = uvs[i2*2+0] - uvs[i0*2+0];
+                    double t1 = uvs[i1*2+1] - uvs[i0*2+1], t2 = uvs[i2*2+1] - uvs[i0*2+1];
+                    double det = s1 * t2 - s2 * t1;
+                    if (fabs(det) > 1e-12) {
+                        double invd = 1.0 / det;
+                        float sx = (float)((t2 * x1 - t1 * x2) * invd);
+                        float sy = (float)((t2 * y1 - t1 * y2) * invd);
+                        float sz = (float)((t2 * z1 - t1 * z2) * invd);
+                        float bx = (float)((s1 * x2 - s2 * x1) * invd);
+                        float by = (float)((s1 * y2 - s2 * y1) * invd);
+                        float bz = (float)((s1 * z2 - s2 * z1) * invd);
+                        uint32_t vs[3] = { i0, i1, i2 };
+                        for (int k = 0; k < 3; ++k) {
+                            tan1[vs[k]*3+0] += sx; tan1[vs[k]*3+1] += sy; tan1[vs[k]*3+2] += sz;
+                            tan2[vs[k]*3+0] += bx; tan2[vs[k]*3+1] += by; tan2[vs[k]*3+2] += bz;
+                        }
+                    }
+                }
+                for (uint32_t v = 0; v < vc; ++v) {
+                    bobc_v3 nv = v3(nrm[v*3+0], nrm[v*3+1], nrm[v*3+2]);
+                    bobc_v3 t1v = v3(tan1[v*3+0], tan1[v*3+1], tan1[v*3+2]);
+                    bobc_v3 t2v = v3(tan2[v*3+0], tan2[v*3+1], tan2[v*3+2]);
+                    /* Gram-Schmidt orthogonalize */
+                    double ndt = v3_dot(nv, t1v);
+                    bobc_v3 orth = v3_sub(t1v, v3_mul(nv, ndt));
+                    double olen = sqrt(v3_len2(orth));
+                    if (olen < 1e-8) {
+                        bobc_v3 ref = fabs(nv.z) < 0.9 ? v3(0, 0, 1) : v3(1, 0, 0);
+                        orth = v3_norm(v3_cross(ref, nv));
+                    } else {
+                        orth = v3_mul(orth, 1.0 / olen);
+                    }
+                    float handed = (v3_dot(v3_cross(nv, orth), t2v) < 0.0) ? -1.0f : 1.0f;
+                    tangents[v*4+0] = glb_norm_zero((float)orth.x);
+                    tangents[v*4+1] = glb_norm_zero((float)orth.y);
+                    tangents[v*4+2] = glb_norm_zero((float)orth.z);
+                    tangents[v*4+3] = handed;
+                }
+                tan_len = vc * 16u;
+            } else {
+                if (tangents) { bobc_free(ctx, tangents, (size_t)vc * 4u * sizeof(float)); tangents = NULL; }
+                need_tangent = false;
+            }
+            if (tan1) bobc_free(ctx, tan1, (size_t)vc * 3u * sizeof(float));
+            if (tan2) bobc_free(ctx, tan2, (size_t)vc * 3u * sizeof(float));
+        } else {
+            need_tangent = false;
+        }
+
         uint32_t pos_len = vc * 12u;
         uint32_t nrm_len = vc * 12u;
         uint32_t uv_len  = vc * 8u;
+        uint32_t jnt_len = has_skin ? (vc * 8u) : 0u;
+        uint32_t wgt_len = has_skin ? (vc * 16u) : 0u;
         bool use_u16 = (vc <= 65534u); /* Avoid 0xFFFF WebGL primitive-restart sentinel */
         uint32_t idx_len = use_u16 ? (ic * 2u) : (ic * 4u);
         uint16_t *idx16 = NULL;
@@ -528,12 +628,15 @@ static bobc_status_t export_glb(
             }
         }
 
-        /* Append POS, NORMAL, TEXCOORD_0, INDICES to BIN with 4-byte alignment */
+        /* Append POS, NORMAL, TEXCOORD_0[, TANGENT][, JOINTS_0, WEIGHTS_0], INDICES to BIN with 4-byte alignment */
         bool ok = true;
         while (ok && (bin.len & 3u)) { uint8_t z = 0; ok = bobc_buf_append(&bin, &z, 1); }
-        size_t part_bin_need = (size_t)pos_len + (size_t)nrm_len + (size_t)uv_len + (size_t)idx_len + 4u;
+        size_t part_bin_need = (size_t)pos_len + (size_t)nrm_len + (size_t)uv_len + (size_t)tan_len + (size_t)jnt_len + (size_t)wgt_len + (size_t)idx_len + 16u;
         if (ok && (bin.len > 4000000000u || part_bin_need > 4000000000u - bin.len)) {
             if (idx16) bobc_free(ctx, idx16, (size_t)ic * 2u);
+            if (tangents) bobc_free(ctx, tangents, (size_t)vc * 4u * sizeof(float));
+            if (jnt) bobc_free(ctx, jnt, (size_t)max_vc * 4u * sizeof(uint16_t));
+            if (wgt) bobc_free(ctx, wgt, (size_t)max_vc * 4u * sizeof(float));
             bobc_free(ctx, pos, (size_t)max_pos_len);
             bobc_free(ctx, nrm, (size_t)max_pos_len);
             bobc_free(ctx, uvs, (size_t)max_uv_len);
@@ -550,11 +653,28 @@ static bobc_status_t export_glb(
         uint32_t uv_off = (uint32_t)bin.len;
         if (ok) ok = bobc_buf_append(&bin, uvs, uv_len);
 
+        uint32_t tan_off = 0u;
+        if (need_tangent && ok) {
+            tan_off = (uint32_t)bin.len;
+            ok = bobc_buf_append(&bin, tangents, tan_len);
+        }
+        uint32_t jnt_off = 0u, wgt_off = 0u;
+        if (has_skin && ok) {
+            jnt_off = (uint32_t)bin.len;
+            ok = bobc_buf_append(&bin, jnt, jnt_len);
+            while (ok && (bin.len & 3u)) { uint8_t z = 0; ok = bobc_buf_append(&bin, &z, 1); }
+            wgt_off = (uint32_t)bin.len;
+            if (ok) ok = bobc_buf_append(&bin, wgt, wgt_len);
+        }
+
         uint32_t idx_off = (uint32_t)bin.len;
         if (ok) ok = bobc_buf_append(&bin, use_u16 ? (const void *)idx16 : (const void *)idx32, idx_len);
         while (ok && (bin.len & 3u)) { uint8_t z = 0; ok = bobc_buf_append(&bin, &z, 1); }
 
         if (idx16) bobc_free(ctx, idx16, (size_t)ic * 2u);
+        if (tangents) bobc_free(ctx, tangents, (size_t)vc * 4u * sizeof(float));
+        if (jnt) bobc_free(ctx, jnt, (size_t)max_vc * 4u * sizeof(uint16_t));
+        if (wgt) bobc_free(ctx, wgt, (size_t)max_vc * 4u * sizeof(float));
         bobc_free(ctx, pos, (size_t)max_pos_len);
         bobc_free(ctx, nrm, (size_t)max_pos_len);
         bobc_free(ctx, uvs, (size_t)max_uv_len);
@@ -570,28 +690,69 @@ static bobc_status_t export_glb(
             if (!ok) { st = BOBC_ERR_OOM; goto cleanup; }
         }
 
+        uint32_t pos_bv = bv_idx++, nrm_bv = bv_idx++, uv_bv = bv_idx++;
+        uint32_t pos_acc = acc_idx++, nrm_acc = acc_idx++, uv_acc = acc_idx++;
         snprintf(tmp, sizeof(tmp),
             "{\"buffer\":0,\"byteOffset\":%u,\"byteLength\":%u,\"target\":34962},"
             "{\"buffer\":0,\"byteOffset\":%u,\"byteLength\":%u,\"target\":34962},"
-            "{\"buffer\":0,\"byteOffset\":%u,\"byteLength\":%u,\"target\":34962},"
-            "{\"buffer\":0,\"byteOffset\":%u,\"byteLength\":%u,\"target\":34963}",
-            pos_off, pos_len, nrm_off, nrm_len, uv_off, uv_len, idx_off, idx_len);
+            "{\"buffer\":0,\"byteOffset\":%u,\"byteLength\":%u,\"target\":34962}",
+            pos_off, pos_len, nrm_off, nrm_len, uv_off, uv_len);
         if (!bobc_buf_append(&bvs_json, tmp, strlen(tmp))) { st = BOBC_ERR_OOM; goto cleanup; }
 
         snprintf(tmp, sizeof(tmp),
             "{\"bufferView\":%u,\"componentType\":5126,\"count\":%u,\"type\":\"VEC3\",\"min\":[%.7g,%.7g,%.7g],\"max\":[%.7g,%.7g,%.7g]},"
             "{\"bufferView\":%u,\"componentType\":5126,\"count\":%u,\"type\":\"VEC3\"},"
-            "{\"bufferView\":%u,\"componentType\":5126,\"count\":%u,\"type\":\"VEC2\"},"
-            "{\"bufferView\":%u,\"componentType\":%u,\"count\":%u,\"type\":\"SCALAR\"}",
-            bv_idx, vc, mn[0], mn[1], mn[2], mx[0], mx[1], mx[2],
-            bv_idx + 1u, vc, bv_idx + 2u, vc, bv_idx + 3u, use_u16 ? 5123u : 5125u, ic);
+            "{\"bufferView\":%u,\"componentType\":5126,\"count\":%u,\"type\":\"VEC2\"}",
+            pos_bv, vc, mn[0], mn[1], mn[2], mx[0], mx[1], mx[2],
+            nrm_bv, vc, uv_bv, vc);
+        if (!bobc_buf_append(&accs_json, tmp, strlen(tmp))) { st = BOBC_ERR_OOM; goto cleanup; }
+
+        uint32_t tan_acc = UINT32_MAX;
+        if (need_tangent) {
+            uint32_t tan_bv = bv_idx++;
+            tan_acc = acc_idx++;
+            snprintf(tmp, sizeof(tmp), ",{\"buffer\":0,\"byteOffset\":%u,\"byteLength\":%u,\"target\":34962}", tan_off, tan_len);
+            if (!bobc_buf_append(&bvs_json, tmp, strlen(tmp))) { st = BOBC_ERR_OOM; goto cleanup; }
+            snprintf(tmp, sizeof(tmp), ",{\"bufferView\":%u,\"componentType\":5126,\"count\":%u,\"type\":\"VEC4\"}", tan_bv, vc);
+            if (!bobc_buf_append(&accs_json, tmp, strlen(tmp))) { st = BOBC_ERR_OOM; goto cleanup; }
+        }
+        uint32_t jnt_acc = UINT32_MAX, wgt_acc = UINT32_MAX;
+        if (has_skin) {
+            uint32_t jnt_bv = bv_idx++, wgt_bv = bv_idx++;
+            jnt_acc = acc_idx++; wgt_acc = acc_idx++;
+            snprintf(tmp, sizeof(tmp),
+                ",{\"buffer\":0,\"byteOffset\":%u,\"byteLength\":%u,\"target\":34962},"
+                "{\"buffer\":0,\"byteOffset\":%u,\"byteLength\":%u,\"target\":34962}",
+                jnt_off, jnt_len, wgt_off, wgt_len);
+            if (!bobc_buf_append(&bvs_json, tmp, strlen(tmp))) { st = BOBC_ERR_OOM; goto cleanup; }
+            snprintf(tmp, sizeof(tmp),
+                ",{\"bufferView\":%u,\"componentType\":5123,\"count\":%u,\"type\":\"VEC4\"},"
+                "{\"bufferView\":%u,\"componentType\":5126,\"count\":%u,\"type\":\"VEC4\"}",
+                jnt_bv, vc, wgt_bv, vc);
+            if (!bobc_buf_append(&accs_json, tmp, strlen(tmp))) { st = BOBC_ERR_OOM; goto cleanup; }
+        }
+        uint32_t idx_bv = bv_idx++, idx_acc = acc_idx++;
+        snprintf(tmp, sizeof(tmp), ",{\"buffer\":0,\"byteOffset\":%u,\"byteLength\":%u,\"target\":34963}", idx_off, idx_len);
+        if (!bobc_buf_append(&bvs_json, tmp, strlen(tmp))) { st = BOBC_ERR_OOM; goto cleanup; }
+        snprintf(tmp, sizeof(tmp), ",{\"bufferView\":%u,\"componentType\":%u,\"count\":%u,\"type\":\"SCALAR\"}",
+                 idx_bv, use_u16 ? 5123u : 5125u, ic);
         if (!bobc_buf_append(&accs_json, tmp, strlen(tmp))) { st = BOBC_ERR_OOM; goto cleanup; }
 
         ok = bobc_buf_append(&meshes_json, "{\"name\":", 8) &&
              append_json_escaped(&meshes_json, scene->parts[i].name);
         snprintf(tmp, sizeof(tmp),
-            ",\"primitives\":[{\"attributes\":{\"POSITION\":%u,\"NORMAL\":%u,\"TEXCOORD_0\":%u},\"indices\":%u,\"material\":%u}]}",
-            acc_idx, acc_idx + 1u, acc_idx + 2u, acc_idx + 3u, emitted);
+            ",\"primitives\":[{\"attributes\":{\"POSITION\":%u,\"NORMAL\":%u,\"TEXCOORD_0\":%u",
+            pos_acc, nrm_acc, uv_acc);
+        ok = ok && bobc_buf_append(&meshes_json, tmp, strlen(tmp));
+        if (ok && need_tangent) {
+            snprintf(tmp, sizeof(tmp), ",\"TANGENT\":%u", tan_acc);
+            ok = bobc_buf_append(&meshes_json, tmp, strlen(tmp));
+        }
+        if (ok && has_skin) {
+            snprintf(tmp, sizeof(tmp), ",\"JOINTS_0\":%u,\"WEIGHTS_0\":%u", jnt_acc, wgt_acc);
+            ok = bobc_buf_append(&meshes_json, tmp, strlen(tmp));
+        }
+        snprintf(tmp, sizeof(tmp), "},\"indices\":%u,\"material\":%u}]}", idx_acc, emitted);
         if (!ok || !bobc_buf_append(&meshes_json, tmp, strlen(tmp))) { st = BOBC_ERR_OOM; goto cleanup; }
 
         float r = srgb_to_lin(m->mat.color[0]);
@@ -608,13 +769,12 @@ static bobc_status_t export_glb(
         int32_t mat_tex_idx = -1;
         int32_t norm_tex_idx = -1;
         bool baked_albedo = false;
-        uint32_t extra_bvs = 0u;
         if (m->mat.tex && m->mat.tex->png_bytes && m->mat.tex->png_len > 0) {
             while (bin.len & 3u) { uint8_t z0 = 0; if (!bobc_buf_append(&bin, &z0, 1)) { st = BOBC_ERR_OOM; goto cleanup; } }
             size_t img_off = bin.len;
             if (!bobc_buf_append(&bin, m->mat.tex->png_bytes, m->mat.tex->png_len)) { st = BOBC_ERR_OOM; goto cleanup; }
             while (bin.len & 3u) { uint8_t z0 = 0; if (!bobc_buf_append(&bin, &z0, 1)) { st = BOBC_ERR_OOM; goto cleanup; } }
-            uint32_t img_bv = bv_idx + 4u + extra_bvs++;
+            uint32_t img_bv = bv_idx++;
             snprintf(tmp, sizeof(tmp), ",{\"bufferView\":%u,\"mimeType\":\"%s\"}",
                      img_bv, m->mat.tex->is_jpeg ? "image/jpeg" : "image/png");
             if (!bobc_buf_append(&imgs_json, tex_emitted ? tmp : tmp + 1, strlen(tex_emitted ? tmp : tmp + 1))) { st = BOBC_ERR_OOM; goto cleanup; }
@@ -631,7 +791,7 @@ static bobc_status_t export_glb(
                 size_t img_off = bin.len;
                 if (!bobc_buf_append(&bin, baked.data, baked.len)) { bobc_buf_free(&baked); st = BOBC_ERR_OOM; goto cleanup; }
                 while (bin.len & 3u) { uint8_t z0 = 0; if (!bobc_buf_append(&bin, &z0, 1)) { bobc_buf_free(&baked); st = BOBC_ERR_OOM; goto cleanup; } }
-                uint32_t img_bv = bv_idx + 4u + extra_bvs++;
+                uint32_t img_bv = bv_idx++;
                 snprintf(tmp, sizeof(tmp), ",{\"bufferView\":%u,\"mimeType\":\"image/png\"}", img_bv);
                 if (!bobc_buf_append(&imgs_json, tex_emitted ? tmp : tmp + 1, strlen(tex_emitted ? tmp : tmp + 1))) { bobc_buf_free(&baked); st = BOBC_ERR_OOM; goto cleanup; }
                 snprintf(tmp, sizeof(tmp), ",{\"source\":%u}", tex_emitted);
@@ -651,7 +811,7 @@ static bobc_status_t export_glb(
                 size_t img_off = bin.len;
                 if (!bobc_buf_append(&bin, nbaked.data, nbaked.len)) { bobc_buf_free(&nbaked); st = BOBC_ERR_OOM; goto cleanup; }
                 while (bin.len & 3u) { uint8_t z0 = 0; if (!bobc_buf_append(&bin, &z0, 1)) { bobc_buf_free(&nbaked); st = BOBC_ERR_OOM; goto cleanup; } }
-                uint32_t img_bv = bv_idx + 4u + extra_bvs++;
+                uint32_t img_bv = bv_idx++;
                 snprintf(tmp, sizeof(tmp), ",{\"bufferView\":%u,\"mimeType\":\"image/png\"}", img_bv);
                 if (!bobc_buf_append(&imgs_json, tex_emitted ? tmp : tmp + 1, strlen(tex_emitted ? tmp : tmp + 1))) { bobc_buf_free(&nbaked); st = BOBC_ERR_OOM; goto cleanup; }
                 snprintf(tmp, sizeof(tmp), ",{\"source\":%u}", tex_emitted);
@@ -721,12 +881,10 @@ static bobc_status_t export_glb(
         if (ok) ok = bobc_buf_append(&mats_json, "}", 1);
         if (!ok) { st = BOBC_ERR_OOM; goto cleanup; }
 
-        bv_idx += 4u + extra_bvs;
-        acc_idx += 4u;
         emitted++;
     }
 
-    /* Pass 2: emit glTF 2.0 node hierarchy (translation, rotation quaternion, children) */
+    /* Pass 2: emit glTF 2.0 node hierarchy (translation, rotation quaternion, skin, children) */
     for (uint32_t ni = 0; ni < n_nodes; ++ni) {
         if (ni > 0 && !bobc_buf_append(&nodes_json, ",", 1)) { st = BOBC_ERR_OOM; goto cleanup; }
         bool ok = bobc_buf_append(&nodes_json, "{\"name\":", 8) &&
@@ -734,6 +892,10 @@ static bobc_status_t export_glb(
         char ntmp[256];
         if (ok && nrecs[ni].mesh_idx >= 0) {
             snprintf(ntmp, sizeof(ntmp), ",\"mesh\":%d", nrecs[ni].mesh_idx);
+            ok = bobc_buf_append(&nodes_json, ntmp, strlen(ntmp));
+        }
+        if (ok && nrecs[ni].skin_idx >= 0 && skin_rig) {
+            snprintf(ntmp, sizeof(ntmp), ",\"skin\":%d", nrecs[ni].skin_idx);
             ok = bobc_buf_append(&nodes_json, ntmp, strlen(ntmp));
         }
         double ppx = (nrecs[ni].parent_ni >= 0) ? nrecs[nrecs[ni].parent_ni].piv[0] : 0.0;
@@ -772,9 +934,90 @@ static bobc_status_t export_glb(
         if (!ok) { st = BOBC_ERR_OOM; goto cleanup; }
     }
 
-    /* Pass 3: emit glTF 2.0 animations[] grouped by clip name */
+    /* Pass 2b: emit glTF 2.0 joint node tree, inverseBindMatrices (MAT4), and skins[] when rigged */
+    uint32_t joint_base = n_nodes;
+    uint32_t skin_emitted = 0u;
+    if (skin_rig && skin_rig->bone_count > 0u) {
+        uint32_t bc = skin_rig->bone_count;
+        float *ibms = (float *)bobc_calloc(ctx, (size_t)bc * 16u, sizeof(float));
+        if (!ibms) { st = BOBC_ERR_OOM; goto cleanup; }
+        for (uint32_t bi = 0; bi < bc; ++bi) {
+            const bobc_bone_t *bn = &skin_rig->bones[bi];
+            bool ok = true;
+            if (n_nodes > 0 || bi > 0) ok = bobc_buf_append(&nodes_json, ",", 1);
+            ok = ok && bobc_buf_append(&nodes_json, "{\"name\":", 8) &&
+                 append_json_escaped(&nodes_json, bn->name);
+            double phx = (bn->parent >= 0 && (uint32_t)bn->parent < bc) ? skin_rig->bones[bn->parent].head[0] : 0.0;
+            double phy = (bn->parent >= 0 && (uint32_t)bn->parent < bc) ? skin_rig->bones[bn->parent].head[1] : 0.0;
+            double phz = (bn->parent >= 0 && (uint32_t)bn->parent < bc) ? skin_rig->bones[bn->parent].head[2] : 0.0;
+            double btx = (bn->head[0] - phx) * to_m;
+            double bty = (bn->head[2] - phz) * to_m;
+            double btz = -(bn->head[1] - phy) * to_m;
+            char ntmp[256];
+            if (ok && (fabs(btx) > 1e-9 || fabs(bty) > 1e-9 || fabs(btz) > 1e-9)) {
+                snprintf(ntmp, sizeof(ntmp), ",\"translation\":[%.7g,%.7g,%.7g]",
+                         (double)glb_norm_zero((float)btx), (double)glb_norm_zero((float)bty), (double)glb_norm_zero((float)btz));
+                ok = bobc_buf_append(&nodes_json, ntmp, strlen(ntmp));
+            }
+            bool has_bchild = false;
+            for (uint32_t ci = 0; ci < bc; ++ci) {
+                if (skin_rig->bones[ci].parent == (int32_t)bi) {
+                    if (!has_bchild) {
+                        ok = ok && bobc_buf_append(&nodes_json, ",\"children\":[", 13);
+                        has_bchild = true;
+                    } else {
+                        ok = ok && bobc_buf_append(&nodes_json, ",", 1);
+                    }
+                    snprintf(ntmp, sizeof(ntmp), "%u", joint_base + ci);
+                    ok = ok && bobc_buf_append(&nodes_json, ntmp, strlen(ntmp));
+                }
+            }
+            if (has_bchild) ok = ok && bobc_buf_append(&nodes_json, "]", 1);
+            ok = ok && bobc_buf_append(&nodes_json, "}", 1);
+            if (!ok) { bobc_free(ctx, ibms, (size_t)bc * 16u * sizeof(float)); st = BOBC_ERR_OOM; goto cleanup; }
+
+            /* Column-major MAT4 inverseBindMatrix = T(-joint_world_rest) */
+            float *m4 = &ibms[(size_t)bi * 16u];
+            m4[0] = 1.0f; m4[5] = 1.0f; m4[10] = 1.0f; m4[15] = 1.0f;
+            m4[12] = glb_norm_zero((float)(-bn->head[0] * to_m));
+            m4[13] = glb_norm_zero((float)(-bn->head[2] * to_m));
+            m4[14] = glb_norm_zero((float)( bn->head[1] * to_m));
+        }
+
+        bool ok = true;
+        while (ok && (bin.len & 3u)) { uint8_t z0 = 0; ok = bobc_buf_append(&bin, &z0, 1); }
+        size_t ibm_off = bin.len;
+        size_t ibm_len = (size_t)bc * 16u * sizeof(float);
+        if (ok) ok = bobc_buf_append(&bin, ibms, ibm_len);
+        bobc_free(ctx, ibms, ibm_len);
+        while (ok && (bin.len & 3u)) { uint8_t z0 = 0; ok = bobc_buf_append(&bin, &z0, 1); }
+
+        uint32_t ibm_bv = bv_idx++, ibm_acc = acc_idx++;
+        char sbuf[256];
+        snprintf(sbuf, sizeof(sbuf), "%s{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":%zu}",
+                 (ibm_bv > 0u) ? "," : "", ibm_off, ibm_len);
+        if (ok) ok = bobc_buf_append(&bvs_json, sbuf, strlen(sbuf));
+        snprintf(sbuf, sizeof(sbuf), "%s{\"bufferView\":%u,\"componentType\":5126,\"count\":%u,\"type\":\"MAT4\"}",
+                 (ibm_acc > 0u) ? "," : "", ibm_bv, bc);
+        if (ok) ok = bobc_buf_append(&accs_json, sbuf, strlen(sbuf));
+
+        snprintf(sbuf, sizeof(sbuf), "{\"name\":");
+        ok = ok && bobc_buf_append(&skins_json, sbuf, strlen(sbuf)) &&
+             append_json_escaped(&skins_json, skin_rig->kind[0] ? skin_rig->kind : "skeleton");
+        snprintf(sbuf, sizeof(sbuf), ",\"skeleton\":%u,\"inverseBindMatrices\":%u,\"joints\":[", joint_base, ibm_acc);
+        ok = ok && bobc_buf_append(&skins_json, sbuf, strlen(sbuf));
+        for (uint32_t bi = 0; ok && bi < bc; ++bi) {
+            snprintf(sbuf, sizeof(sbuf), "%s%u", bi ? "," : "", joint_base + bi);
+            ok = bobc_buf_append(&skins_json, sbuf, strlen(sbuf));
+        }
+        ok = ok && bobc_buf_append(&skins_json, "]}", 2);
+        if (!ok) { st = BOBC_ERR_OOM; goto cleanup; }
+        skin_emitted = 1u;
+    }
+
+    /* Pass 3: emit glTF 2.0 animations[] grouped by clip name (targets scene nodes AND skeleton joints) */
     uint32_t anim_emitted = 0u;
-    if (scene->anim_track_count > 0 && n_nodes > 0) {
+    if (scene->anim_track_count > 0 && (n_nodes > 0 || skin_emitted > 0u)) {
         uint8_t *clip_done = (uint8_t *)bobc_calloc(ctx, scene->anim_track_count, sizeof(uint8_t));
         if (!clip_done) { st = BOBC_ERR_OOM; goto cleanup; }
         for (size_t ci = 0; ci < scene->anim_track_count; ++ci) {
@@ -794,12 +1037,38 @@ static bobc_status_t export_glb(
                 clip_done[ti] = 1u;
                 const bobc_anim_track_t *tr = &scene->anim_tracks[ti];
                 if (tr->count < 2u) continue;
-                /* Resolve target node index */
+                /* Resolve target node index (regular scene part/anchor OR skeleton bone joint) */
                 int32_t target_ni = -1;
+                double base_tx = 0.0, base_ty = 0.0, base_tz = 0.0;
+                double base_rx = 0.0, base_ry = 0.0, base_rz = 0.0;
                 for (uint32_t ni = 0; ni < n_nodes; ++ni) {
                     if (strcmp(scene->parts[nrecs[ni].part_idx].name, tr->target) == 0) {
                         target_ni = (int32_t)ni;
+                        double ppx = (nrecs[ni].parent_ni >= 0) ? nrecs[nrecs[ni].parent_ni].piv[0] : 0.0;
+                        double ppy = (nrecs[ni].parent_ni >= 0) ? nrecs[nrecs[ni].parent_ni].piv[1] : 0.0;
+                        double ppz = (nrecs[ni].parent_ni >= 0) ? nrecs[nrecs[ni].parent_ni].piv[2] : 0.0;
+                        base_tx = (nrecs[ni].piv[0] - ppx) * to_m;
+                        base_ty = (nrecs[ni].piv[2] - ppz) * to_m;
+                        base_tz = -(nrecs[ni].piv[1] - ppy) * to_m;
+                        base_rx = nrecs[ni].rot_deg[0];
+                        base_ry = nrecs[ni].rot_deg[1];
+                        base_rz = nrecs[ni].rot_deg[2];
                         break;
+                    }
+                }
+                if (target_ni < 0 && skin_rig) {
+                    for (uint32_t bi = 0; bi < skin_rig->bone_count; ++bi) {
+                        if (strcmp(skin_rig->bones[bi].name, tr->target) == 0) {
+                            const bobc_bone_t *bn = &skin_rig->bones[bi];
+                            target_ni = (int32_t)(joint_base + bi);
+                            double phx = (bn->parent >= 0) ? skin_rig->bones[bn->parent].head[0] : 0.0;
+                            double phy = (bn->parent >= 0) ? skin_rig->bones[bn->parent].head[1] : 0.0;
+                            double phz = (bn->parent >= 0) ? skin_rig->bones[bn->parent].head[2] : 0.0;
+                            base_tx = (bn->head[0] - phx) * to_m;
+                            base_ty = (bn->head[2] - phz) * to_m;
+                            base_tz = -(bn->head[1] - phy) * to_m;
+                            break;
+                        }
                     }
                 }
                 if (target_ni < 0) continue;
@@ -834,13 +1103,6 @@ static bobc_status_t export_glb(
                     goto cleanup;
                 }
 
-                double ppx = (nrecs[target_ni].parent_ni >= 0) ? nrecs[nrecs[target_ni].parent_ni].piv[0] : 0.0;
-                double ppy = (nrecs[target_ni].parent_ni >= 0) ? nrecs[nrecs[target_ni].parent_ni].piv[1] : 0.0;
-                double ppz = (nrecs[target_ni].parent_ni >= 0) ? nrecs[nrecs[target_ni].parent_ni].piv[2] : 0.0;
-                double base_tx = (nrecs[target_ni].piv[0] - ppx) * to_m;
-                double base_ty = (nrecs[target_ni].piv[2] - ppz) * to_m;
-                double base_tz = -(nrecs[target_ni].piv[1] - ppy) * to_m;
-
                 uint32_t wi = 0u;
                 for (uint32_t k = 0; k < tr->count; ++k) {
                     uint32_t steps = 1u;
@@ -871,9 +1133,9 @@ static bobc_status_t export_glb(
                             : tr->vals[k*3u+2];
                         k_times[wi] = glb_norm_zero((float)t_val);
                         if (tr->path == BOBC_ANIM_PATH_ROTATION) {
-                            double rx = tr->relative ? (nrecs[target_ni].rot_deg[0] + vx) : vx;
-                            double ry = tr->relative ? (nrecs[target_ni].rot_deg[1] + vy) : vy;
-                            double rz = tr->relative ? (nrecs[target_ni].rot_deg[2] + vz) : vz;
+                            double rx = tr->relative ? (base_rx + vx) : vx;
+                            double ry = tr->relative ? (base_ry + vy) : vy;
+                            double rz = tr->relative ? (base_rz + vz) : vz;
                             glb_euler_zup_to_quat(rx, ry, rz, &k_vals[wi * 4u]);
                         } else if (tr->path == BOBC_ANIM_PATH_TRANSLATION) {
                             double dxm = vx * to_m, dym = vz * to_m, dzm = -vy * to_m;
@@ -967,7 +1229,7 @@ static bobc_status_t export_glb(
         bobc_free(ctx, clip_done, scene->anim_track_count);
     }
 
-    /* Assemble glTF 2.0 JSON chunk (scenes[0].nodes lists only root nodes) */
+    /* Assemble glTF 2.0 JSON chunk (scenes[0].nodes lists only root nodes + skeleton root joint) */
     const char *hdr = "{\"asset\":{\"version\":\"2.0\",\"generator\":\"Bob-C 1.0.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[";
     if (!bobc_buf_append(&json, hdr, strlen(hdr))) { st = BOBC_ERR_OOM; goto cleanup; }
     uint32_t root_emitted = 0;
@@ -977,6 +1239,15 @@ static bobc_status_t export_glb(
         snprintf(nbuf, sizeof(nbuf), "%s%u", root_emitted ? "," : "", k);
         if (!bobc_buf_append(&json, nbuf, strlen(nbuf))) { st = BOBC_ERR_OOM; goto cleanup; }
         root_emitted++;
+    }
+    if (skin_emitted > 0u && skin_rig) {
+        for (uint32_t bi = 0; bi < skin_rig->bone_count; ++bi) {
+            if (skin_rig->bones[bi].parent >= 0) continue;
+            char nbuf[32];
+            snprintf(nbuf, sizeof(nbuf), "%s%u", root_emitted ? "," : "", joint_base + bi);
+            if (!bobc_buf_append(&json, nbuf, strlen(nbuf))) { st = BOBC_ERR_OOM; goto cleanup; }
+            root_emitted++;
+        }
     }
     char tail[256];
     snprintf(tail, sizeof(tail), "]}],\"nodes\":[");
@@ -998,6 +1269,13 @@ static bobc_status_t export_glb(
             !bobc_buf_append(&json, imgs_json.data, imgs_json.len) ||
             !bobc_buf_append(&json, "],\"textures\":[", 14) ||
             !bobc_buf_append(&json, texs_json.data, texs_json.len)) {
+            st = BOBC_ERR_OOM;
+            goto cleanup;
+        }
+    }
+    if (skin_emitted > 0u) {
+        if (!bobc_buf_append(&json, "],\"skins\":[", 11) ||
+            !bobc_buf_append(&json, skins_json.data, skins_json.len)) {
             st = BOBC_ERR_OOM;
             goto cleanup;
         }
@@ -1056,6 +1334,7 @@ static bobc_status_t export_glb(
 
 cleanup:
     if (nrecs) bobc_free(ctx, nrecs, n_range * sizeof(glb_node_rec_t));
+    bobc_buf_free(&skins_json);
     bobc_buf_free(&anims_json);
     bobc_buf_free(&imgs_json);
     bobc_buf_free(&texs_json);
