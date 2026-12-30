@@ -262,36 +262,83 @@ static bobc_status_t render_turntable_cb(bobc_writer_t *w, void *ud) {
     return st;
 }
 
+typedef struct {
+    char path[512];
+    double ratio;
+    size_t parts_written;
+    uint64_t orig_tris;
+    uint64_t out_tris;
+    uint64_t target_tris;
+    size_t fallback_parts;
+} lod_info_t;
+
 static int export_lod_chain(bobc_ctx_t *ctx, const bobc_scene_t *scene, const bobc_export_opts_t *xopts,
-                            const char *base_path, const char *lod_spec) {
+                            const char *base_path, const char *lod_spec,
+                            lod_info_t *out_infos, int max_infos, int *out_count) {
     if (!lod_spec || !lod_spec[0] || !base_path || !base_path[0]) return 0;
     const char *dot = strrchr(base_path, '.');
     size_t stem_len = dot ? (size_t)(dot - base_path) : strlen(base_path);
     const char *ext = dot ? dot : ".glb";
     if (stem_len >= 460u) return 1;
+
+    size_t sp = 0, ep = scene->part_count;
+    if (!xopts->scene_all && !xopts->merge_single_mesh && scene->part_count > 0) {
+        sp = scene->last_part_idx;
+        ep = sp + 1;
+    }
+
     int rc = 0, lod_idx = 1;
     const char *p = lod_spec;
     while (p && *p) {
         const char *comma = strchr(p, ',');
         double ratio = atof(p);
         if (ratio > 0.02 && ratio < 0.99) {
-            bobc_scene_t *lsc = bobc_scene_new(ctx, scene->part_count ? scene->part_count : 1u);
+            bobc_scene_t *lsc = bobc_scene_new(ctx, (ep > sp) ? (ep - sp) : 1u);
             if (!lsc) return 1;
             lsc->unit = scene->unit;
-            for (size_t i = 0; i < scene->part_count; ++i) {
+            uint64_t orig_tris = 0, out_tris = 0;
+            size_t fallback_parts = 0, written_parts = 0;
+            for (size_t i = sp; i < ep; ++i) {
                 const bobc_mesh_t *m = scene->parts[i].mesh;
                 if (!m) continue;
+                if (m->is_anchor && m->tri_count == 0) {
+                    bobc_scene_set_part(lsc, scene->parts[i].name, (bobc_mesh_t *)m, 0.0);
+                    written_parts++;
+                    continue;
+                }
+                if (m->tri_count == 0) continue;
+                orig_tris += m->tri_count;
                 bobc_mesh_t *dm = bobc_op_decimate(ctx, m, ratio, 0u);
-                bobc_scene_set_part(lsc, scene->parts[i].name, dm ? dm : (bobc_mesh_t *)m, 0.0);
+                if (!dm || dm->tri_count < 4u) {
+                    if (dm) bobc_mesh_release(dm);
+                    dm = bobc_op_decimate(ctx, m, 0.5 * (ratio + 1.0), 0u);
+                }
+                const bobc_mesh_t *use_m = (dm && dm->tri_count >= 4u) ? dm : m;
+                if (use_m == m || (m->tri_count > 12u && use_m->tri_count == m->tri_count)) {
+                    fallback_parts++;
+                }
+                out_tris += use_m->tri_count;
+                written_parts++;
+                bobc_scene_set_part(lsc, scene->parts[i].name, (bobc_mesh_t *)use_m, 0.0);
                 if (dm) bobc_mesh_release(dm);
             }
             char lpath[512];
             snprintf(lpath, sizeof(lpath), "%.*s_LOD%d%s", (int)stem_len, base_path, lod_idx, ext);
             export_cb_ctx_t ec = { ctx, lsc, *xopts, bobc_render_opts_default(), BOBC_FMT_PNG };
+            ec.eopts.scene_all = true;
             ec.eopts.format = detect_format_ext(lpath);
             if (write_via_temp(lpath, export_mesh_cb, &ec) != BOBC_OK) {
                 fprintf(stderr, "error: failed to export LOD %s\n", lpath);
                 rc = 1;
+            } else if (out_infos && out_count && *out_count < max_infos) {
+                lod_info_t *li = &out_infos[(*out_count)++];
+                snprintf(li->path, sizeof(li->path), "%s", lpath);
+                li->ratio = ratio;
+                li->parts_written = written_parts;
+                li->orig_tris = orig_tris;
+                li->out_tris = out_tris;
+                li->target_tris = (uint64_t)((double)orig_tris * ratio + 0.5);
+                li->fallback_parts = fallback_parts;
             }
             bobc_scene_destroy(lsc);
             lod_idx++;
@@ -1196,7 +1243,7 @@ int main(int argc, char **argv) {
                         rc = 1;
                     } else {
                         if (n_written < 64) memcpy(written_list[n_written++], target, slen + 1u);
-                        if (opt_lod && export_lod_chain(ctx, sc, &ec.eopts, target, opt_lod) != 0) rc = 1;
+                        if (opt_lod && export_lod_chain(ctx, sc, &ec.eopts, target, opt_lod, NULL, 0, NULL) != 0) rc = 1;
                     }
                 }
                 p = comma ? (comma + 1) : NULL;
@@ -1815,6 +1862,9 @@ int main(int argc, char **argv) {
             const char *v = argv[++i];
             if (strcmp(v, "wire") == 0) ropts.mode = BOBC_RENDER_WIRE;
             else if (strcmp(v, "section") == 0) ropts.mode = BOBC_RENDER_SECTION;
+            else if (strcmp(v, "mask") == 0) ropts.mode = BOBC_RENDER_MASK;
+            else if (strcmp(v, "normal") == 0) ropts.mode = BOBC_RENDER_NORMAL;
+            else if (strcmp(v, "depth") == 0) ropts.mode = BOBC_RENDER_DEPTH;
             else if (strcmp(v, "pathtrace") == 0 || strcmp(v, "pbr") == 0) ropts.mode = BOBC_RENDER_PATHTRACE;
             else ropts.mode = BOBC_RENDER_DRAFT;
         } else if ((strcmp(a, "--unit") == 0 || strcmp(a, "-u") == 0) && i + 1 < argc) {
@@ -1884,52 +1934,8 @@ int main(int argc, char **argv) {
             }
 
             const bobc_scene_t *scene = bobc_doc_scene(doc);
-            if (!opt_quiet) {
-                if (opt_visibility) {
-                    const uint32_t vw = 320u, vh = 180u;
-                    bobc_part_visibility_t *vis = scene->part_count
-                        ? (bobc_part_visibility_t *)calloc(scene->part_count, sizeof(bobc_part_visibility_t))
-                        : NULL;
-                    if (vis) bobc_scene_visibility(ctx, scene, ropts.view, vw, vh, vis);
-                    if (opt_json) {
-                        cli_mem_buf_t mb = {0};
-                        bobc_writer_t mw = { &mb, mem_writer_fn, 0, 0 };
-                        bobc_scene_format_report(scene, true, opt_full, eopts.critique, &mw);
-                        while (mb.len > 0 && (mb.buf[mb.len - 1] == '\n' || mb.buf[mb.len - 1] == '\r' || mb.buf[mb.len - 1] == ' ')) mb.len--;
-                        if (mb.len > 0 && mb.buf[mb.len - 1] == '}') mb.len--;
-                        if (mb.buf && mb.len > 0) fwrite(mb.buf, 1, mb.len, stdout);
-                        else printf("{");
-                        free(mb.buf);
-                        printf(",\"visibility\":{\"width\":%u,\"height\":%u,\"parts\":{", vw, vh);
-                        double total_px = (double)vw * (double)vh;
-                        for (size_t pi = 0; pi < scene->part_count; ++pi) {
-                            if (pi > 0) putchar(',');
-                            print_json_escaped(scene->parts[pi].name);
-                            uint32_t px = vis ? vis[pi].pixels : 0u;
-                            if (px > 0 && vis) {
-                                printf(":{\"pixels\":%u,\"visible_pct\":%.2f,\"bbox_2d\":[%u,%u,%u,%u]}",
-                                       px, 100.0 * (double)px / total_px,
-                                       vis[pi].min_x, vis[pi].min_y, vis[pi].max_x, vis[pi].max_y);
-                            } else {
-                                printf(":{\"pixels\":0,\"visible_pct\":0.00,\"bbox_2d\":null}");
-                            }
-                        }
-                        printf("}}}\n");
-                    } else {
-                        bobc_writer_t sw = { NULL, stdout_writer_fn, 0, 0 };
-                        bobc_scene_format_report(scene, false, opt_full, eopts.critique, &sw);
-                        double total_px = (double)vw * (double)vh;
-                        for (size_t pi = 0; pi < scene->part_count; ++pi) {
-                            uint32_t px = vis ? vis[pi].pixels : 0u;
-                            printf("  vis %-16s %u px (%.2f%%)\n", scene->parts[pi].name, px, 100.0 * (double)px / total_px);
-                        }
-                    }
-                    free(vis);
-                } else {
-                    bobc_writer_t sw = { NULL, stdout_writer_fn, 0, 0 };
-                    bobc_scene_format_report(scene, opt_json, opt_full, eopts.critique, &sw);
-                }
-            }
+            lod_info_t lod_infos[16];
+            int lod_info_count = 0;
 
             for (int oi = 0; oi < n_outs; ++oi) {
                 export_cb_ctx_t ec = { ctx, scene, xopts, ropts, BOBC_FMT_PNG };
@@ -1937,7 +1943,7 @@ int main(int argc, char **argv) {
                 if (write_via_temp(outs[oi], export_mesh_cb, &ec) != BOBC_OK) {
                     fprintf(stderr, "error: failed to export %s\n", outs[oi]);
                     exit_code = 1;
-                } else if (opt_lod && export_lod_chain(ctx, scene, &ec.eopts, outs[oi], opt_lod) != 0) {
+                } else if (opt_lod && export_lod_chain(ctx, scene, &ec.eopts, outs[oi], opt_lod, lod_infos, 16, &lod_info_count) != 0) {
                     exit_code = 1;
                 }
             }
@@ -1959,7 +1965,108 @@ int main(int argc, char **argv) {
                         fprintf(stderr, "error: failed to write %s\n", out_path);
                         exit_code = 1;
                     } else if (opt_lod && fmt != BOBC_FMT_PNG && fmt != BOBC_FMT_GIF && fmt != BOBC_FMT_Y4M) {
-                        if (export_lod_chain(ctx, scene, &ec.eopts, out_path, opt_lod) != 0) exit_code = 1;
+                        if (export_lod_chain(ctx, scene, &ec.eopts, out_path, opt_lod, lod_infos, 16, &lod_info_count) != 0) exit_code = 1;
+                    }
+                }
+            }
+
+            if (!opt_quiet) {
+                bool has_export_meta = (n_outs > 0 || (out_dir && out_dir[0]));
+                size_t exp_parts = 0;
+                if (scene->part_count > 0) {
+                    if (xopts.scene_all || xopts.merge_single_mesh) {
+                        for (size_t pi = 0; pi < scene->part_count; ++pi) {
+                            if (scene->parts[pi].mesh && scene->parts[pi].mesh->tri_count > 0) exp_parts++;
+                        }
+                    } else if (scene->parts[scene->last_part_idx].mesh && scene->parts[scene->last_part_idx].mesh->tri_count > 0) {
+                        exp_parts = 1;
+                    }
+                }
+                if (opt_json && (opt_visibility || has_export_meta)) {
+                    cli_mem_buf_t mb = {0};
+                    bobc_writer_t mw = { &mb, mem_writer_fn, 0, 0 };
+                    bobc_scene_format_report(scene, true, opt_full, eopts.critique, &mw);
+                    while (mb.len > 0 && (mb.buf[mb.len - 1] == '\n' || mb.buf[mb.len - 1] == '\r' || mb.buf[mb.len - 1] == ' ')) mb.len--;
+                    if (mb.len > 0 && mb.buf[mb.len - 1] == '}') mb.len--;
+                    if (mb.buf && mb.len > 0) fwrite(mb.buf, 1, mb.len, stdout);
+                    else printf("{");
+                    free(mb.buf);
+
+                    if (opt_visibility) {
+                        const uint32_t vw = 320u, vh = 180u;
+                        bobc_part_visibility_t *vis = scene->part_count
+                            ? (bobc_part_visibility_t *)calloc(scene->part_count, sizeof(bobc_part_visibility_t))
+                            : NULL;
+                        if (vis) bobc_scene_visibility(ctx, scene, ropts.view, vw, vh, vis);
+                        printf(",\"visibility\":{\"width\":%u,\"height\":%u,\"parts\":{", vw, vh);
+                        double total_px = (double)vw * (double)vh;
+                        for (size_t pi = 0; pi < scene->part_count; ++pi) {
+                            if (pi > 0) putchar(',');
+                            print_json_escaped(scene->parts[pi].name);
+                            uint32_t px = vis ? vis[pi].pixels : 0u;
+                            if (px > 0 && vis) {
+                                printf(":{\"pixels\":%u,\"visible_pct\":%.2f,\"bbox_2d\":[%u,%u,%u,%u]}",
+                                       px, 100.0 * (double)px / total_px,
+                                       vis[pi].min_x, vis[pi].min_y, vis[pi].max_x, vis[pi].max_y);
+                            } else {
+                                printf(":{\"pixels\":0,\"visible_pct\":0.00,\"bbox_2d\":null}");
+                            }
+                        }
+                        printf("}}");
+                        free(vis);
+                    }
+                    if (has_export_meta) {
+                        const char *scope_str = xopts.merge_single_mesh ? "merge" : (xopts.scene_all ? "scene" : "last_part");
+                        printf(",\"export\":{\"scope\":\"%s\",\"exported_parts\":%zu,\"total_parts\":%zu",
+                               scope_str, exp_parts, scene->part_count);
+                        if (!xopts.scene_all && !xopts.merge_single_mesh && scene->part_count > 1) {
+                            printf(",\"warning\":\"exported last part only (1 of %zu); pass --scene for full multi-part export\"", scene->part_count);
+                        }
+                        if (lod_info_count > 0) {
+                            printf(",\"lods\":[");
+                            for (int li = 0; li < lod_info_count; ++li) {
+                                if (li > 0) putchar(',');
+                                printf("{\"path\":");
+                                print_json_escaped(lod_infos[li].path);
+                                printf(",\"ratio\":%.3g,\"parts\":%zu,\"orig_tris\":%llu,\"tris\":%llu,\"target_tris\":%llu,\"preserved_parts\":%zu}",
+                                       lod_infos[li].ratio, lod_infos[li].parts_written,
+                                       (unsigned long long)lod_infos[li].orig_tris,
+                                       (unsigned long long)lod_infos[li].out_tris,
+                                       (unsigned long long)lod_infos[li].target_tris,
+                                       lod_infos[li].fallback_parts);
+                            }
+                            putchar(']');
+                        }
+                        putchar('}');
+                    }
+                    printf("}\n");
+                } else {
+                    bobc_writer_t sw = { NULL, stdout_writer_fn, 0, 0 };
+                    bobc_scene_format_report(scene, opt_json, opt_full, eopts.critique, &sw);
+                    if (opt_visibility && !opt_json) {
+                        const uint32_t vw = 320u, vh = 180u;
+                        bobc_part_visibility_t *vis = scene->part_count
+                            ? (bobc_part_visibility_t *)calloc(scene->part_count, sizeof(bobc_part_visibility_t))
+                            : NULL;
+                        if (vis) bobc_scene_visibility(ctx, scene, ropts.view, vw, vh, vis);
+                        double total_px = (double)vw * (double)vh;
+                        for (size_t pi = 0; pi < scene->part_count; ++pi) {
+                            uint32_t px = vis ? vis[pi].pixels : 0u;
+                            printf("  vis %-16s %u px (%.2f%%)\n", scene->parts[pi].name, px, 100.0 * (double)px / total_px);
+                        }
+                        free(vis);
+                    }
+                    if (!opt_json && has_export_meta) {
+                        const char *scope_str = xopts.merge_single_mesh ? "merge" : (xopts.scene_all ? "scene" : "last_part");
+                        printf("export: scope=%s parts=%zu/%zu\n", scope_str, exp_parts, scene->part_count);
+                        for (int li = 0; li < lod_info_count; ++li) {
+                            printf("  lod %.2f -> %s: parts=%zu tris=%llu/%llu (target=%llu, preserved=%zu)\n",
+                                   lod_infos[li].ratio, lod_infos[li].path, lod_infos[li].parts_written,
+                                   (unsigned long long)lod_infos[li].out_tris,
+                                   (unsigned long long)lod_infos[li].orig_tris,
+                                   (unsigned long long)lod_infos[li].target_tris,
+                                   lod_infos[li].fallback_parts);
+                        }
                     }
                 }
             }

@@ -1253,6 +1253,9 @@ static bool mcp_exec_tool(
                         if (strcmp(mode_s, "pbr") == 0 || strcmp(mode_s, "pathtrace") == 0) ro.mode = BOBC_RENDER_PATHTRACE;
                         else if (strcmp(mode_s, "wire") == 0) ro.mode = BOBC_RENDER_WIRE;
                         else if (strcmp(mode_s, "section") == 0) ro.mode = BOBC_RENDER_SECTION;
+                        else if (strcmp(mode_s, "mask") == 0) ro.mode = BOBC_RENDER_MASK;
+                        else if (strcmp(mode_s, "normal") == 0) ro.mode = BOBC_RENDER_NORMAL;
+                        else if (strcmp(mode_s, "depth") == 0) ro.mode = BOBC_RENDER_DEPTH;
                         else ro.mode = BOBC_RENDER_DRAFT;
                     } else {
                         ro.mode = j_bool(j_get(args, "fast"), true) ? BOBC_RENDER_DRAFT : BOBC_RENDER_PATHTRACE;

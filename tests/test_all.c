@@ -597,6 +597,86 @@ static void test_wave12_beyond_blender(void) {
     bobc_ctx_destroy(ctx);
 }
 
+static void test_lod_hierarchy_and_diagnostics(void) {
+    printf("[test] safe decimation, diagnostic passes & glTF 2.0 hierarchy round-trip...\n");
+    bobc_ctx_t *ctx = bobc_ctx_create(NULL, NULL);
+    assert(ctx != NULL);
+
+    /* 1. Safe decimation preserves multi-component & thin-plate parts */
+    const char *src =
+        "chassis = box(1.2, 2.2, 0.5) | move(0, 0, 0.7) | pivot(0, 0, 0)\n"
+        "roof = box(1.4, 1.3, 0.12) | move(0, -0.5, 2.35) | parent(\"chassis\")\n"
+        "steer_fl = anchor(at=(-0.75, 0.9, 0.42), parent=\"chassis\")\n"
+        "wheel_fl = cylinder(0.42, 0.24, 24) | rot(0, 90, 0) | move(-0.75, 0.9, 0.42) | pivot(-0.75, 0.9, 0.42) | parent(\"steer_fl\")\n"
+        "wheel_rl = cylinder(0.68, 0.36, 24) | rot(0, 90, 0) | move(-0.82, -0.75, 0.68) | pivot(-0.82, -0.75, 0.68) | parent(\"chassis\")\n";
+
+    bobc_doc_t *doc = bobc_doc_create(ctx);
+    bobc_eval_opts_t ev = bobc_eval_opts_default();
+    assert(bobc_doc_set_source(doc, src, strlen(src)) == BOBC_OK);
+    assert(bobc_doc_eval(doc, &ev, NULL) == BOBC_OK);
+    const bobc_scene_t *scene = bobc_doc_scene(doc);
+    assert(scene != NULL && bobc_scene_part_count(scene) == 5);
+
+    /* Verify decimation never collapses the thin roof plate */
+    bobc_mesh_t *dec_roof = bobc_op_decimate(ctx, scene->parts[1].mesh, 0.25, 0);
+    assert(dec_roof != NULL && dec_roof->tri_count >= 12);
+    bobc_mesh_update_bbox(dec_roof);
+    assert((dec_roof->bbox_max[2] - dec_roof->bbox_min[2]) >= 0.08);
+    bobc_mesh_release(dec_roof);
+
+    /* 2. Export hierarchical GLB and verify JSON structure + world-space import round-trip */
+    mem_sink_t glb = {0};
+    bobc_writer_t gw = { &glb, mem_write_fn, 0, 0 };
+    bobc_export_opts_t eo = bobc_export_opts_default();
+    eo.format = BOBC_FMT_GLB;
+    eo.scene_all = true;
+    assert(bobc_scene_export(ctx, scene, &eo, &gw) == BOBC_OK);
+    assert(glb.len > 200);
+    /* Verify glTF JSON contains children hierarchy and anchor node */
+    uint32_t jlen = bobc_read_le32(glb.buf + 12);
+    char *jcopy = (char *)malloc((size_t)jlen + 1);
+    assert(jcopy != NULL);
+    memcpy(jcopy, glb.buf + 20, jlen);
+    jcopy[jlen] = '\0';
+    assert(strstr(jcopy, "\"steer_fl\"") != NULL);
+    assert(strstr(jcopy, "\"children\":[") != NULL);
+    assert(strstr(jcopy, "\"translation\":[") != NULL);
+    free(jcopy);
+
+    /* Round-trip import applies node hierarchy transforms so world bbox matches original */
+    bobc_mesh_t *reloaded = NULL;
+    assert(bobc_import_mesh_bytes(ctx, glb.buf, glb.len, BOBC_FMT_GLB, &reloaded) == BOBC_OK);
+    free(glb.buf);
+    assert(reloaded != NULL && reloaded->tri_count > 100);
+    bobc_mesh_update_bbox(reloaded);
+    /* Rear wheel bottom touches z=0, roof top reaches z=2.41, rear wheel x goes to -1.0 */
+    assert(fabs(reloaded->bbox_min[2] - 0.0) < 0.01);
+    assert(fabs(reloaded->bbox_max[2] - 2.41) < 0.01);
+    assert(fabs(reloaded->bbox_min[0] - (-1.0)) < 0.01);
+    bobc_mesh_release(reloaded);
+
+    /* 3. Diagnostic render modes (MASK, NORMAL, DEPTH) */
+    uint8_t *img = (uint8_t *)calloc(64 * 48 * 4, 1);
+    assert(img != NULL);
+    bobc_render_mode_t dmodes[3] = { BOBC_RENDER_MASK, BOBC_RENDER_NORMAL, BOBC_RENDER_DEPTH };
+    for (int mi = 0; mi < 3; ++mi) {
+        bobc_render_opts_t ro = bobc_render_opts_default();
+        ro.width = 64; ro.height = 48;
+        ro.mode = dmodes[mi];
+        ro.view = BOBC_VIEW_ISO;
+        assert(bobc_render_rgba8(ctx, scene, &ro, NULL, img) == BOBC_OK);
+        uint32_t non_bg = 0;
+        for (int p = 0; p < 64 * 48; ++p) {
+            if (img[p*4+0] != img[0] || img[p*4+1] != img[1] || img[p*4+2] != img[2]) non_bg++;
+        }
+        assert(non_bg > 50);
+    }
+    free(img);
+
+    bobc_doc_destroy(doc);
+    bobc_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_first_milestone_and_error_recovery();
     test_kernel_closed_and_glb_bounds();
@@ -605,6 +685,7 @@ int main(void) {
     test_review_regressions();
     test_best_in_class_upgrades();
     test_wave12_beyond_blender();
+    test_lod_hierarchy_and_diagnostics();
     printf("ALL UNIT TESTS PASSED!\n");
     return 0;
 }

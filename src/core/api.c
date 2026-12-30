@@ -578,6 +578,23 @@ bobc_status_t bobc_scene_format_report(
         if ((st = write_str(writer, buf)) != BOBC_OK) return st;
 
         for (size_t i = 0; i < scene->part_count; ++i) {
+            const bobc_mesh_t *pm = scene->parts[i].mesh;
+            if (pm && pm->is_anchor && pm->tri_count == 0) {
+                if (i > 0) { if ((st = write_str(writer, ",")) != BOBC_OK) return st; }
+                if ((st = write_json_str(writer, scene->parts[i].name)) != BOBC_OK) return st;
+                snprintf(buf, sizeof(buf),
+                    ":{\"anchor\":true,\"faces\":0,\"watertight\":true,"
+                    "\"pivot\":[%.6g,%.6g,%.6g],\"node_rot_deg\":[%.6g,%.6g,%.6g]",
+                    pm->custom_pivot[0], pm->custom_pivot[1], pm->custom_pivot[2],
+                    pm->node_rot_deg[0], pm->node_rot_deg[1], pm->node_rot_deg[2]);
+                if ((st = write_str(writer, buf)) != BOBC_OK) return st;
+                if (pm->node_parent[0]) {
+                    if ((st = write_str(writer, ",\"parent\":")) != BOBC_OK) return st;
+                    if ((st = write_json_str(writer, pm->node_parent)) != BOBC_OK) return st;
+                }
+                if ((st = write_str(writer, "}")) != BOBC_OK) return st;
+                continue;
+            }
             bobc_part_report_t r;
             if ((st = bobc_scene_part_report(scene, i, &r)) != BOBC_OK) return st;
             if (i > 0) { if ((st = write_str(writer, ",")) != BOBC_OK) return st; }
@@ -617,6 +634,15 @@ bobc_status_t bobc_scene_format_report(
                 if ((st = write_str(writer, ",\"material\":")) != BOBC_OK) return st;
                 if ((st = write_json_str(writer, r.material)) != BOBC_OK) return st;
             }
+            if (pm && pm->node_parent[0]) {
+                if ((st = write_str(writer, ",\"parent\":")) != BOBC_OK) return st;
+                if ((st = write_json_str(writer, pm->node_parent)) != BOBC_OK) return st;
+            }
+            if (pm && pm->has_custom_pivot) {
+                snprintf(buf, sizeof(buf), ",\"pivot\":[%.6g,%.6g,%.6g]",
+                         pm->custom_pivot[0], pm->custom_pivot[1], pm->custom_pivot[2]);
+                if ((st = write_str(writer, buf)) != BOBC_OK) return st;
+            }
             if (critique) {
                 snprintf(buf, sizeof(buf), ",\"min_wall_thickness\":%.4f,\"bores\":%u,\"planar_faces\":%u",
                          r.min_wall_thickness, r.bore_count, r.planar_faces);
@@ -655,6 +681,19 @@ bobc_status_t bobc_scene_format_report(
         if ((st = write_str(writer, buf)) != BOBC_OK) return st;
     }
     for (size_t i = 0; i < scene->part_count; ++i) {
+        const bobc_mesh_t *pm = scene->parts[i].mesh;
+        if (pm && pm->is_anchor && pm->tri_count == 0) {
+            snprintf(buf, sizeof(buf), "- %s: ANCHOR pivot=[%.4g,%.4g,%.4g]",
+                     scene->parts[i].name,
+                     pm->custom_pivot[0], pm->custom_pivot[1], pm->custom_pivot[2]);
+            if ((st = write_str(writer, buf)) != BOBC_OK) return st;
+            if (pm->node_parent[0]) {
+                snprintf(buf, sizeof(buf), " parent=%s", pm->node_parent);
+                if ((st = write_str(writer, buf)) != BOBC_OK) return st;
+            }
+            if ((st = write_str(writer, "\n")) != BOBC_OK) return st;
+            continue;
+        }
         bobc_part_report_t r;
         if ((st = bobc_scene_part_report(scene, i, &r)) != BOBC_OK) return st;
         snprintf(buf, sizeof(buf), "- %s: F=%u WT=%s", r.name, r.faces, r.watertight ? "ok" : "NO");

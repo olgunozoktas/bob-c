@@ -266,99 +266,238 @@ static bobc_status_t import_glb(bobc_ctx_t *ctx, const uint8_t *data, size_t len
         }
     }
 
-    /* Import geometry primitives from "meshes" (or fallback to first VEC3 + SCALAR accessors) */
+    /* Parse glTF 2.0 nodes[] hierarchy so local-pivot / parented meshes transform cleanly to world space */
+    typedef struct {
+        int32_t mesh_idx;
+        int32_t parent_idx;
+        double  t[3];
+        double  r[4]; /* quaternion x,y,z,w */
+        double  s[3];
+    } glb_node_t;
+    glb_node_t *gnodes = NULL;
+    uint32_t nnode = 0;
+    const char *nodes_s = NULL;
+    for (const char *ns = jstr; ns && ns < jend; ) {
+        ns = strstr(ns, "\"nodes\"");
+        if (!ns || ns >= jend) break;
+        const char *br = strchr(ns + 7, '[');
+        if (br && br < jend) {
+            const char *c = br + 1;
+            while (c < jend && (*c == ' ' || *c == '\t' || *c == '\n' || *c == '\r')) c++;
+            if (c < jend && *c == '{') { nodes_s = ns; break; }
+        }
+        ns += 7;
+    }
+    if (nodes_s && nodes_s < jend) {
+        const char *n_end = find_json_array_end(nodes_s, jend);
+        gnodes = (glb_node_t *)calloc(512, sizeof(glb_node_t));
+        if (gnodes) {
+            const char *p = nodes_s;
+            while (nnode < 512 && (p = strchr(p, '{')) != NULL && p < n_end) {
+                int depth = 0;
+                const char *q = p;
+                for (; q < n_end; ++q) {
+                    if (*q == '{') depth++;
+                    else if (*q == '}') { if (--depth == 0) break; }
+                }
+                if (q >= n_end) break;
+                glb_node_t *nd = &gnodes[nnode];
+                nd->mesh_idx = -1;
+                nd->parent_idx = -1;
+                nd->r[3] = 1.0;
+                nd->s[0] = nd->s[1] = nd->s[2] = 1.0;
+                uint32_t mi = 0;
+                if (find_json_u32(p, q, "mesh", &mi)) nd->mesh_idx = (int32_t)mi;
+                float tv[4] = {0, 0, 0, 0};
+                if (find_json_vec4(p, q, "translation", tv)) { nd->t[0] = tv[0]; nd->t[1] = tv[1]; nd->t[2] = tv[2]; }
+                float rv[4] = {0, 0, 0, 1};
+                if (find_json_vec4(p, q, "rotation", rv)) { nd->r[0] = rv[0]; nd->r[1] = rv[1]; nd->r[2] = rv[2]; nd->r[3] = rv[3]; }
+                float sv[4] = {1, 1, 1, 1};
+                if (find_json_vec4(p, q, "scale", sv)) { nd->s[0] = sv[0]; nd->s[1] = sv[1]; nd->s[2] = sv[2]; }
+                nnode++;
+                p = q + 1;
+            }
+            /* Second pass over nodes[] to link parent_idx from "children":[...] */
+            const char *cp = nodes_s;
+            uint32_t ni = 0;
+            while (ni < nnode && (cp = strchr(cp, '{')) != NULL && cp < n_end) {
+                int depth = 0;
+                const char *cq = cp;
+                for (; cq < n_end; ++cq) {
+                    if (*cq == '{') depth++;
+                    else if (*cq == '}') { if (--depth == 0) break; }
+                }
+                if (cq >= n_end) break;
+                const char *ch = strstr(cp, "\"children\"");
+                if (ch && ch < cq) {
+                    const char *arr = strchr(ch, '[');
+                    const char *aend = arr ? strchr(arr, ']') : NULL;
+                    if (arr && aend && aend < cq) {
+                        const char *sp = arr + 1;
+                        while (sp < aend) {
+                            while (sp < aend && (*sp == ' ' || *sp == ',' || *sp == '\t' || *sp == '\n' || *sp == '\r')) sp++;
+                            if (sp >= aend) break;
+                            char *ep = NULL;
+                            long ci = strtol(sp, &ep, 10);
+                            if (!ep || ep == sp) break;
+                            if (ci >= 0 && (uint32_t)ci < nnode) gnodes[ci].parent_idx = (int32_t)ni;
+                            sp = ep;
+                        }
+                    }
+                }
+                ni++;
+                cp = cq + 1;
+            }
+        }
+    }
+
+    /* Import geometry primitives from "meshes" applying glTF node hierarchy world transforms */
     bool imported_any = false;
     bool has_uv = false;
     const char *meshes_s = strstr(jstr, "\"meshes\"");
     if (meshes_s && meshes_s < jend && nbv > 0 && nacc > 0) {
         const char *m_end = find_json_array_end(meshes_s, jend);
-        const char *p = meshes_s;
-        while ((p = strstr(p, "\"POSITION\"")) != NULL && p < m_end) {
-            const char *prim_end = p;
-            int depth = 1;
-            /* Walk backward to start of primitive object */
-            const char *prim_start = p;
-            int bdepth = 0;
-            while (prim_start > meshes_s) {
-                if (*prim_start == '}') bdepth++;
-                else if (*prim_start == '{') {
-                    if (bdepth == 0) break;
-                    bdepth--;
-                }
-                prim_start--;
-            }
-            /* Step out of "attributes":{...} to enclosing primitive object */
-            const char *outer = prim_start;
-            if (outer > meshes_s) {
-                outer--;
-                while (outer > meshes_s && *outer != '{') outer--;
-            }
-            const char *scan = outer;
-            depth = 0;
-            for (; scan < m_end; ++scan) {
-                if (*scan == '{') depth++;
-                else if (*scan == '}') {
-                    depth--;
-                    if (depth == 0) { prim_end = scan + 1; break; }
-                }
+        /* Walk each mesh object in meshes[] by index */
+        const char *mp = strchr(meshes_s, '[');
+        uint32_t cur_mesh_idx = 0;
+        if (mp && mp < m_end) mp++;
+        while (mp && mp < m_end) {
+            while (mp < m_end && *mp != '{') mp++;
+            if (mp >= m_end) break;
+            int mdepth = 0;
+            const char *mobj_end = mp;
+            for (; mobj_end < m_end; ++mobj_end) {
+                if (*mobj_end == '{') mdepth++;
+                else if (*mobj_end == '}') { if (--mdepth == 0) { mobj_end++; break; } }
             }
 
-            uint32_t pos_a = UINT32_MAX, uv_a = UINT32_MAX, idx_a = UINT32_MAX;
-            find_json_u32(outer, prim_end, "POSITION", &pos_a);
-            find_json_u32(outer, prim_end, "TEXCOORD_0", &uv_a);
-            find_json_u32(outer, prim_end, "indices", &idx_a);
-
-            if (pos_a < nacc && acc_bv[pos_a] < nbv && acc_ct[pos_a] == 5126) {
-                uint32_t pbv = acc_bv[pos_a];
-                uint32_t pcnt = acc_cnt[pos_a];
-                uint64_t poff = (uint64_t)bv_off[pbv] + (uint64_t)acc_off[pos_a];
-                if (poff + (uint64_t)pcnt * 12ULL <= blen) {
-                    uint32_t vbase = m->vert_count;
-                    const uint8_t *vp = bin + poff;
-                    for (uint32_t i = 0; i < pcnt; ++i) {
-                        float f[3];
-                        memcpy(f, vp + (size_t)i * 12u, 12);
-                        bobc_mesh_add_vert(m, f[0], -f[2], f[1]);
+            /* Find first node referencing cur_mesh_idx and build its glTF Y-up world matrix (row-major 3x4) */
+            double wm[3][4] = {{1,0,0,0},{0,1,0,0},{0,0,1,0}};
+            if (gnodes && nnode > 0) {
+                int32_t node_for_mesh = -1;
+                for (uint32_t ni = 0; ni < nnode; ++ni) {
+                    if (gnodes[ni].mesh_idx == (int32_t)cur_mesh_idx) { node_for_mesh = (int32_t)ni; break; }
+                }
+                if (node_for_mesh >= 0) {
+                    int32_t chain[64];
+                    int clen = 0;
+                    int32_t cur = node_for_mesh;
+                    while (cur >= 0 && clen < 64) {
+                        chain[clen++] = cur;
+                        cur = gnodes[cur].parent_idx;
                     }
-                    if (uv_a < nacc && acc_bv[uv_a] < nbv && acc_ct[uv_a] == 5126 && acc_cnt[uv_a] == pcnt && m->uv_u) {
-                        uint64_t uoff = (uint64_t)bv_off[acc_bv[uv_a]] + (uint64_t)acc_off[uv_a];
-                        if (uoff + (uint64_t)pcnt * 8ULL <= blen) {
-                            const uint8_t *up = bin + uoff;
-                            for (uint32_t i = 0; i < pcnt; ++i) {
-                                float uv[2];
-                                memcpy(uv, up + (size_t)i * 8u, 8);
-                                m->uv_u[vbase + i] = uv[0];
-                                m->uv_v[vbase + i] = uv[1];
+                    for (int ci = clen - 1; ci >= 0; --ci) {
+                        const glb_node_t *nd = &gnodes[chain[ci]];
+                        double qx = nd->r[0], qy = nd->r[1], qz = nd->r[2], qw = nd->r[3];
+                        double lm[3][4] = {
+                            { (1.0 - 2.0*(qy*qy + qz*qz)) * nd->s[0], 2.0*(qx*qy - qz*qw) * nd->s[1], 2.0*(qx*qz + qy*qw) * nd->s[2], nd->t[0] },
+                            { 2.0*(qx*qy + qz*qw) * nd->s[0], (1.0 - 2.0*(qx*qx + qz*qz)) * nd->s[1], 2.0*(qy*qz - qx*qw) * nd->s[2], nd->t[1] },
+                            { 2.0*(qx*qz - qy*qw) * nd->s[0], 2.0*(qy*qz + qx*qw) * nd->s[1], (1.0 - 2.0*(qx*qx + qy*qy)) * nd->s[2], nd->t[2] }
+                        };
+                        double nm[3][4];
+                        for (int r = 0; r < 3; ++r) {
+                            for (int c = 0; c < 3; ++c) {
+                                nm[r][c] = wm[r][0]*lm[0][c] + wm[r][1]*lm[1][c] + wm[r][2]*lm[2][c];
                             }
-                            has_uv = true;
+                            nm[r][3] = wm[r][0]*lm[0][3] + wm[r][1]*lm[1][3] + wm[r][2]*lm[2][3] + wm[r][3];
                         }
+                        memcpy(wm, nm, sizeof(wm));
                     }
-                    if (idx_a < nacc && acc_bv[idx_a] < nbv) {
-                        uint32_t icnt = acc_cnt[idx_a];
-                        uint32_t stride = (acc_ct[idx_a] == 5123) ? 2u : 4u;
-                        uint64_t ioff = (uint64_t)bv_off[acc_bv[idx_a]] + (uint64_t)acc_off[idx_a];
-                        if (ioff + (uint64_t)icnt * stride <= blen) {
-                            const uint8_t *ip = bin + ioff;
-                            for (uint32_t t = 0; t + 2 < icnt; t += 3) {
-                                uint32_t a = (stride == 2) ? bobc_read_le16(ip + (size_t)t * 2u) : bobc_read_le32(ip + (size_t)t * 4u);
-                                uint32_t b = (stride == 2) ? bobc_read_le16(ip + (size_t)(t + 1) * 2u) : bobc_read_le32(ip + (size_t)(t + 1) * 4u);
-                                uint32_t c = (stride == 2) ? bobc_read_le16(ip + (size_t)(t + 2) * 2u) : bobc_read_le32(ip + (size_t)(t + 2) * 4u);
-                                if (vbase + a < m->vert_count && vbase + b < m->vert_count && vbase + c < m->vert_count) {
-                                    bobc_mesh_add_tri(m, vbase + a, vbase + b, vbase + c, 0u);
+                }
+            }
+
+            const char *p = mp;
+            while ((p = strstr(p, "\"POSITION\"")) != NULL && p < mobj_end) {
+                const char *prim_end = p;
+                int depth = 1;
+                const char *prim_start = p;
+                int bdepth = 0;
+                while (prim_start > mp) {
+                    if (*prim_start == '}') bdepth++;
+                    else if (*prim_start == '{') {
+                        if (bdepth == 0) break;
+                        bdepth--;
+                    }
+                    prim_start--;
+                }
+                const char *outer = prim_start;
+                if (outer > mp) {
+                    outer--;
+                    while (outer > mp && *outer != '{') outer--;
+                }
+                const char *scan = outer;
+                depth = 0;
+                for (; scan < mobj_end; ++scan) {
+                    if (*scan == '{') depth++;
+                    else if (*scan == '}') {
+                        depth--;
+                        if (depth == 0) { prim_end = scan + 1; break; }
+                    }
+                }
+
+                uint32_t pos_a = UINT32_MAX, uv_a = UINT32_MAX, idx_a = UINT32_MAX;
+                find_json_u32(outer, prim_end, "POSITION", &pos_a);
+                find_json_u32(outer, prim_end, "TEXCOORD_0", &uv_a);
+                find_json_u32(outer, prim_end, "indices", &idx_a);
+
+                if (pos_a < nacc && acc_bv[pos_a] < nbv && acc_ct[pos_a] == 5126) {
+                    uint32_t pbv = acc_bv[pos_a];
+                    uint32_t pcnt = acc_cnt[pos_a];
+                    uint64_t poff = (uint64_t)bv_off[pbv] + (uint64_t)acc_off[pos_a];
+                    if (poff + (uint64_t)pcnt * 12ULL <= blen) {
+                        uint32_t vbase = m->vert_count;
+                        const uint8_t *vp = bin + poff;
+                        for (uint32_t i = 0; i < pcnt; ++i) {
+                            float f[3];
+                            memcpy(f, vp + (size_t)i * 12u, 12);
+                            double gx = wm[0][0]*f[0] + wm[0][1]*f[1] + wm[0][2]*f[2] + wm[0][3];
+                            double gy = wm[1][0]*f[0] + wm[1][1]*f[1] + wm[1][2]*f[2] + wm[1][3];
+                            double gz = wm[2][0]*f[0] + wm[2][1]*f[1] + wm[2][2]*f[2] + wm[2][3];
+                            bobc_mesh_add_vert(m, gx, -gz, gy);
+                        }
+                        if (uv_a < nacc && acc_bv[uv_a] < nbv && acc_ct[uv_a] == 5126 && acc_cnt[uv_a] == pcnt && m->uv_u) {
+                            uint64_t uoff = (uint64_t)bv_off[acc_bv[uv_a]] + (uint64_t)acc_off[uv_a];
+                            if (uoff + (uint64_t)pcnt * 8ULL <= blen) {
+                                const uint8_t *up = bin + uoff;
+                                for (uint32_t i = 0; i < pcnt; ++i) {
+                                    float uv[2];
+                                    memcpy(uv, up + (size_t)i * 8u, 8);
+                                    m->uv_u[vbase + i] = uv[0];
+                                    m->uv_v[vbase + i] = uv[1];
+                                }
+                                has_uv = true;
+                            }
+                        }
+                        if (idx_a < nacc && acc_bv[idx_a] < nbv) {
+                            uint32_t icnt = acc_cnt[idx_a];
+                            uint32_t stride = (acc_ct[idx_a] == 5123) ? 2u : 4u;
+                            uint64_t ioff = (uint64_t)bv_off[acc_bv[idx_a]] + (uint64_t)acc_off[idx_a];
+                            if (ioff + (uint64_t)icnt * stride <= blen) {
+                                const uint8_t *ip = bin + ioff;
+                                for (uint32_t t = 0; t + 2 < icnt; t += 3) {
+                                    uint32_t a = (stride == 2) ? bobc_read_le16(ip + (size_t)t * 2u) : bobc_read_le32(ip + (size_t)t * 4u);
+                                    uint32_t b = (stride == 2) ? bobc_read_le16(ip + (size_t)(t + 1) * 2u) : bobc_read_le32(ip + (size_t)(t + 1) * 4u);
+                                    uint32_t c = (stride == 2) ? bobc_read_le16(ip + (size_t)(t + 2) * 2u) : bobc_read_le32(ip + (size_t)(t + 2) * 4u);
+                                    if (vbase + a < m->vert_count && vbase + b < m->vert_count && vbase + c < m->vert_count) {
+                                        bobc_mesh_add_tri(m, vbase + a, vbase + b, vbase + c, 0u);
+                                    }
                                 }
                             }
+                        } else {
+                            for (uint32_t t = 0; t + 2 < pcnt; t += 3) {
+                                bobc_mesh_add_tri(m, vbase + t, vbase + t + 1, vbase + t + 2, 0u);
+                            }
                         }
-                    } else {
-                        for (uint32_t t = 0; t + 2 < pcnt; t += 3) {
-                            bobc_mesh_add_tri(m, vbase + t, vbase + t + 1, vbase + t + 2, 0u);
-                        }
+                        imported_any = true;
                     }
-                    imported_any = true;
                 }
+                p = (prim_end > p) ? prim_end : (p + 10);
             }
-            p = (prim_end > p) ? prim_end : (p + 10);
+            cur_mesh_idx++;
+            mp = mobj_end;
         }
     }
+    free(gnodes);
 
     if (!imported_any && nbv > 0 && nacc > 0) {
         /* Fallback: first VEC3 + first SCALAR */

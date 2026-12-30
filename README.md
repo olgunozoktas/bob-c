@@ -153,8 +153,8 @@ curl -s -X POST http://127.0.0.1:8765/api/eval --data-binary @model.pipe
 curl -s -X POST "http://127.0.0.1:8765/api/verify?no_overlap=1&require_visible=1"
 curl -s "http://127.0.0.1:8765/api/bom?unit=mm"
 
-# Game-ready GLB + automatic Unity/Unreal/Godot/Blender LOD1 & LOD2
-./build/release/bobc eval model.pipe -o hero.glb --lod 0.5,0.25
+# Game-ready multi-part GLB + automatic LOD1 & LOD2 (pass --scene for all parts; omitting --scene exports last part only)
+./build/release/bobc eval model.pipe --scene --json -o hero.glb --lod 0.5,0.25
 
 # 360-degree anti-aliased turntable GIF / Y4M video
 ./build/release/bobc render model.pipe --fast --aa --turntable --frames 36 --fps 24 -o spin.gif

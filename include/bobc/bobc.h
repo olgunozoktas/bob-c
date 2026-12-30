@@ -86,7 +86,10 @@ typedef enum bobc_render_mode {
     BOBC_RENDER_PATHTRACE = 1,  /* Physically based CPU path tracer */
     BOBC_RENDER_WIRE = 2,       /* Wireframe overlay mode (Sculta-inspired) */
     BOBC_RENDER_SECTION = 3,    /* Cross-section cut mode */
-    BOBC_RENDER_SCALE = 4       /* Metric scale grid mode */
+    BOBC_RENDER_SCALE = 4,      /* Metric scale grid mode */
+    BOBC_RENDER_MASK = 5,       /* Part-ID color mask diagnostic pass */
+    BOBC_RENDER_NORMAL = 6,     /* World-space normal diagnostic pass */
+    BOBC_RENDER_DEPTH = 7       /* Linear normalized depth diagnostic pass */
 } bobc_render_mode_t;
 
 typedef enum bobc_view_preset {

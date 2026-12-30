@@ -103,13 +103,14 @@ static void render_viewport(
     float *zbuf,
     uint8_t *rgba)
 {
-    /* Clear viewport with subtle studio gradient */
+    /* Clear viewport with subtle studio gradient (or clean diagnostic backdrop) */
+    bool is_diag = (opts->mode == BOBC_RENDER_MASK || opts->mode == BOBC_RENDER_NORMAL || opts->mode == BOBC_RENDER_DEPTH);
     for (uint32_t y = cb->vy0; y < cb->vy0 + cb->vh; ++y) {
         float t = (float)(y - cb->vy0) / (float)(cb->vh > 1 ? cb->vh - 1 : 1);
-        uint8_t br = opts->transparent ? 0 : (uint8_t)(232.0f - 48.0f * t);
-        uint8_t bg = opts->transparent ? 0 : (uint8_t)(238.0f - 44.0f * t);
-        uint8_t bb = opts->transparent ? 0 : (uint8_t)(245.0f - 36.0f * t);
-        uint8_t ba = opts->transparent ? 0 : 255u;
+        uint8_t br = (opts->transparent || is_diag) ? (opts->mode == BOBC_RENDER_NORMAL ? 128u : 0u) : (uint8_t)(232.0f - 48.0f * t);
+        uint8_t bg = (opts->transparent || is_diag) ? (opts->mode == BOBC_RENDER_NORMAL ? 128u : 0u) : (uint8_t)(238.0f - 44.0f * t);
+        uint8_t bb = (opts->transparent || is_diag) ? (opts->mode == BOBC_RENDER_NORMAL ? 128u : 0u) : (uint8_t)(245.0f - 36.0f * t);
+        uint8_t ba = opts->transparent ? 0u : 255u;
         uint8_t px4[4] = { br, bg, bb, ba };
         uint32_t px32 = 0;
         memcpy(&px32, px4, 4);
@@ -215,6 +216,22 @@ static void render_viewport(
             fb = fb / (1.0f + fb * 0.25f);
 
             uint8_t cr = f2u8(fr), cg = f2u8(fg), cb_u8 = f2u8(fb);
+            if (opts->mode == BOBC_RENDER_MASK) {
+                /* High-contrast deterministic part-ID color (golden-ratio hue + level) */
+                static const uint8_t PAL[16][3] = {
+                    {239,68,68},{59,130,246},{34,197,94},{245,158,11},
+                    {168,85,247},{20,184,166},{236,72,153},{132,204,22},
+                    {14,165,233},{249,115,22},{99,102,241},{234,179,8},
+                    {6,182,212},{244,63,94},{16,185,129},{139,92,246}
+                };
+                cr = PAL[pi & 15u][0];
+                cg = PAL[pi & 15u][1];
+                cb_u8 = PAL[pi & 15u][2];
+            } else if (opts->mode == BOBC_RENDER_NORMAL) {
+                cr = f2u8((float)(n.x * 0.5 + 0.5));
+                cg = f2u8((float)(n.y * 0.5 + 0.5));
+                cb_u8 = f2u8((float)(n.z * 0.5 + 0.5));
+            }
             float inv_area = 1.0f / area;
 
             /* Incremental edge-function stepping: 3 adds per pixel instead of 9 muls + 12 subs! */
@@ -226,7 +243,7 @@ static void render_viewport(
             float w1_row = edge_fn(cx, cy, ax, ay, fx0, fy0);
             float w2_row = edge_fn(ax, ay, bx, by, fx0, fy0);
 
-            if (opts->mode != BOBC_RENDER_WIRE && alpha >= 0.99f && !m->mat.tex) {
+            if (is_diag || (opts->mode != BOBC_RENDER_WIRE && alpha >= 0.99f && !m->mat.tex)) {
                 float dz_dx = (dw0_dx * az + dw1_dx * bz + dw2_dx * cz) * inv_area;
                 float dz_dy = (dw0_dy * az + dw1_dy * bz + dw2_dy * cz) * inv_area;
                 float z_row = (w0_row * az + w1_row * bz + w2_row * cz) * inv_area;
@@ -322,6 +339,35 @@ static void render_viewport(
                     }
                 }
                 w0_row += dw0_dy; w1_row += dw1_dy; w2_row += dw2_dy;
+            }
+        }
+    }
+
+    if (opts->mode == BOBC_RENDER_DEPTH) {
+        float zmin = 1e30f, zmax = -1e30f;
+        for (uint32_t y = cb->vy0; y < cb->vy0 + cb->vh; ++y) {
+            for (uint32_t x = cb->vx0; x < cb->vx0 + cb->vw; ++x) {
+                float zv = zbuf[(size_t)y * full_w + x];
+                if (zv < 1e20f) {
+                    if (zv < zmin) zmin = zv;
+                    if (zv > zmax) zmax = zv;
+                }
+            }
+        }
+        float inv_span = (zmax > zmin + 1e-5f) ? (1.0f / (zmax - zmin)) : 0.0f;
+        for (uint32_t y = cb->vy0; y < cb->vy0 + cb->vh; ++y) {
+            for (uint32_t x = cb->vx0; x < cb->vx0 + cb->vw; ++x) {
+                size_t idx = (size_t)y * full_w + x;
+                float zv = zbuf[idx];
+                uint8_t g = 0u;
+                if (zv < 1e20f) {
+                    float t = (inv_span > 0.0f) ? (1.0f - (zv - zmin) * inv_span) : 1.0f;
+                    g = f2u8(0.10f + 0.88f * t);
+                }
+                rgba[idx * 4 + 0] = g;
+                rgba[idx * 4 + 1] = g;
+                rgba[idx * 4 + 2] = g;
+                rgba[idx * 4 + 3] = 255u;
             }
         }
     }

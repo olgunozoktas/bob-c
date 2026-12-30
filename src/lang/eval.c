@@ -2668,11 +2668,23 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
         const val_t *a0 = arg_get(&eff, 0, NULL, NULL);
         if (a0 && a0->kind == VAL_MESH) {
             bobc_mesh_t *c = bobc_mesh_clone(a0->u.mesh);
-            const val_t *pv = arg_get(&eff, 1, NULL, NULL);
-            if (c && pv && pv->kind == VAL_STR) {
-                if (strcmp(pv->u.str, "center") == 0) c->pivot_mode = BOBC_PIVOT_CENTER;
-                else if (strcmp(pv->u.str, "base") == 0) c->pivot_mode = BOBC_PIVOT_BASE;
-                else c->pivot_mode = BOBC_PIVOT_ORIGIN;
+            const val_t *pv = arg_get(&eff, 1, "at", NULL);
+            if (c && pv) {
+                bobc_v3 pt;
+                if (pv->kind == VAL_STR) {
+                    c->has_custom_pivot = false;
+                    if (strcmp(pv->u.str, "center") == 0) c->pivot_mode = BOBC_PIVOT_CENTER;
+                    else if (strcmp(pv->u.str, "base") == 0) c->pivot_mode = BOBC_PIVOT_BASE;
+                    else c->pivot_mode = BOBC_PIVOT_ORIGIN;
+                } else if (val_as_v3(pv, &pt)) {
+                    c->has_custom_pivot = true;
+                    c->custom_pivot[0] = pt.x; c->custom_pivot[1] = pt.y; c->custom_pivot[2] = pt.z;
+                } else if (eff.npos >= 4) {
+                    c->has_custom_pivot = true;
+                    c->custom_pivot[0] = val_as_num(&eff.pos[1], 0.0);
+                    c->custom_pivot[1] = val_as_num(&eff.pos[2], 0.0);
+                    c->custom_pivot[2] = val_as_num(&eff.pos[3], 0.0);
+                }
             }
             return val_mesh(c);
         }
@@ -2682,6 +2694,62 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
             else ev->scene->pivot = BOBC_PIVOT_ORIGIN;
         }
         return val_none();
+    }
+    if (strcmp(name, "parent") == 0) {
+        const val_t *a0 = arg_get(&eff, 0, NULL, NULL);
+        if (a0 && a0->kind == VAL_MESH && a0->u.mesh) {
+            bobc_mesh_t *c = bobc_mesh_clone(a0->u.mesh);
+            const val_t *pn = arg_get(&eff, 1, "name", "to");
+            if (c && pn && pn->kind == VAL_STR && pn->u.str) {
+                snprintf(c->node_parent, sizeof(c->node_parent), "%s", pn->u.str);
+            }
+            return val_mesh(c);
+        }
+        return val_none();
+    }
+    if (strcmp(name, "node_rot") == 0) {
+        const val_t *a0 = arg_get(&eff, 0, NULL, NULL);
+        if (a0 && a0->kind == VAL_MESH && a0->u.mesh) {
+            bobc_mesh_t *c = bobc_mesh_clone(a0->u.mesh);
+            if (c) {
+                bobc_v3 rv = v3(0, 0, 0);
+                const val_t *a1 = arg_get(&eff, 1, "rot", NULL);
+                if (a1 && val_as_v3(a1, &rv)) {
+                    c->node_rot_deg[0] = rv.x; c->node_rot_deg[1] = rv.y; c->node_rot_deg[2] = rv.z;
+                } else {
+                    c->node_rot_deg[0] = val_as_num(arg_get(&eff, 1, "rx", "x"), 0.0);
+                    c->node_rot_deg[1] = val_as_num(arg_get(&eff, 2, "ry", "y"), 0.0);
+                    c->node_rot_deg[2] = val_as_num(arg_get(&eff, 3, "rz", "z"), 0.0);
+                }
+            }
+            return val_mesh(c);
+        }
+        return val_none();
+    }
+    if (strcmp(name, "anchor") == 0) {
+        bobc_mesh_t *m = bobc_mesh_new(ev->ctx, 0u, 0u);
+        if (!m) return val_none();
+        m->is_anchor = true;
+        m->has_custom_pivot = true;
+        bobc_v3 pt = v3(0, 0, 0);
+        const val_t *atv = arg_get(&eff, 0, "at", "pos");
+        if (atv && val_as_v3(atv, &pt)) {
+            m->custom_pivot[0] = pt.x; m->custom_pivot[1] = pt.y; m->custom_pivot[2] = pt.z;
+        } else if (eff.npos >= 3) {
+            m->custom_pivot[0] = val_as_num(&eff.pos[0], 0.0);
+            m->custom_pivot[1] = val_as_num(&eff.pos[1], 0.0);
+            m->custom_pivot[2] = val_as_num(&eff.pos[2], 0.0);
+        }
+        const val_t *pn = arg_kw(&eff, "parent", NULL);
+        if (pn && pn->kind == VAL_STR && pn->u.str) {
+            snprintf(m->node_parent, sizeof(m->node_parent), "%s", pn->u.str);
+        }
+        bobc_v3 rv = v3(0, 0, 0);
+        const val_t *rotv = arg_kw(&eff, "rot", "rotate");
+        if (rotv && val_as_v3(rotv, &rv)) {
+            m->node_rot_deg[0] = rv.x; m->node_rot_deg[1] = rv.y; m->node_rot_deg[2] = rv.z;
+        }
+        return val_mesh(m);
     }
     if (strcmp(name, "inst") == 0 || strcmp(name, "instance") == 0) {
         const val_t *mv = arg_get(&eff, 0, NULL, NULL);

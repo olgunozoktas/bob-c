@@ -142,6 +142,16 @@ static bobc_status_t export_glb(
     bobc_buf_t bvs_json = {0}, accs_json = {0}, meshes_json = {0}, nodes_json = {0}, mats_json = {0};
     bobc_status_t st = BOBC_OK;
 
+    typedef struct {
+        size_t part_idx;
+        int32_t mesh_idx;
+        int32_t parent_ni;
+        double piv[3];
+        double rot_deg[3];
+    } glb_node_rec_t;
+    size_t n_range = (ep > sp) ? (ep - sp) : 0u;
+    glb_node_rec_t *nrecs = NULL;
+
     bobc_buf_t imgs_json, texs_json;
     memset(&imgs_json, 0, sizeof(imgs_json));
     memset(&texs_json, 0, sizeof(texs_json));
@@ -154,12 +164,59 @@ static bobc_status_t export_glb(
         goto cleanup;
     }
 
-    uint32_t bv_idx = 0, acc_idx = 0, tex_emitted = 0;
-    uint32_t emitted = 0;
+    nrecs = n_range ? (glb_node_rec_t *)bobc_calloc(ctx, n_range, sizeof(glb_node_rec_t)) : NULL;
+    if (n_range && !nrecs) { st = BOBC_ERR_OOM; goto cleanup; }
+    uint32_t n_nodes = 0;
+
     for (size_t i = sp; i < ep; ++i) {
         const bobc_mesh_t *m = scene->parts[i].mesh;
+        if (!m || (m->tri_count == 0 && !m->is_anchor)) continue;
+        if (!m->bbox_valid && m->tri_count > 0) bobc_mesh_update_bbox((bobc_mesh_t *)m);
+        glb_node_rec_t *nr = &nrecs[n_nodes++];
+        nr->part_idx = i;
+        nr->mesh_idx = -1;
+        nr->parent_ni = -1;
+        if (m->has_custom_pivot) {
+            nr->piv[0] = m->custom_pivot[0]; nr->piv[1] = m->custom_pivot[1]; nr->piv[2] = m->custom_pivot[2];
+        } else if (m->tri_count > 0 && m->pivot_mode == BOBC_PIVOT_CENTER) {
+            nr->piv[0] = 0.5 * (m->bbox_min[0] + m->bbox_max[0]);
+            nr->piv[1] = 0.5 * (m->bbox_min[1] + m->bbox_max[1]);
+            nr->piv[2] = 0.5 * (m->bbox_min[2] + m->bbox_max[2]);
+        } else if (m->tri_count > 0 && m->pivot_mode == BOBC_PIVOT_BASE) {
+            nr->piv[0] = 0.5 * (m->bbox_min[0] + m->bbox_max[0]);
+            nr->piv[1] = 0.5 * (m->bbox_min[1] + m->bbox_max[1]);
+            nr->piv[2] = m->bbox_min[2];
+        }
+        nr->rot_deg[0] = m->node_rot_deg[0];
+        nr->rot_deg[1] = m->node_rot_deg[1];
+        nr->rot_deg[2] = m->node_rot_deg[2];
+    }
+    for (uint32_t ni = 0; ni < n_nodes; ++ni) {
+        const bobc_mesh_t *m = scene->parts[nrecs[ni].part_idx].mesh;
+        if (!m || !m->node_parent[0]) continue;
+        for (uint32_t pj = 0; pj < n_nodes; ++pj) {
+            if (pj == ni) continue;
+            if (strcmp(scene->parts[nrecs[pj].part_idx].name, m->node_parent) == 0) {
+                int32_t cur = (int32_t)pj;
+                bool cycle = false;
+                for (uint32_t step = 0; step < n_nodes && cur >= 0; ++step) {
+                    if (cur == (int32_t)ni) { cycle = true; break; }
+                    cur = nrecs[cur].parent_ni;
+                }
+                if (!cycle) nrecs[ni].parent_ni = (int32_t)pj;
+                break;
+            }
+        }
+    }
+
+    uint32_t bv_idx = 0, acc_idx = 0, tex_emitted = 0;
+    uint32_t emitted = 0;
+    for (uint32_t ni = 0; ni < n_nodes; ++ni) {
+        size_t i = nrecs[ni].part_idx;
+        const bobc_mesh_t *m = scene->parts[i].mesh;
         if (!m || m->tri_count == 0) continue;
-        if (m->mat.tex && !m->bbox_valid) bobc_mesh_update_bbox((bobc_mesh_t *)m);
+        nrecs[ni].mesh_idx = (int32_t)emitted;
+        double px0 = nrecs[ni].piv[0], py0 = nrecs[ni].piv[1], pz0 = nrecs[ni].piv[2];
 
         uint32_t max_vc = 0, ic = 0, max_pos_len = 0, max_uv_len = 0, max_idx_len = 0;
         if (!bobc_checked_mul_u32(m->tri_count, 3u, &max_vc) ||
@@ -181,9 +238,9 @@ static bobc_status_t export_glb(
             if (svnx && svny && svnz) {
                 for (uint32_t t = 0; t < m->tri_count; ++t) {
                     uint32_t a = m->i0[t], b = m->i1[t], c = m->i2[t];
-                    bobc_v3 pa = v3(m->vx[a] * to_m, m->vz[a] * to_m, -m->vy[a] * to_m);
-                    bobc_v3 pb = v3(m->vx[b] * to_m, m->vz[b] * to_m, -m->vy[b] * to_m);
-                    bobc_v3 pc = v3(m->vx[c] * to_m, m->vz[c] * to_m, -m->vy[c] * to_m);
+                    bobc_v3 pa = v3((m->vx[a] - px0) * to_m, (m->vz[a] - pz0) * to_m, -(m->vy[a] - py0) * to_m);
+                    bobc_v3 pb = v3((m->vx[b] - px0) * to_m, (m->vz[b] - pz0) * to_m, -(m->vy[b] - py0) * to_m);
+                    bobc_v3 pc = v3((m->vx[c] - px0) * to_m, (m->vz[c] - pz0) * to_m, -(m->vy[c] - py0) * to_m);
                     bobc_v3 cr = v3_cross(v3_sub(pb, pa), v3_sub(pc, pa));
                     svnx[a] += cr.x; svny[a] += cr.y; svnz[a] += cr.z;
                     svnx[b] += cr.x; svny[b] += cr.y; svnz[b] += cr.z;
@@ -224,8 +281,8 @@ static bobc_status_t export_glb(
             uint32_t ids[3] = { m->i0[t], m->i1[t], m->i2[t] };
             bobc_v3 p[3];
             for (int k = 0; k < 3; ++k) {
-                /* Z-up -> glTF Y-up: (x, z, -y) * to_m */
-                p[k] = v3(m->vx[ids[k]] * to_m, m->vz[ids[k]] * to_m, -m->vy[ids[k]] * to_m);
+                /* Local to node pivot, Z-up -> glTF Y-up: (x, z, -y) * to_m */
+                p[k] = v3((m->vx[ids[k]] - px0) * to_m, (m->vz[ids[k]] - pz0) * to_m, -(m->vy[ids[k]] - py0) * to_m);
             }
             bobc_v3 fn = v3_norm(v3_cross(v3_sub(p[1], p[0]), v3_sub(p[2], p[0])));
             double ax = fabs(fn.x), ay = fabs(fn.y), az = fabs(fn.z);
@@ -250,9 +307,9 @@ static bobc_status_t export_glb(
                     double bx = (m->bbox_max[0] - m->bbox_min[0]) * to_m; if (bx < 1e-6) bx = 1.0;
                     double by = (m->bbox_max[2] - m->bbox_min[2]) * to_m; if (by < 1e-6) by = 1.0;
                     double bz = (m->bbox_max[1] - m->bbox_min[1]) * to_m; if (bz < 1e-6) bz = 1.0;
-                    double min_gx = m->bbox_min[0] * to_m;
-                    double min_gy = m->bbox_min[2] * to_m;
-                    double min_gz = -m->bbox_max[1] * to_m;
+                    double min_gx = (m->bbox_min[0] - px0) * to_m;
+                    double min_gy = (m->bbox_min[2] - pz0) * to_m;
+                    double min_gz = -(m->bbox_max[1] - py0) * to_m;
                     if (az >= ax && az >= ay) {
                         tu = glb_norm_zero((float)((px - min_gx) / bx));
                         tv = glb_norm_zero((float)(1.0 - (py - min_gy) / by));
@@ -363,7 +420,6 @@ static bobc_status_t export_glb(
             ok = bobc_buf_append(&bvs_json, ",", 1) &&
                  bobc_buf_append(&accs_json, ",", 1) &&
                  bobc_buf_append(&meshes_json, ",", 1) &&
-                 bobc_buf_append(&nodes_json, ",", 1) &&
                  bobc_buf_append(&mats_json, ",", 1);
             if (!ok) { st = BOBC_ERR_OOM; goto cleanup; }
         }
@@ -391,11 +447,6 @@ static bobc_status_t export_glb(
             ",\"primitives\":[{\"attributes\":{\"POSITION\":%u,\"NORMAL\":%u,\"TEXCOORD_0\":%u},\"indices\":%u,\"material\":%u}]}",
             acc_idx, acc_idx + 1u, acc_idx + 2u, acc_idx + 3u, emitted);
         if (!ok || !bobc_buf_append(&meshes_json, tmp, strlen(tmp))) { st = BOBC_ERR_OOM; goto cleanup; }
-
-        ok = bobc_buf_append(&nodes_json, "{\"name\":", 8) &&
-             append_json_escaped(&nodes_json, scene->parts[i].name);
-        snprintf(tmp, sizeof(tmp), ",\"mesh\":%u}", emitted);
-        if (!ok || !bobc_buf_append(&nodes_json, tmp, strlen(tmp))) { st = BOBC_ERR_OOM; goto cleanup; }
 
         float r = srgb_to_lin(m->mat.color[0]);
         float g = srgb_to_lin(m->mat.color[1]);
@@ -455,13 +506,72 @@ static bobc_status_t export_glb(
         emitted++;
     }
 
-    /* Assemble glTF 2.0 JSON chunk */
+    /* Pass 2: emit glTF 2.0 node hierarchy (translation, rotation quaternion, children) */
+    for (uint32_t ni = 0; ni < n_nodes; ++ni) {
+        if (ni > 0 && !bobc_buf_append(&nodes_json, ",", 1)) { st = BOBC_ERR_OOM; goto cleanup; }
+        bool ok = bobc_buf_append(&nodes_json, "{\"name\":", 8) &&
+                  append_json_escaped(&nodes_json, scene->parts[nrecs[ni].part_idx].name);
+        char ntmp[256];
+        if (ok && nrecs[ni].mesh_idx >= 0) {
+            snprintf(ntmp, sizeof(ntmp), ",\"mesh\":%d", nrecs[ni].mesh_idx);
+            ok = bobc_buf_append(&nodes_json, ntmp, strlen(ntmp));
+        }
+        double ppx = (nrecs[ni].parent_ni >= 0) ? nrecs[nrecs[ni].parent_ni].piv[0] : 0.0;
+        double ppy = (nrecs[ni].parent_ni >= 0) ? nrecs[nrecs[ni].parent_ni].piv[1] : 0.0;
+        double ppz = (nrecs[ni].parent_ni >= 0) ? nrecs[nrecs[ni].parent_ni].piv[2] : 0.0;
+        double tx = (nrecs[ni].piv[0] - ppx) * to_m;
+        double ty = (nrecs[ni].piv[2] - ppz) * to_m;
+        double tz = -(nrecs[ni].piv[1] - ppy) * to_m;
+        if (ok && (fabs(tx) > 1e-9 || fabs(ty) > 1e-9 || fabs(tz) > 1e-9)) {
+            snprintf(ntmp, sizeof(ntmp), ",\"translation\":[%.7g,%.7g,%.7g]",
+                     (double)glb_norm_zero((float)tx), (double)glb_norm_zero((float)ty), (double)glb_norm_zero((float)tz));
+            ok = bobc_buf_append(&nodes_json, ntmp, strlen(ntmp));
+        }
+        double rx = bobc_deg2rad(nrecs[ni].rot_deg[0]);
+        double ry = bobc_deg2rad(nrecs[ni].rot_deg[1]);
+        double rz = bobc_deg2rad(nrecs[ni].rot_deg[2]);
+        if (ok && (fabs(rx) > 1e-9 || fabs(ry) > 1e-9 || fabs(rz) > 1e-9)) {
+            double cx = cos(rx * 0.5), sx = sin(rx * 0.5);
+            double cy = cos(-ry * 0.5), sy = sin(-ry * 0.5);
+            double cz = cos(rz * 0.5), sz = sin(rz * 0.5);
+            double q1w = cy * cx, q1x = cy * sx, q1y = sy * sx, q1z = sy * cx;
+            double qw = cz * q1w - sz * q1y;
+            double qx = cz * q1x + sz * q1z;
+            double qy = cz * q1y + sz * q1w;
+            double qz = cz * q1z - sz * q1x;
+            double ql = sqrt(qx*qx + qy*qy + qz*qz + qw*qw);
+            if (ql > 1e-12) { qx /= ql; qy /= ql; qz /= ql; qw /= ql; }
+            snprintf(ntmp, sizeof(ntmp), ",\"rotation\":[%.7g,%.7g,%.7g,%.7g]", qx, qy, qz, qw);
+            ok = bobc_buf_append(&nodes_json, ntmp, strlen(ntmp));
+        }
+        bool has_child = false;
+        for (uint32_t ci = 0; ci < n_nodes; ++ci) {
+            if (nrecs[ci].parent_ni == (int32_t)ni) {
+                if (!has_child) {
+                    ok = ok && bobc_buf_append(&nodes_json, ",\"children\":[", 13);
+                    has_child = true;
+                } else {
+                    ok = ok && bobc_buf_append(&nodes_json, ",", 1);
+                }
+                snprintf(ntmp, sizeof(ntmp), "%u", ci);
+                ok = ok && bobc_buf_append(&nodes_json, ntmp, strlen(ntmp));
+            }
+        }
+        if (has_child) ok = ok && bobc_buf_append(&nodes_json, "]", 1);
+        ok = ok && bobc_buf_append(&nodes_json, "}", 1);
+        if (!ok) { st = BOBC_ERR_OOM; goto cleanup; }
+    }
+
+    /* Assemble glTF 2.0 JSON chunk (scenes[0].nodes lists only root nodes) */
     const char *hdr = "{\"asset\":{\"version\":\"2.0\",\"generator\":\"Bob-C 1.0.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[";
     if (!bobc_buf_append(&json, hdr, strlen(hdr))) { st = BOBC_ERR_OOM; goto cleanup; }
-    for (uint32_t k = 0; k < emitted; ++k) {
+    uint32_t root_emitted = 0;
+    for (uint32_t k = 0; k < n_nodes; ++k) {
+        if (nrecs[k].parent_ni >= 0) continue;
         char nbuf[32];
-        snprintf(nbuf, sizeof(nbuf), "%s%u", k ? "," : "", k);
+        snprintf(nbuf, sizeof(nbuf), "%s%u", root_emitted ? "," : "", k);
         if (!bobc_buf_append(&json, nbuf, strlen(nbuf))) { st = BOBC_ERR_OOM; goto cleanup; }
+        root_emitted++;
     }
     char tail[256];
     snprintf(tail, sizeof(tail), "]}],\"nodes\":[");
@@ -516,6 +626,7 @@ static bobc_status_t export_glb(
     }
 
 cleanup:
+    if (nrecs) bobc_free(ctx, nrecs, n_range * sizeof(glb_node_rec_t));
     bobc_buf_free(&imgs_json);
     bobc_buf_free(&texs_json);
     bobc_buf_free(&bvs_json);

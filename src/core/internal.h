@@ -310,9 +310,12 @@ struct bobc_mesh {
 
     /* Metadata for GLB hierarchy / pivot */
     char group_path[128];
+    char node_parent[128];
     bobc_pivot_mode_t pivot_mode;
     double custom_pivot[3];
+    double node_rot_deg[3];
     bool has_custom_pivot;
+    bool is_anchor;
     bool has_uvs;
 };
 

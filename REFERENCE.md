@@ -29,9 +29,12 @@ bobc eval <script.pipe> [options]
   --json                 Machine-readable JSON scene report
   --critique             Enable Sculta-inspired craftsmanship warnings (thin walls, bores, near-touch)
   --set name=value       Override a top-level variable before evaluation
-  --out <path.EXT>       Export mesh (GLB, glTF, STL, OBJ, 3MF, STEP, USDA, USDZ, PLY, OFF, AMF, DAE, X3D, WRL)
+  --scene                Export ALL named parts in the scene (omitting --scene exports only the last part for single-part CAD compatibility)
+  --merge                Merge all parts into a single mesh on export
+  --out <path.EXT>       Export mesh (GLB, glTF, FBX, STL, OBJ, 3MF, STEP, USDA, USDZ, PLY, OFF, AMF, DAE, X3D, WRL)
+  --lod 0.5,0.25         Generate _LOD1, _LOD2 chain (per-component invariant-preserving decimation with automatic fallback & JSON budget telemetry)
   --render <path.PNG|GIF|Y4M>  Render image or animation
-  --mode draft|wire|section|pbr  Render mode (default: draft)
+  --mode draft|wire|section|pbr|mask|normal|depth  Render / diagnostic mode (default: draft)
   --view iso|quad|front|top|right  Camera layout (--view quad renders 2x2 orthographic + iso sheet)
   --aa                   2x supersampled anti-aliasing for draft/wire/section renders
   --size WxH             Output resolution (default 640x360)

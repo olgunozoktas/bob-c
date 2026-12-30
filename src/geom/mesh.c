@@ -271,9 +271,12 @@ bobc_mesh_t *bobc_mesh_clone(const bobc_mesh_t *m) {
     c->smooth_shading = m->smooth_shading;
     c->smooth_angle_deg = m->smooth_angle_deg;
     memcpy(c->group_path, m->group_path, sizeof(c->group_path));
+    memcpy(c->node_parent, m->node_parent, sizeof(c->node_parent));
     c->pivot_mode = m->pivot_mode;
     memcpy(c->custom_pivot, m->custom_pivot, sizeof(c->custom_pivot));
+    memcpy(c->node_rot_deg, m->node_rot_deg, sizeof(c->node_rot_deg));
     c->has_custom_pivot = m->has_custom_pivot;
+    c->is_anchor = m->is_anchor;
     memcpy(c->bbox_min, m->bbox_min, sizeof(c->bbox_min));
     memcpy(c->bbox_max, m->bbox_max, sizeof(c->bbox_max));
     c->bbox_valid = m->bbox_valid;

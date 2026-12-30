@@ -1270,26 +1270,119 @@ bobc_mesh_t *bobc_op_bisect(bobc_ctx_t *ctx, const bobc_mesh_t *m, bobc_v3 norma
     return res;
 }
 
-bobc_mesh_t *bobc_op_decimate(bobc_ctx_t *ctx, const bobc_mesh_t *m, double ratio, uint32_t target_faces) {
-    if (!m || m->tri_count < 8) return bobc_mesh_clone(m);
-    bobc_mesh_t *c = bobc_mesh_clone(m);
-    if (!c) return NULL;
-    bobc_mesh_update_bbox(c);
-    double dx = c->bbox_max[0] - c->bbox_min[0];
-    double dy = c->bbox_max[1] - c->bbox_min[1];
-    double dz = c->bbox_max[2] - c->bbox_min[2];
-    double diag = sqrt(dx * dx + dy * dy + dz * dz);
-    uint32_t goal = target_faces > 0 ? target_faces : (uint32_t)((double)c->tri_count * bobc_clamp(ratio, 0.05, 0.99));
-    if (goal < 4) goal = 4;
+static bobc_mesh_t *decimate_single_component(bobc_ctx_t *ctx, const bobc_mesh_t *comp, double ratio, uint32_t target_faces) {
+    if (!comp || comp->tri_count <= 12u) return bobc_mesh_clone(comp);
+    bobc_mesh_t *best = bobc_mesh_clone(comp);
+    if (!best) return NULL;
+    bobc_mesh_update_bbox(best);
 
-    /* Vertex-clustering decimation with progressive grid tolerance */
-    double tol = diag * 0.01;
-    for (int iter = 0; iter < 12 && c->tri_count > goal; ++iter) {
-        bobc_mesh_weld(c, tol);
-        tol *= 1.45;
+    double orig_ext[3] = {
+        best->bbox_max[0] - best->bbox_min[0],
+        best->bbox_max[1] - best->bbox_min[1],
+        best->bbox_max[2] - best->bbox_min[2]
+    };
+    double diag = sqrt(orig_ext[0]*orig_ext[0] + orig_ext[1]*orig_ext[1] + orig_ext[2]*orig_ext[2]);
+    if (diag < 1e-9) return best;
+
+    /* Cap clustering tolerance to protect thin slabs/roofs/posts from flattening to 0 thickness */
+    double min_ext = diag;
+    for (int k = 0; k < 3; ++k) {
+        if (orig_ext[k] > 1e-5 && orig_ext[k] < min_ext) min_ext = orig_ext[k];
     }
-    bobc_mesh_update_bbox(c);
-    return c;
+    double max_safe_tol = min_ext * 0.42;
+    if (max_safe_tol > diag * 0.24) max_safe_tol = diag * 0.24;
+
+    double orig_vol = fabs(bobc_query_volume(best));
+    uint32_t goal = target_faces > 0u
+        ? target_faces
+        : (uint32_t)((double)best->tri_count * bobc_clamp(ratio, 0.05, 0.99));
+    if (goal < 12u) goal = 12u;
+
+    /* Progressive vertex clustering with strict snapshot rollback on geometric collapse */
+    double tol = diag * 0.005;
+    for (int iter = 0; iter < 18 && best->tri_count > goal && tol <= max_safe_tol; ++iter) {
+        bobc_mesh_t *cand = bobc_mesh_clone(best);
+        if (!cand) break;
+        bobc_mesh_weld(cand, tol);
+        bobc_mesh_update_bbox(cand);
+
+        bool valid = (cand->tri_count >= 12u && cand->vert_count >= 6u);
+        if (valid) {
+            for (int k = 0; k < 3; ++k) {
+                if (orig_ext[k] > 1e-5) {
+                    double ce = cand->bbox_max[k] - cand->bbox_min[k];
+                    if (ce < orig_ext[k] * 0.72) { valid = false; break; }
+                }
+            }
+        }
+        if (valid && orig_vol > 1e-10) {
+            double cvol = fabs(bobc_query_volume(cand));
+            if (cvol < orig_vol * 0.55) valid = false;
+        }
+        if (valid) {
+            bobc_mesh_release(best);
+            best = cand;
+        } else {
+            bobc_mesh_release(cand);
+            break;
+        }
+        tol *= 1.28;
+    }
+    bobc_mesh_update_bbox(best);
+    return best;
+}
+
+bobc_mesh_t *bobc_op_decimate(bobc_ctx_t *ctx, const bobc_mesh_t *m, double ratio, uint32_t target_faces) {
+    if (!m || m->tri_count <= 12u) return bobc_mesh_clone(m);
+
+    /* Decimate each disconnected component using its OWN local bbox & invariants
+     * so multi-body parts (e.g. 4 wheels, 4 cab posts) never lose smaller components. */
+    bobc_mesh_t **comps = NULL;
+    uint32_t ncomps = 0;
+    if (bobc_op_split_components(ctx, m, &comps, &ncomps) && ncomps > 1u && comps) {
+        bobc_mesh_t **out_comps = (bobc_mesh_t **)bobc_alloc(ctx, (size_t)ncomps * sizeof(bobc_mesh_t *));
+        if (out_comps) {
+            uint32_t ok_n = 0;
+            for (uint32_t i = 0; i < ncomps; ++i) {
+                uint32_t c_target = 0u;
+                if (target_faces > 0u && m->tri_count > 0u) {
+                    c_target = (uint32_t)((uint64_t)target_faces * comps[i]->tri_count / m->tri_count);
+                    if (c_target < 12u) c_target = 12u;
+                }
+                bobc_mesh_t *dc = decimate_single_component(ctx, comps[i], ratio, c_target);
+                out_comps[ok_n++] = dc ? dc : bobc_mesh_clone(comps[i]);
+                bobc_mesh_release(comps[i]);
+            }
+            bobc_free(ctx, comps, (size_t)ncomps * sizeof(bobc_mesh_t *));
+            bobc_mesh_t *joined = bobc_op_join(ctx, out_comps, ok_n);
+            for (uint32_t i = 0; i < ok_n; ++i) bobc_mesh_release(out_comps[i]);
+            bobc_free(ctx, out_comps, (size_t)ncomps * sizeof(bobc_mesh_t *));
+            if (joined) {
+                joined->mat = m->mat;
+                if (joined->mat.tex) bobc_texture_retain(joined->mat.tex);
+                if (joined->mat.bump_tex) bobc_texture_retain(joined->mat.bump_tex);
+                joined->smooth_shading = m->smooth_shading;
+                joined->smooth_angle_deg = m->smooth_angle_deg;
+                memcpy(joined->group_path, m->group_path, sizeof(joined->group_path));
+                memcpy(joined->node_parent, m->node_parent, sizeof(joined->node_parent));
+                joined->pivot_mode = m->pivot_mode;
+                memcpy(joined->custom_pivot, m->custom_pivot, sizeof(joined->custom_pivot));
+                memcpy(joined->node_rot_deg, m->node_rot_deg, sizeof(joined->node_rot_deg));
+                joined->has_custom_pivot = m->has_custom_pivot;
+                joined->is_anchor = m->is_anchor;
+                bobc_mesh_update_bbox(joined);
+                return joined;
+            }
+        } else {
+            for (uint32_t i = 0; i < ncomps; ++i) bobc_mesh_release(comps[i]);
+            bobc_free(ctx, comps, (size_t)ncomps * sizeof(bobc_mesh_t *));
+        }
+    } else if (comps) {
+        for (uint32_t i = 0; i < ncomps; ++i) bobc_mesh_release(comps[i]);
+        bobc_free(ctx, comps, (size_t)ncomps * sizeof(bobc_mesh_t *));
+    }
+
+    return decimate_single_component(ctx, m, ratio, target_faces);
 }
 
 bobc_mesh_t *bobc_op_unwrap(bobc_ctx_t *ctx, const bobc_mesh_t *m, double angle_deg, double margin) {
