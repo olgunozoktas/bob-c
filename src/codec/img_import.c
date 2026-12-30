@@ -667,26 +667,30 @@ bobc_mesh_t *bobc_prim_relief(
             hgrid[(size_t)j * (nx + 1u) + i] = base_h + val * max_h;
         }
     }
-    /* Multi-pass edge-preserving smoothing to prevent spiky/crumpled-foil artifacts */
+    /* Multi-pass edge-preserving bilateral smoothing to prevent spiky/crumpled-foil artifacts */
     double *hsmooth = (double *)bobc_alloc(ctx, (size_t)top_n * sizeof(double));
     if (hsmooth) {
-        int passes = depth_img ? 2 : (depth_mode ? 5 : 3);
-        double range_inv = depth_img ? (45.0 / (max_h * max_h + 1e-9)) : (8.0 / (max_h * max_h + 1e-9));
+        int passes = depth_img ? 2 : (depth_mode ? 4 : 3);
+        int rad = depth_mode ? 2 : 1;
+        double range_inv = depth_img
+            ? (45.0 / (max_h * max_h + 1e-9))
+            : (depth_mode ? (18.0 / (max_h * max_h + 1e-9)) : (8.0 / (max_h * max_h + 1e-9)));
         for (int p = 0; p < passes; ++p) {
             for (uint32_t j = 0; j <= ny; ++j) {
                 for (uint32_t i = 0; i <= nx; ++i) {
                     double hc = hgrid[(size_t)j * (nx + 1u) + i];
                     double sum = 0.0, wsum = 0.0;
-                    for (int dy = -1; dy <= 1; ++dy) {
+                    for (int dy = -rad; dy <= rad; ++dy) {
                         int jj = (int)j + dy;
                         if (jj < 0 || jj > (int)ny) continue;
-                        for (int dx = -1; dx <= 1; ++dx) {
+                        for (int dx = -rad; dx <= rad; ++dx) {
                             int ii = (int)i + dx;
                             if (ii < 0 || ii > (int)nx) continue;
                             double hn = hgrid[(size_t)jj * (nx + 1u) + (size_t)ii];
                             double dh = hn - hc;
-                            double sw = (dx == 0 && dy == 0) ? 4.0 : ((dx == 0 || dy == 0) ? 2.0 : 1.0);
-                            double rw = depth_img ? exp(-dh * dh * range_inv) : 1.0;
+                            double d2 = (double)(dx * dx + dy * dy);
+                            double sw = 1.0 / (1.0 + d2 * 0.75);
+                            double rw = (depth_img || depth_mode) ? (1.0 / (1.0 + dh * dh * range_inv)) : 1.0;
                             double wt = sw * rw;
                             sum += hn * wt;
                             wsum += wt;

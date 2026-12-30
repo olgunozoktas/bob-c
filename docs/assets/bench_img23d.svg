@@ -34,31 +34,31 @@
   <text x="28" y="59" fill="#94a3b8" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="12.5">15 Cold Static CLI trials + exact wait4(2) Peak RSS — all outputs verified 100% watertight (B=0, NM=0)</text>
   <text x="28" y="108" fill="#e2e8f0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11.8" font-weight="600">silhouette() Apple Logo (2,976 tris)</text>
   <rect x="288" y="92" width="326" height="22" rx="6" fill="#1e293b"/>
-  <rect x="288" y="92" width="19.3" height="22" rx="6" fill="url(#g_emerald)"/>
-  <text x="317.3" y="108" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11" font-weight="600">2.45 ms P50  |  1.33 MiB RAM  |  100% WT</text>
+  <rect x="288" y="92" width="14.1" height="22" rx="6" fill="url(#g_emerald)"/>
+  <text x="312.1" y="108" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11" font-weight="600">1.88 ms P50  |  1.35 MiB RAM  |  100% WT</text>
   <text x="28" y="140" fill="#e2e8f0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11.8" font-weight="600">image_revolve() Vase (3,392 tris)</text>
   <rect x="288" y="124" width="326" height="22" rx="6" fill="#1e293b"/>
-  <rect x="288" y="124" width="17.4" height="22" rx="6" fill="url(#g_emerald)"/>
-  <text x="315.4" y="140" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11" font-weight="600">2.21 ms P50  |  1.38 MiB RAM  |  100% WT</text>
+  <rect x="288" y="124" width="15.6" height="22" rx="6" fill="url(#g_emerald)"/>
+  <text x="313.6" y="140" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11" font-weight="600">2.08 ms P50  |  1.35 MiB RAM  |  100% WT</text>
   <text x="28" y="172" fill="#e2e8f0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11.8" font-weight="600">visual_hull() 2-View CSG (5,032 tris)</text>
   <rect x="288" y="156" width="326" height="22" rx="6" fill="#1e293b"/>
-  <rect x="288" y="156" width="94.5" height="22" rx="6" fill="url(#g_sky)"/>
-  <text x="392.5" y="172" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11" font-weight="600">11.99 ms P50  |  3.20 MiB RAM  |  100% WT</text>
+  <rect x="288" y="156" width="82.2" height="22" rx="6" fill="url(#g_blue)"/>
+  <text x="380.2" y="172" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11" font-weight="600">10.93 ms P50  |  3.20 MiB RAM  |  100% WT</text>
   <text x="28" y="204" fill="#e2e8f0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11.8" font-weight="600">relief() Photo res=64 (5,878 tris)</text>
   <rect x="288" y="188" width="326" height="22" rx="6" fill="#1e293b"/>
-  <rect x="288" y="188" width="214.0" height="22" rx="6" fill="url(#g_sky)"/>
-  <text x="512.0" y="204" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11" font-weight="600">27.15 ms P50  |  2.31 MiB RAM  |  100% WT</text>
+  <rect x="288" y="188" width="163.6" height="22" rx="6" fill="url(#g_blue)"/>
+  <text x="461.6" y="204" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11" font-weight="600">21.76 ms P50  |  2.32 MiB RAM  |  100% WT</text>
   <text x="28" y="236" fill="#e2e8f0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11.8" font-weight="600">relief(mode="depth") res=96 (12,654 tris)</text>
   <rect x="288" y="220" width="326" height="22" rx="6" fill="#1e293b"/>
-  <rect x="288" y="220" width="189.0" height="22" rx="6" fill="url(#g_purple)"/>
-  <text x="487.0" y="236" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11" font-weight="600">23.98 ms P50  |  2.79 MiB RAM  |  100% WT</text>
+  <rect x="288" y="220" width="186.8" height="22" rx="6" fill="url(#g_purple)"/>
+  <text x="484.8" y="236" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11" font-weight="600">24.84 ms P50  |  2.79 MiB RAM  |  100% WT</text>
   <text x="28" y="268" fill="#e2e8f0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11.8" font-weight="600">relief(depth=map) res=104 (14,760 tris)</text>
   <rect x="288" y="252" width="326" height="22" rx="6" fill="#1e293b"/>
-  <rect x="288" y="252" width="223.8" height="22" rx="6" fill="url(#g_purple)"/>
-  <text x="521.8" y="268" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11" font-weight="600">28.40 ms P50  |  4.09 MiB RAM  |  100% WT</text>
-  <text x="28" y="300" fill="#e2e8f0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11.8" font-weight="600">Full Photo-to-3D Mac Studio (21p, 4 PNG)</text>
+  <rect x="288" y="252" width="204.4" height="22" rx="6" fill="url(#g_purple)"/>
+  <text x="502.4" y="268" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11" font-weight="600">27.18 ms P50  |  4.09 MiB RAM  |  100% WT</text>
+  <text x="28" y="300" fill="#e2e8f0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11.8" font-weight="600">Full Photo-to-3D Mac Studio (24p, 4 PNG+Bump)</text>
   <rect x="288" y="284" width="326" height="22" rx="6" fill="#1e293b"/>
   <rect x="288" y="284" width="301.9" height="22" rx="6" fill="url(#g_amber)"/>
-  <text x="599.9" y="300" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11" font-weight="600">38.30 ms P50  |  4.37 MiB RAM  |  100% WT</text>
+  <text x="599.9" y="300" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11" font-weight="600">40.14 ms P50  |  4.79 MiB RAM  |  100% WT</text>
   <text x="28" y="348" fill="#94a3b8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11.5">Zero external deps (pure ISO C23 PNG/PPM/BMP decoder + RFC 1951 inflate + depth-map smoothing). Bob v1.3.3 &amp; Sculta v0.6.0: unsupported.</text>
 </svg>

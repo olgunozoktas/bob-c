@@ -29,7 +29,7 @@ static const char SPEC_CORE[] =
 
 static const char SPEC_MATERIALS[] =
 "Materials:\n"
-"  mat(name, color=(r,g,b[,a]), texture=\"file.png\", metallic=, roughness=, transmission=, ior=, clearcoat=, sheen=, subsurface=, emissive=, emission=, shader=, color2=, scale=)\n"
+"  mat(name, color=(r,g,b[,a]), texture=\"file.png\", bump=\"file.png\"|strength, bump_strength=, metallic=, roughness=, transmission=, ior=, clearcoat=, sheen=, subsurface=, emissive=, emission=, shader=, color2=, scale=)\n"
 "  Presets: steel brushed_steel chrome aluminum gold brass copper glass water plastic rubber ceramic wood walnut marble concrete fabric neon leather skin brick clay leaf windows alpine\n"
 "  Color words tint presets (e.g. red_plastic, dark_walnut); CSS hex strings \"#cc2222\" supported.\n"
 "  Shaders: checker noise marble wood gradient brick voronoi wave stripes alpine windows ripple\n";

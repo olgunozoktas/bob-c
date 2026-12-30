@@ -45,6 +45,8 @@ Generated deterministically via [`bench/generate_charts.py`](bench/generate_char
 
 ![Native C23 Zero-Dependency Image-to-3D Performance](docs/assets/bench_img23d.svg)
 
+![Wave 10 PBR CPU Path Tracing and Fast Render Benchmark](docs/assets/bench_pbr_render.svg)
+
 ![AI Agent Control Channel Latency and Throughput](docs/assets/bench_agent_channels.svg)
 
 ![Binary Size, Freestanding WASM and Peak RAM Footprint](docs/assets/bench_footprint.svg)

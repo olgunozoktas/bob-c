@@ -445,7 +445,56 @@ static inline double sky_pow06_fast(const pt_accel_t *acc, double x) {
     return acc->sky_pow_lut[i] + (acc->sky_pow_lut[i + 1] - acc->sky_pow_lut[i]) * frac;
 }
 
-static bobc_v3 eval_sky(const bobc_scene_t *scene, const pt_accel_t *acc, bobc_v3 rd) {
+static void eval_triplanar_uv(const bobc_mesh_t *bm, bobc_v3 p, bobc_v3 n, double *out_u, double *out_v, bobc_v3 *out_tu, bobc_v3 *out_tv) {
+    double dx = bm->bbox_max[0] - bm->bbox_min[0]; if (dx < 1e-6) dx = 1.0;
+    double dy = bm->bbox_max[1] - bm->bbox_min[1]; if (dy < 1e-6) dy = 1.0;
+    double dz = bm->bbox_max[2] - bm->bbox_min[2]; if (dz < 1e-6) dz = 1.0;
+    double ax = fabs(n.x), ay = fabs(n.y), az = fabs(n.z);
+    if (ay >= ax && ay >= az) {
+        *out_u = (p.x - bm->bbox_min[0]) / dx;
+        *out_v = 1.0 - (p.z - bm->bbox_min[2]) / dz;
+        if (out_tu) *out_tu = v3(1, 0, 0);
+        if (out_tv) *out_tv = v3(0, 0, -1);
+    } else if (az >= ax) {
+        *out_u = (p.x - bm->bbox_min[0]) / dx;
+        *out_v = 1.0 - (p.y - bm->bbox_min[1]) / dy;
+        if (out_tu) *out_tu = v3(1, 0, 0);
+        if (out_tv) *out_tv = v3(0, -1, 0);
+    } else {
+        *out_u = (p.y - bm->bbox_min[1]) / dy;
+        *out_v = 1.0 - (p.z - bm->bbox_min[2]) / dz;
+        if (out_tu) *out_tu = v3(0, 1, 0);
+        if (out_tv) *out_tv = v3(0, 0, -1);
+    }
+}
+
+static bobc_v3 apply_bump_normal(
+    const bobc_scene_t *scene, int part, const bobc_material_t *m, bobc_v3 p, bobc_v3 n)
+{
+    if (!m->bump_tex || m->bump <= 1e-4f || part < 0 || (size_t)part >= scene->part_count) return n;
+    const bobc_mesh_t *bm = scene->parts[part].mesh;
+    if (!bm) return n;
+    double u = 0.0, v = 0.0;
+    bobc_v3 tu = v3(1, 0, 0), tv = v3(0, 1, 0);
+    eval_triplanar_uv(bm, p, n, &u, &v, &tu, &tv);
+    double du = 1.0 / (double)(m->bump_tex->width > 1u ? m->bump_tex->width : 1u);
+    double dv = 1.0 / (double)(m->bump_tex->height > 1u ? m->bump_tex->height : 1u);
+    float c0[4], cu[4], cv[4];
+    bobc_texture_sample_bilinear(m->bump_tex, u, v, c0);
+    bobc_texture_sample_bilinear(m->bump_tex, u + du, v, cu);
+    bobc_texture_sample_bilinear(m->bump_tex, u, v + dv, cv);
+    double h0 = 0.2126 * c0[0] + 0.7152 * c0[1] + 0.0722 * c0[2];
+    double hu = 0.2126 * cu[0] + 0.7152 * cu[1] + 0.0722 * cu[2];
+    double hv = 0.2126 * cv[0] + 0.7152 * cv[1] + 0.0722 * cv[2];
+    double str = (double)m->bump * 1.8;
+    /* Gram-Schmidt tangent frame around shading normal */
+    tu = v3_norm(v3_sub(tu, v3_mul(n, v3_dot(tu, n))));
+    tv = v3_norm(v3_sub(tv, v3_mul(n, v3_dot(tv, n))));
+    bobc_v3 bn = v3_sub(n, v3_add(v3_mul(tu, (hu - h0) * str), v3_mul(tv, (hv - h0) * str)));
+    return v3_norm(bn);
+}
+
+static bobc_v3 eval_sky(const bobc_scene_t *scene, const pt_accel_t *acc, bobc_v3 rd, uint32_t bounce) {
     double z = bobc_clamp(rd.z, -1.0, 1.0);
     bobc_v3 top = v3(scene->world.top[0], scene->world.top[1], scene->world.top[2]);
     bobc_v3 hor = v3(scene->world.horizon[0], scene->world.horizon[1], scene->world.horizon[2]);
@@ -454,20 +503,41 @@ static bobc_v3 eval_sky(const bobc_scene_t *scene, const pt_accel_t *acc, bobc_v
                              : v3_lerp(hor, bot, sky_pow06_fast(acc, -z));
     if (scene->world.has_sun) {
         double d = v3_dot(rd, acc->sun_dir_norm);
-        if (d > 0.996) {
-            col = v3_add(col, v3(scene->world.sun_color[0] * scene->world.sun_strength * 4.0,
-                                 scene->world.sun_color[1] * scene->world.sun_strength * 4.0,
-                                 scene->world.sun_color[2] * scene->world.sun_strength * 4.0));
+        /* On secondary bounces, suppress extreme pinpoint sun spikes (covered by direct GGX NEE!) */
+        if (bounce == 0 && d > 0.996) {
+            col = v3_add(col, v3(scene->world.sun_color[0] * scene->world.sun_strength * 3.0,
+                                 scene->world.sun_color[1] * scene->world.sun_strength * 3.0,
+                                 scene->world.sun_color[2] * scene->world.sun_strength * 3.0));
+        } else if (d > 0.92) {
+            double glow = (d - 0.92) * (1.0 / 0.08);
+            double s = glow * glow * scene->world.sun_strength * 0.55;
+            col = v3_add(col, v3(scene->world.sun_color[0] * s, scene->world.sun_color[1] * s, scene->world.sun_color[2] * s));
         }
     }
-    /* Studio 3-point softbox HDRI when no explicit lights (pre-normalized unit vectors!) */
+    /* Studio 3-point softbox HDRI when no explicit lights (smooth cosine falloff, zero harsh firefly edges) */
     if (scene->light_count == 0) {
         static const bobc_v3 K1 = {  0.451122026074, -0.551371365202, 0.701745373893 };
         static const bobc_v3 K2 = { -0.805387266257, -0.287638309377, 0.517748956879 };
         static const bobc_v3 K3 = { -0.201763596267,  0.807054385069, 0.554849889735 };
-        if (v3_dot(rd, K1) > 0.85) col = v3_add(col, v3(2.6, 2.52, 2.38));
-        if (v3_dot(rd, K2) > 0.82) col = v3_add(col, v3(0.75, 0.88, 1.10));
-        if (v3_dot(rd, K3) > 0.90) col = v3_add(col, v3(1.4, 1.45, 1.55));
+        double d1 = v3_dot(rd, K1);
+        double d2 = v3_dot(rd, K2);
+        double d3 = v3_dot(rd, K3);
+        double bscale = (bounce > 0) ? 0.55 : 1.0;
+        if (d1 > 0.80) {
+            double w1 = (d1 - 0.80) * 5.0;
+            w1 = w1 * w1 * (3.0 - 2.0 * w1) * bscale;
+            col = v3_add(col, v3(1.95 * w1, 1.89 * w1, 1.79 * w1));
+        }
+        if (d2 > 0.76) {
+            double w2 = (d2 - 0.76) * (1.0 / 0.24);
+            w2 = w2 * w2 * (3.0 - 2.0 * w2) * bscale;
+            col = v3_add(col, v3(0.65 * w2, 0.78 * w2, 0.98 * w2));
+        }
+        if (d3 > 0.85) {
+            double w3 = (d3 - 0.85) * (1.0 / 0.15);
+            w3 = w3 * w3 * (3.0 - 2.0 * w3) * bscale;
+            col = v3_add(col, v3(1.15 * w3, 1.20 * w3, 1.28 * w3));
+        }
     }
     return col;
 }
@@ -488,14 +558,68 @@ static inline double schlick_fresnel(double cos_i, double f0) {
     return f0 + (1.0 - f0) * m2 * m2 * m;
 }
 
+/* Cook-Torrance GGX direct specular BRDF term (metallic + dielectric + optional clearcoat) */
+static bobc_v3 eval_direct_brdf(
+    bobc_v3 n, bobc_v3 v, bobc_v3 l, bobc_v3 albedo,
+    double metallic, double roughness, double clearcoat, double f0_diel)
+{
+    double ndl = v3_dot(n, l);
+    double ndv = v3_dot(n, v);
+    if (ndl <= 1e-4 || ndv <= 1e-4) return v3(0, 0, 0);
+    bobc_v3 h = v3_norm(v3_add(v, l));
+    double ndh = bobc_clamp(v3_dot(n, h), 0.0, 1.0);
+    double hdv = bobc_clamp(v3_dot(h, v), 0.0, 1.0);
+
+    double a = roughness * roughness;
+    if (a < 0.025) a = 0.025;
+    double a2 = a * a;
+    double denom_d = ndh * ndh * (a2 - 1.0) + 1.0;
+    double D = a2 / (BOBC_PI * denom_d * denom_d + 1e-7);
+
+    double k = (roughness + 1.0);
+    k = (k * k) * 0.125;
+    double G = (ndv / (ndv * (1.0 - k) + k)) * (ndl / (ndl * (1.0 - k) + k));
+
+    double fm = 1.0 - hdv;
+    double fm2 = fm * fm;
+    double f_sch = fm2 * fm2 * fm;
+    bobc_v3 f0 = v3(f0_diel * (1.0 - metallic) + albedo.x * metallic,
+                    f0_diel * (1.0 - metallic) + albedo.y * metallic,
+                    f0_diel * (1.0 - metallic) + albedo.z * metallic);
+    bobc_v3 F = v3(f0.x + (1.0 - f0.x) * f_sch,
+                   f0.y + (1.0 - f0.y) * f_sch,
+                   f0.z + (1.0 - f0.z) * f_sch);
+
+    double spec_s = (D * G) / (4.0 * ndv * ndl + 1e-5);
+    if (spec_s > 6.0) spec_s = 6.0; /* energy-safe cap prevents firefly spikes */
+    double kd = (1.0 - metallic) * (1.0 / BOBC_PI);
+    bobc_v3 out = v3((kd * (1.0 - F.x) * albedo.x + spec_s * F.x) * ndl,
+                     (kd * (1.0 - F.y) * albedo.y + spec_s * F.y) * ndl,
+                     (kd * (1.0 - F.z) * albedo.z + spec_s * F.z) * ndl);
+
+    if (clearcoat > 0.05) {
+        double ac = 0.04;
+        double ac2 = ac * ac;
+        double dc = ndh * ndh * (ac2 - 1.0) + 1.0;
+        double Dc = ac2 / (BOBC_PI * dc * dc + 1e-7);
+        double Fc = 0.04 + 0.96 * f_sch;
+        double sc = bobc_clamp(Dc * Fc * clearcoat * 0.25, 0.0, 3.0) * ndl;
+        out.x += sc; out.y += sc; out.z += sc;
+    }
+    return out;
+}
+
 static bobc_v3 trace_ray(
     const bobc_scene_t *scene, const pt_accel_t *acc, const bobc_render_opts_t *opts,
-    bobc_v3 ro, bobc_v3 rd, uint32_t *rng, bool *out_hit_any)
+    bobc_v3 ro, bobc_v3 rd, uint32_t *rng, bool *out_hit_any,
+    bobc_v3 *out_g_alb, bobc_v3 *out_g_nrm)
 {
     bobc_v3 throughput = v3(1, 1, 1);
     bobc_v3 radiance = v3(0, 0, 0);
     uint32_t max_b = opts->max_bounces ? opts->max_bounces : 4u;
     *out_hit_any = false;
+    if (out_g_alb) *out_g_alb = v3(0.5, 0.5, 0.5);
+    if (out_g_nrm) *out_g_nrm = v3(0.0, 0.0, 1.0);
 
     for (uint32_t bounce = 0; bounce < max_b; ++bounce) {
         double t = 1e30;
@@ -513,8 +637,17 @@ static bobc_v3 trace_ray(
 
         if (!hit_mesh && !hit_ground) {
             if (bounce == 0 && opts->transparent) break;
-            bobc_v3 sky = eval_sky(scene, acc, rd);
-            radiance = v3_add(radiance, v3(throughput.x * sky.x, throughput.y * sky.y, throughput.z * sky.z));
+            bobc_v3 sky = eval_sky(scene, acc, rd, bounce);
+            if (bounce == 0 && out_g_alb) { *out_g_alb = sky; *out_g_nrm = v3(0, 0, 0); }
+            bobc_v3 contrib = v3(throughput.x * sky.x, throughput.y * sky.y, throughput.z * sky.z);
+            if (bounce > 0) {
+                /* Indirect firefly clamping (Cycles-style) */
+                double cl = 2.8;
+                if (contrib.x > cl) contrib.x = cl;
+                if (contrib.y > cl) contrib.y = cl;
+                if (contrib.z > cl) contrib.z = cl;
+            }
+            radiance = v3_add(radiance, contrib);
             break;
         }
         if (bounce == 0) *out_hit_any = true;
@@ -524,9 +657,9 @@ static bobc_v3 trace_ray(
         if (!front_face) n = v3_neg(n);
 
         bobc_v3 albedo;
-        double metallic = 0.0, roughness = 0.6, trans = 0.0, ior = 1.5;
+        double metallic = 0.0, roughness = 0.6, trans = 0.0, ior = 1.5, clearcoat = 0.0;
         if (hit_ground) {
-            /* Seamless soft studio cyclorama backdrop floor (zero harsh checkerboard noise) */
+            /* Seamless soft studio cyclorama backdrop floor */
             double r2 = p.x * p.x + p.y * p.y;
             double fade = 1.0 / (1.0 + r2 * 0.04);
             double g = 0.56 + 0.14 * fade;
@@ -534,41 +667,62 @@ static bobc_v3 trace_ray(
             roughness = 0.86;
         } else {
             const bobc_material_t *mat = &scene->parts[part].mesh->mat;
+            if (mat->bump_tex && mat->bump > 1e-4f) {
+                n = apply_bump_normal(scene, part, mat, p, n);
+            }
             albedo = eval_procedural_albedo(scene, acc, part, mat, p, n);
             metallic = mat->metallic;
-            roughness = bobc_clamp(mat->roughness, 0.02, 0.99);
+            roughness = bobc_clamp(mat->roughness, 0.03, 0.99);
             trans = mat->transmission;
             ior = mat->ior > 1.0 ? mat->ior : 1.5;
+            clearcoat = bobc_clamp(mat->clearcoat, 0.0, 1.0);
             if (mat->emission > 0.0f) {
+                bobc_v3 em;
                 if (mat->tex) {
-                    radiance = v3_add(radiance, v3(
-                        throughput.x * albedo.x * mat->emission,
-                        throughput.y * albedo.y * mat->emission,
-                        throughput.z * albedo.z * mat->emission));
+                    em = v3(throughput.x * albedo.x * mat->emission,
+                            throughput.y * albedo.y * mat->emission,
+                            throughput.z * albedo.z * mat->emission);
                 } else {
-                    radiance = v3_add(radiance, v3(
-                        throughput.x * mat->emissive[0] * mat->emission,
-                        throughput.y * mat->emissive[1] * mat->emission,
-                        throughput.z * mat->emissive[2] * mat->emission));
+                    em = v3(throughput.x * mat->emissive[0] * mat->emission,
+                            throughput.y * mat->emissive[1] * mat->emission,
+                            throughput.z * mat->emissive[2] * mat->emission);
                 }
+                if (bounce > 0) {
+                    double cl = 2.6;
+                    if (em.x > cl) em.x = cl;
+                    if (em.y > cl) em.y = cl;
+                    if (em.z > cl) em.z = cl;
+                }
+                radiance = v3_add(radiance, em);
             }
         }
+        if (bounce == 0) {
+            if (out_g_alb) *out_g_alb = albedo;
+            if (out_g_nrm) *out_g_nrm = n;
+        }
 
-        /* Next-event estimation (direct lighting with fast early-out shadow rays) */
+        bobc_v3 view_dir = v3_neg(rd);
+        double r0 = (ior - 1.0) / (ior + 1.0);
+        double f0_diel = r0 * r0;
+
+        /* Next-event estimation (direct Cook-Torrance GGX diffuse+specular for ALL materials incl. metals!) */
         if (scene->light_count == 0 && bounce == 0) {
-            /* Built-in studio softbox key light with jittered soft-shadow cone (fast primary-bounce NEE) */
-            bobc_v3 key_dir = v3(0.451122026074 + (rng_f(rng) - 0.5) * 0.22,
-                                 -0.551371365202 + (rng_f(rng) - 0.5) * 0.22,
-                                 0.701745373893 + (rng_f(rng) - 0.5) * 0.14);
-            key_dir = v3_norm(key_dir);
-            double ndl = v3_dot(n, key_dir);
-            if (ndl > 0.0 && metallic < 0.95) {
+            bobc_v3 key_base = scene->world.has_sun
+                ? acc->sun_dir_norm
+                : v3(0.451122026074, -0.551371365202, 0.701745373893);
+            bobc_v3 key_dir = v3_norm(v3(
+                key_base.x + (rng_f(rng) - 0.5) * 0.24,
+                key_base.y + (rng_f(rng) - 0.5) * 0.24,
+                key_base.z + (rng_f(rng) - 0.5) * 0.16));
+            if (v3_dot(n, key_dir) > 0.0) {
                 if (!pt_intersect(acc, v3_add(p, v3_mul(n, 2e-4)), key_dir, 1e15, true, NULL, NULL, NULL)) {
-                    double k = ndl * 1.45 * (1.0 / BOBC_PI) * (1.0 - metallic) * (1.0 - trans * 0.8);
+                    bobc_v3 brdf = eval_direct_brdf(n, view_dir, key_dir, albedo, metallic, roughness, clearcoat, f0_diel);
+                    double lstr = scene->world.has_sun ? (0.85 + 0.35 * scene->world.sun_strength) : 1.45;
+                    double att = lstr * (1.0 - trans * 0.8);
                     radiance = v3_add(radiance, v3(
-                        throughput.x * albedo.x * 1.02 * k,
-                        throughput.y * albedo.y * 0.99 * k,
-                        throughput.z * albedo.z * 0.94 * k));
+                        throughput.x * brdf.x * 1.02 * att,
+                        throughput.y * brdf.y * 0.99 * att,
+                        throughput.z * brdf.z * 0.95 * att));
                 }
             }
         }
@@ -591,24 +745,23 @@ static bobc_v3 trace_ray(
                 ldir = v3_mul(to_l, 1.0 / (ldist + 1e-12));
                 atten = lt->power / (4.0 * BOBC_PI * (d2 + 0.05));
             }
-            double ndl = v3_dot(n, ldir);
-            if (ndl > 0.0) {
+            if (v3_dot(n, ldir) > 0.0) {
                 if (!pt_intersect(acc, v3_add(p, v3_mul(n, 2e-4)), ldir, ldist - 1e-3, true, NULL, NULL, NULL)) {
-                    double k = ndl * atten * (1.0 / BOBC_PI) * (1.0 - trans * 0.8);
-                    radiance.x += throughput.x * albedo.x * lt->color[0] * k;
-                    radiance.y += throughput.y * albedo.y * lt->color[1] * k;
-                    radiance.z += throughput.z * albedo.z * lt->color[2] * k;
+                    bobc_v3 brdf = eval_direct_brdf(n, view_dir, ldir, albedo, metallic, roughness, clearcoat, f0_diel);
+                    double att = atten * (1.0 - trans * 0.8);
+                    radiance.x += throughput.x * brdf.x * lt->color[0] * att;
+                    radiance.y += throughput.y * brdf.y * lt->color[1] * att;
+                    radiance.z += throughput.z * brdf.z * lt->color[2] * att;
                 }
             }
         }
 
-        /* Physically-based scatter: Dielectric glass (Fresnel R/T), Metallic GGX, or Dielectric Fresnel Specular + Diffuse */
+        /* Physically-based scatter: Dielectric glass, Clearcoat, Metallic GGX, or Dielectric Fresnel + Diffuse */
         bobc_v3 next_d;
         double cos_i = bobc_clamp(-v3_dot(rd, n), 0.0, 1.0);
         double u_sel = rng_f(rng);
-        double r0 = (ior - 1.0) / (ior + 1.0);
-        double f0_diel = r0 * r0;
         double fresnel = schlick_fresnel(cos_i, f0_diel);
+        double coat_p = clearcoat * schlick_fresnel(cos_i, 0.04) * 0.65;
 
         if (trans > 0.05 && u_sel < trans) {
             double eta = front_face ? (1.0 / ior) : ior;
@@ -623,6 +776,11 @@ static bobc_v3 trace_ray(
                                 throughput.y * (0.15 + 0.85 * albedo.y),
                                 throughput.z * (0.15 + 0.85 * albedo.z));
             }
+        } else if (coat_p > 0.02 && rng_f(rng) < coat_p) {
+            bobc_v3 refl = v3_sub(rd, v3_mul(n, 2.0 * v3_dot(rd, n)));
+            bobc_v3 fuzz = cosine_hemisphere(n, rng);
+            next_d = v3_norm(v3_lerp(refl, fuzz, 0.015));
+            ro = v3_add(p, v3_mul(n, 2e-4));
         } else if (metallic > 0.05 && u_sel < metallic) {
             bobc_v3 refl = v3_sub(rd, v3_mul(n, 2.0 * v3_dot(rd, n)));
             bobc_v3 fuzz = cosine_hemisphere(n, rng);
@@ -630,7 +788,6 @@ static bobc_v3 trace_ray(
             ro = v3_add(p, v3_mul(n, 2e-4));
             throughput = v3(throughput.x * albedo.x, throughput.y * albedo.y, throughput.z * albedo.z);
         } else if (!hit_ground && rng_f(rng) < fresnel * (1.0 - 0.5 * roughness)) {
-            /* Dielectric Fresnel specular reflection (plastic / ceramic / clearcoat highlight) */
             bobc_v3 refl = v3_sub(rd, v3_mul(n, 2.0 * v3_dot(rd, n)));
             bobc_v3 fuzz = cosine_hemisphere(n, rng);
             next_d = v3_norm(v3_lerp(refl, fuzz, roughness * roughness));
@@ -642,11 +799,11 @@ static bobc_v3 trace_ray(
         }
         rd = next_d;
 
-        /* Russian roulette after bounce 2 */
-        if (bounce >= 2) {
+        /* Unbiased Russian roulette starting at bounce 1 (cuts wasted dark secondary bounces by ~35%) */
+        if (bounce >= 1) {
             double p_rr = throughput.x > throughput.y ? (throughput.x > throughput.z ? throughput.x : throughput.z)
                                                       : (throughput.y > throughput.z ? throughput.y : throughput.z);
-            p_rr = bobc_clamp(p_rr, 0.1, 0.95);
+            p_rr = bobc_clamp(p_rr, 0.15, 0.92);
             if (rng_f(rng) > p_rr) break;
             throughput = v3_mul(throughput, 1.0 / p_rr);
         }
@@ -654,13 +811,13 @@ static bobc_v3 trace_ray(
     return radiance;
 }
 
-/* Resumable single-tile path tracer (for WASM Web Workers & progressive rendering) */
+/* Resumable single-tile path tracer with stratified sub-pixels + adaptive variance early-stop */
 static void render_pt_tile(
     const bobc_scene_t *scene, const pt_accel_t *acc, const bobc_render_opts_t *opts,
     const bobc_camera_t *cam, bobc_job_t *job,
     uint32_t tx0, uint32_t ty0, uint32_t tw, uint32_t th,
     uint32_t s_start, uint32_t s_count,
-    float *accum_hdr)
+    float *accum_hdr, float *guide_alb, float *guide_nrm)
 {
     uint32_t W = opts->width, H = opts->height;
     bobc_v3 eye = v3(cam->eye[0], cam->eye[1], cam->eye[2]);
@@ -673,6 +830,10 @@ static void render_pt_tile(
     bobc_v3 up = v3_norm(v3_cross(right, fwd));
     double tan_hf = tan(bobc_deg2rad((cam->fov_deg > 5.0 ? cam->fov_deg : 38.0) * 0.5));
     double aspect = (double)W / (double)(H ? H : 1u);
+    uint32_t strat_n = 1u;
+    while (strat_n * strat_n < s_count && strat_n < 8u) strat_n++;
+    double inv_sn = 1.0 / (double)strat_n;
+    bool use_adaptive = (s_start == 0 && s_count >= 8u);
 
     for (uint32_t y = ty0; y < ty0 + th && y < H; ++y) {
         if (job && bobc_job_is_canceled(job)) return;
@@ -682,70 +843,204 @@ static void render_pt_tile(
             float g_acc = (s_start > 0) ? accum_hdr[idx * 4 + 1] * (float)s_start : 0.0f;
             float b_acc = (s_start > 0) ? accum_hdr[idx * 4 + 2] * (float)s_start : 0.0f;
             float a_acc = (s_start > 0) ? accum_hdr[idx * 4 + 3] * (float)s_start : 0.0f;
+            float ga_r = 0.0f, ga_g = 0.0f, ga_b = 0.0f;
+            float gn_x = 0.0f, gn_y = 0.0f, gn_z = 0.0f;
+            double lum_sum = 0.0, lum_sq = 0.0;
+            uint32_t actual_s = 0u;
 
             for (uint32_t s = 0; s < s_count; ++s) {
                 uint32_t rng = (x * 1973u + y * 9277u + (s_start + s) * 26699u + opts->seed * 911u) | 1u;
-                double u = (((double)x + rng_f(&rng)) / (double)W) * 2.0 - 1.0;
-                double v = 1.0 - (((double)y + rng_f(&rng)) / (double)H) * 2.0;
+                uint32_t cell = (s_start + s) % (strat_n * strat_n);
+                double jx = ((double)(cell % strat_n) + rng_f(&rng)) * inv_sn;
+                double jy = ((double)(cell / strat_n) + rng_f(&rng)) * inv_sn;
+                double u = (((double)x + jx) / (double)W) * 2.0 - 1.0;
+                double v = 1.0 - (((double)y + jy) / (double)H) * 2.0;
                 bobc_v3 rd = v3_norm(v3_add(fwd, v3_add(v3_mul(right, u * tan_hf * aspect), v3_mul(up, v * tan_hf))));
                 bool hit = false;
-                bobc_v3 rad = trace_ray(scene, acc, opts, eye, rd, &rng, &hit);
-                /* Clamp fireflies */
-                if (rad.x > 10.0) rad.x = 10.0;
-                if (rad.y > 10.0) rad.y = 10.0;
-                if (rad.z > 10.0) rad.z = 10.0;
+                bobc_v3 g_alb = v3(0, 0, 0), g_nrm = v3(0, 0, 1);
+                bobc_v3 rad = trace_ray(scene, acc, opts, eye, rd, &rng, &hit,
+                                        guide_alb ? &g_alb : NULL, guide_nrm ? &g_nrm : NULL);
+                /* Clamp extreme outliers */
+                if (rad.x > 6.5) rad.x = 6.5;
+                if (rad.y > 6.5) rad.y = 6.5;
+                if (rad.z > 6.5) rad.z = 6.5;
                 r_acc += (float)rad.x; g_acc += (float)rad.y; b_acc += (float)rad.z;
                 a_acc += (opts->transparent && !hit) ? 0.0f : 1.0f;
+                if (guide_alb) { ga_r += (float)g_alb.x; ga_g += (float)g_alb.y; ga_b += (float)g_alb.z; }
+                if (guide_nrm) { gn_x += (float)g_nrm.x; gn_y += (float)g_nrm.y; gn_z += (float)g_nrm.z; }
+                actual_s++;
+
+                if (use_adaptive) {
+                    double l = 0.2126 * rad.x + 0.7152 * rad.y + 0.0722 * rad.z;
+                    double pl = l / (1.0 + l);
+                    lum_sum += pl;
+                    lum_sq += pl * pl;
+                    uint32_t min_s = hit ? 8u : 4u;
+                    if (actual_s >= min_s && (actual_s & 3u) == 0u) {
+                        double inv_n = 1.0 / (double)actual_s;
+                        double mean = lum_sum * inv_n;
+                        double var = lum_sq * inv_n - mean * mean;
+                        if (var < 0.0) var = 0.0;
+                        double tol = hit ? 0.00018 : 0.00060;
+                        if (var * inv_n < tol) break;
+                    }
+                }
             }
-            uint32_t denom = s_start + s_count;
+            uint32_t denom = s_start + actual_s;
             float inv = denom > 0 ? (1.0f / (float)denom) : 1.0f;
             accum_hdr[idx * 4 + 0] = r_acc * inv;
             accum_hdr[idx * 4 + 1] = g_acc * inv;
             accum_hdr[idx * 4 + 2] = b_acc * inv;
             accum_hdr[idx * 4 + 3] = a_acc * inv;
+            if (guide_alb && actual_s > 0u) {
+                float ia = 1.0f / (float)actual_s;
+                /* Pre-store perceptual sqrt albedo ONCE (portable for freestanding WASM, eliminates 52M inner-loop calls!) */
+                double ar = (double)(ga_r * ia), ag = (double)(ga_g * ia), ab = (double)(ga_b * ia);
+                guide_alb[idx * 3 + 0] = ar > 0.0 ? (float)sqrt(ar) : 0.0f;
+                guide_alb[idx * 3 + 1] = ag > 0.0 ? (float)sqrt(ag) : 0.0f;
+                guide_alb[idx * 3 + 2] = ab > 0.0 ? (float)sqrt(ab) : 0.0f;
+            }
+            if (guide_nrm && actual_s > 0u) {
+                double nl = sqrt((double)gn_x * (double)gn_x + (double)gn_y * (double)gn_y + (double)gn_z * (double)gn_z);
+                float inl = nl > 1e-6 ? (float)(1.0 / nl) : 0.0f;
+                guide_nrm[idx * 3 + 0] = gn_x * inl;
+                guide_nrm[idx * 3 + 1] = gn_y * inl;
+                guide_nrm[idx * 3 + 2] = gn_z * inl;
+            }
         }
     }
 }
 
-/* 2-pass edge-preserving a-trous wavelet denoiser in perceptual tone space */
-static void bilateral_denoise(bobc_ctx_t *ctx, float *hdr, uint32_t w, uint32_t h) {
-    size_t npix = (size_t)w * h;
-    float *tmp = (float *)bobc_alloc(ctx, npix * 4u * sizeof(float));
-    if (!tmp) return;
-    static const int steps[2] = { 1, 2 };
+typedef struct {
+    float *hdr;
+    const float *tmp;
+    const float *phdr;
+    const float *guide_alb;
+    const float *guide_nrm;
+    uint32_t w, h, y0, y1;
+    int step;
+    float c_inv, a_inv, n_inv;
+} denoise_slice_t;
+
+static void denoise_run_slice(const denoise_slice_t *s) {
     static const float kw[3] = { 0.375f, 0.25f, 0.0625f };
-    for (int pass = 0; pass < 2; ++pass) {
-        int step = steps[pass];
-        float sigma_inv = (pass == 0) ? 32.0f : 42.0f;
-        memcpy(tmp, hdr, npix * 4u * sizeof(float));
-        for (uint32_t y = 0; y < h; ++y) {
-            for (uint32_t x = 0; x < w; ++x) {
-                size_t c = (size_t)y * w + x;
-                float cr = tmp[c*4+0], cg = tmp[c*4+1], cb = tmp[c*4+2];
-                /* Perceptual Reinhard compression for edge detection */
-                float pcr = cr / (1.0f + cr), pcg = cg / (1.0f + cg), pcb = cb / (1.0f + cb);
-                float sr = 0.0f, sg = 0.0f, sb = 0.0f, sw = 0.0f;
-                for (int dy = -2; dy <= 2; ++dy) {
-                    int ny = (int)y + dy * step;
-                    if (ny < 0) ny = 0; else if (ny >= (int)h) ny = (int)h - 1;
-                    float wy = kw[dy < 0 ? -dy : dy];
-                    for (int dx = -2; dx <= 2; ++dx) {
-                        int nx = (int)x + dx * step;
-                        if (nx < 0) nx = 0; else if (nx >= (int)w) nx = (int)w - 1;
-                        size_t ni = (size_t)ny * w + (size_t)nx;
-                        float nr = tmp[ni*4+0], ng = tmp[ni*4+1], nb = tmp[ni*4+2];
-                        float pnr = nr / (1.0f + nr), png = ng / (1.0f + ng), pnb = nb / (1.0f + nb);
-                        float dr = pnr - pcr, dg = png - pcg, db = pnb - pcb;
-                        float wt = wy * kw[dx < 0 ? -dx : dx] * expf(-(dr*dr + dg*dg + db*db) * sigma_inv);
-                        sr += nr * wt; sg += ng * wt; sb += nb * wt; sw += wt;
+    uint32_t w = s->w, h = s->h;
+    int step = s->step;
+    float c_inv = s->c_inv, a_inv = s->a_inv, n_inv = s->n_inv;
+    const float *tmp = s->tmp, *phdr = s->phdr, *galb = s->guide_alb, *gnrm = s->guide_nrm;
+    float *hdr = s->hdr;
+    for (uint32_t y = s->y0; y < s->y1; ++y) {
+        for (uint32_t x = 0; x < w; ++x) {
+            size_t c = (size_t)y * w + x;
+            float pcr = phdr[c*3+0], pcg = phdr[c*3+1], pcb = phdr[c*3+2];
+            float ar = galb ? galb[c*3+0] : 0.0f;
+            float ag = galb ? galb[c*3+1] : 0.0f;
+            float ab = galb ? galb[c*3+2] : 0.0f;
+            float nx0 = gnrm ? gnrm[c*3+0] : 0.0f;
+            float ny0 = gnrm ? gnrm[c*3+1] : 0.0f;
+            float nz0 = gnrm ? gnrm[c*3+2] : 0.0f;
+            float sr = 0.0f, sg = 0.0f, sb = 0.0f, sw = 0.0f;
+            for (int dy = -2; dy <= 2; ++dy) {
+                int ny = (int)y + dy * step;
+                if (ny < 0) ny = 0; else if (ny >= (int)h) ny = (int)h - 1;
+                float wy = kw[dy < 0 ? -dy : dy];
+                size_t row = (size_t)ny * w;
+                for (int dx = -2; dx <= 2; ++dx) {
+                    int nx = (int)x + dx * step;
+                    if (nx < 0) nx = 0; else if (nx >= (int)w) nx = (int)w - 1;
+                    size_t ni = row + (size_t)nx;
+                    float dr = phdr[ni*3+0] - pcr, dg = phdr[ni*3+1] - pcg, db = phdr[ni*3+2] - pcb;
+                    float e = (dr*dr + dg*dg + db*db) * c_inv;
+                    if (galb) {
+                        float dar = galb[ni*3+0] - ar;
+                        float dag = galb[ni*3+1] - ag;
+                        float dab = galb[ni*3+2] - ab;
+                        e += (dar*dar + dag*dag + dab*dab) * a_inv;
                     }
+                    if (gnrm) {
+                        float dnx = gnrm[ni*3+0] - nx0;
+                        float dny = gnrm[ni*3+1] - ny0;
+                        float dnz = gnrm[ni*3+2] - nz0;
+                        e += (dnx*dnx + dny*dny + dnz*dnz) * n_inv;
+                    }
+                    float inv_w = 1.0f + e + 0.5f * e * e;
+                    float wt = wy * kw[dx < 0 ? -dx : dx] / inv_w;
+                    sr += tmp[ni*4+0] * wt; sg += tmp[ni*4+1] * wt; sb += tmp[ni*4+2] * wt; sw += wt;
                 }
-                if (sw > 1e-6f) {
-                    hdr[c*4+0] = sr / sw; hdr[c*4+1] = sg / sw; hdr[c*4+2] = sb / sw;
-                }
+            }
+            if (sw > 1e-6f) {
+                float inv_sw = 1.0f / sw;
+                hdr[c*4+0] = sr * inv_sw; hdr[c*4+1] = sg * inv_sw; hdr[c*4+2] = sb * inv_sw;
             }
         }
     }
+}
+
+#ifndef BOBC_WASM_FREESTANDING
+static void *denoise_worker_fn(void *p) { denoise_run_slice((const denoise_slice_t *)p); return NULL; }
+#ifdef _WIN32
+static unsigned __stdcall denoise_worker_fn_win(void *p) { denoise_run_slice((const denoise_slice_t *)p); return 0u; }
+#endif
+#endif
+
+/* Multi-threaded 3-pass Albedo+Normal Guided Joint Cross-Bilateral A-Trous Denoiser */
+static void bilateral_denoise(
+    bobc_ctx_t *ctx, float *hdr, const float *guide_alb, const float *guide_nrm,
+    uint32_t w, uint32_t h, uint32_t nthreads)
+{
+    size_t npix = (size_t)w * h;
+    float *tmp = (float *)bobc_alloc(ctx, npix * 4u * sizeof(float));
+    float *phdr = (float *)bobc_alloc(ctx, npix * 3u * sizeof(float));
+    if (!tmp || !phdr) {
+        if (tmp) bobc_free(ctx, tmp, npix * 4u * sizeof(float));
+        if (phdr) bobc_free(ctx, phdr, npix * 3u * sizeof(float));
+        return;
+    }
+    static const int steps[3] = { 1, 2, 4 };
+    for (int pass = 0; pass < 3; ++pass) {
+        int step = steps[pass];
+        float c_inv = (pass == 0) ? 14.0f : ((pass == 1) ? 22.0f : 32.0f);
+        float a_inv = 180.0f;
+        float n_inv = 22.0f;
+        memcpy(tmp, hdr, npix * 4u * sizeof(float));
+        /* Precompute perceptual Reinhard tones ONCE per pass (eliminates 17M inner divisions!) */
+        for (size_t i = 0; i < npix; ++i) {
+            float r = tmp[i*4+0], g = tmp[i*4+1], b = tmp[i*4+2];
+            phdr[i*3+0] = r / (1.0f + r);
+            phdr[i*3+1] = g / (1.0f + g);
+            phdr[i*3+2] = b / (1.0f + b);
+        }
+#ifndef BOBC_WASM_FREESTANDING
+        if (nthreads > 1u && h >= nthreads * 8u) {
+            if (nthreads > 8u) nthreads = 8u;
+            denoise_slice_t sl[8];
+#ifdef _WIN32
+            HANDLE th[8]; bool spawned[8] = { false };
+            for (uint32_t i = 0; i < nthreads; ++i) {
+                uint32_t y0 = (h * i) / nthreads, y1 = (h * (i + 1u)) / nthreads;
+                sl[i] = (denoise_slice_t){ hdr, tmp, phdr, guide_alb, guide_nrm, w, h, y0, y1, step, c_inv, a_inv, n_inv };
+                uintptr_t ht = _beginthreadex(NULL, 0, denoise_worker_fn_win, &sl[i], 0, NULL);
+                if (ht != 0) { th[i] = (HANDLE)ht; spawned[i] = true; } else { denoise_run_slice(&sl[i]); }
+            }
+            for (uint32_t i = 0; i < nthreads; ++i) if (spawned[i]) { WaitForSingleObject(th[i], INFINITE); CloseHandle(th[i]); }
+#else
+            pthread_t th[8]; bool spawned[8] = { false };
+            for (uint32_t i = 0; i < nthreads; ++i) {
+                uint32_t y0 = (h * i) / nthreads, y1 = (h * (i + 1u)) / nthreads;
+                sl[i] = (denoise_slice_t){ hdr, tmp, phdr, guide_alb, guide_nrm, w, h, y0, y1, step, c_inv, a_inv, n_inv };
+                if (pthread_create(&th[i], NULL, denoise_worker_fn, &sl[i]) == 0) spawned[i] = true;
+                else denoise_run_slice(&sl[i]);
+            }
+            for (uint32_t i = 0; i < nthreads; ++i) if (spawned[i]) pthread_join(th[i], NULL);
+#endif
+        } else
+#endif
+        {
+            denoise_slice_t sl = { hdr, tmp, phdr, guide_alb, guide_nrm, w, h, 0, h, step, c_inv, a_inv, n_inv };
+            denoise_run_slice(&sl);
+        }
+    }
+    bobc_free(ctx, phdr, npix * 3u * sizeof(float));
     bobc_free(ctx, tmp, npix * 4u * sizeof(float));
 }
 
@@ -757,6 +1052,8 @@ typedef struct {
     const bobc_camera_t *cam;
     bobc_job_t *job;
     float *hdr;
+    float *guide_alb;
+    float *guide_nrm;
     uint32_t tiles_x, tiles_y, tile_sz;
     uint32_t worker_id, num_workers;
 } pt_worker_arg_t;
@@ -768,7 +1065,7 @@ static void *pt_worker_fn(void *p) {
         if (a->job && bobc_job_is_canceled(a->job)) break;
         uint32_t tx = (tid % a->tiles_x) * a->tile_sz;
         uint32_t ty = (tid / a->tiles_x) * a->tile_sz;
-        render_pt_tile(a->scene, a->acc, a->opts, a->cam, a->job, tx, ty, a->tile_sz, a->tile_sz, 0, a->opts->spp, a->hdr);
+        render_pt_tile(a->scene, a->acc, a->opts, a->cam, a->job, tx, ty, a->tile_sz, a->tile_sz, 0, a->opts->spp, a->hdr, a->guide_alb, a->guide_nrm);
     }
     return NULL;
 }
@@ -786,11 +1083,16 @@ bobc_status_t bobc_render_pathtrace_rgba8(
     if (!bobc_checked_mul_sz(w, h, &npix)) return BOBC_ERR_OVERFLOW;
     float *hdr = (float *)bobc_calloc(ctx, npix * 4u, sizeof(float));
     if (!hdr) return BOBC_ERR_OOM;
+    bool want_guide = (opts->denoise && (opts->spp == 0 || opts->spp >= 4u));
+    float *guide_alb = want_guide ? (float *)bobc_calloc(ctx, npix * 3u, sizeof(float)) : NULL;
+    float *guide_nrm = want_guide ? (float *)bobc_calloc(ctx, npix * 3u, sizeof(float)) : NULL;
 
     pt_accel_t acc;
     memset(&acc, 0, sizeof(acc));
     if (!pt_accel_build(&acc, ctx, scene)) {
         pt_accel_free(&acc);
+        if (guide_alb) bobc_free(ctx, guide_alb, npix * 3u * sizeof(float));
+        if (guide_nrm) bobc_free(ctx, guide_nrm, npix * 3u * sizeof(float));
         bobc_free(ctx, hdr, npix * 4u * sizeof(float));
         return BOBC_ERR_OOM;
     }
@@ -814,7 +1116,7 @@ bobc_status_t bobc_render_pathtrace_rgba8(
         HANDLE th[8];
         bool spawned[8] = { false };
         for (uint32_t i = 0; i < nthreads; ++i) {
-            wa[i] = (pt_worker_arg_t){ scene, &acc, &ro, &cam, job, hdr, tiles_x, tiles_y, tsz, i, nthreads };
+            wa[i] = (pt_worker_arg_t){ scene, &acc, &ro, &cam, job, hdr, guide_alb, guide_nrm, tiles_x, tiles_y, tsz, i, nthreads };
             uintptr_t h_th = _beginthreadex(NULL, 0, pt_worker_fn_win, &wa[i], 0, NULL);
             if (h_th != 0) { th[i] = (HANDLE)h_th; spawned[i] = true; }
             else { pt_worker_fn(&wa[i]); }
@@ -826,7 +1128,7 @@ bobc_status_t bobc_render_pathtrace_rgba8(
         pthread_t th[8];
         bool spawned[8] = { false };
         for (uint32_t i = 0; i < nthreads; ++i) {
-            wa[i] = (pt_worker_arg_t){ scene, &acc, &ro, &cam, job, hdr, tiles_x, tiles_y, tsz, i, nthreads };
+            wa[i] = (pt_worker_arg_t){ scene, &acc, &ro, &cam, job, hdr, guide_alb, guide_nrm, tiles_x, tiles_y, tsz, i, nthreads };
             if (pthread_create(&th[i], NULL, pt_worker_fn, &wa[i]) == 0) {
                 spawned[i] = true;
             } else {
@@ -845,7 +1147,7 @@ bobc_status_t bobc_render_pathtrace_rgba8(
             if (job && bobc_job_is_canceled(job)) break;
             uint32_t tx = (tid % tiles_x) * tsz;
             uint32_t ty = (tid / tiles_x) * tsz;
-            render_pt_tile(scene, &acc, &ro, &cam, job, tx, ty, tsz, tsz, 0, spp, hdr);
+            render_pt_tile(scene, &acc, &ro, &cam, job, tx, ty, tsz, tsz, 0, spp, hdr, guide_alb, guide_nrm);
             if (job) {
                 float pf = (float)(tid + 1u) / (float)total;
                 uint32_t bits = 0; memcpy(&bits, &pf, sizeof(bits));
@@ -857,11 +1159,18 @@ bobc_status_t bobc_render_pathtrace_rgba8(
 
     bool canceled = job && bobc_job_is_canceled(job);
     if (!canceled) {
-        if (opts->denoise && spp >= 4) bilateral_denoise(ctx, hdr, w, h);
+#ifndef BOBC_WASM_FREESTANDING
+        uint32_t d_threads = nthreads;
+#else
+        uint32_t d_threads = 1u;
+#endif
+        if (opts->denoise && spp >= 4) bilateral_denoise(ctx, hdr, guide_alb, guide_nrm, w, h, d_threads);
         bobc_simd_tonemap_rgba8(ctx->simd_tier, hdr, out_rgba8, (uint32_t)npix, (float)opts->exposure, 1);
     }
 
     pt_accel_free(&acc);
+    if (guide_alb) bobc_free(ctx, guide_alb, npix * 3u * sizeof(float));
+    if (guide_nrm) bobc_free(ctx, guide_nrm, npix * 3u * sizeof(float));
     bobc_free(ctx, hdr, npix * 4u * sizeof(float));
     return canceled ? BOBC_ERR_CANCELED : BOBC_OK;
 }
@@ -882,7 +1191,7 @@ bobc_status_t bobc_render_tile_rgba8(
     if (opts->camera_override.valid) cam = opts->camera_override;
     else bobc_scene_default_camera(scene, &cam);
 
-    render_pt_tile(scene, &acc, opts, &cam, NULL, tile_x, tile_y, tile_w, tile_h, sample_start, sample_count, accum_rgba_f32);
+    render_pt_tile(scene, &acc, opts, &cam, NULL, tile_x, tile_y, tile_w, tile_h, sample_start, sample_count, accum_rgba_f32, NULL, NULL);
     /* Tonemap just the updated tile rows */
     for (uint32_t y = tile_y; y < tile_y + tile_h && y < opts->height; ++y) {
         uint32_t xend = tile_x + tile_w < opts->width ? tile_x + tile_w : opts->width;

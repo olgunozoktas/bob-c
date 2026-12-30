@@ -2287,6 +2287,34 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
                 }
             }
         }
+        if ((kv = arg_kw(&eff, "bump_strength", NULL))) {
+            c->mat.bump = (float)val_as_num(kv, 0.25);
+        }
+        if ((kv = arg_kw(&eff, "bump", "normal_map"))) {
+            if (kv->kind == VAL_STR && kv->u.str && kv->u.str[0]) {
+                if (!ev->ctx->has_assets) {
+                    eval_fail(ev, BOBC_ERR_IO, line, col, "mat(bump=...) blocked: no asset loader configured", kv->u.str);
+                } else {
+                    uint8_t *raw = NULL; size_t rlen = 0;
+                    if (ev->ctx->assets.load(ev->ctx->assets.user_data, kv->u.str, &raw, &rlen) == BOBC_OK && raw) {
+                        bobc_texture_t *bt = bobc_texture_decode_bytes(ev->ctx, raw, rlen);
+                        if (ev->ctx->assets.release) ev->ctx->assets.release(ev->ctx->assets.user_data, raw, rlen);
+                        if (bt) {
+                            c->mat.bump_tex = bt;
+                            if (c->mat.bump <= 0.0f) c->mat.bump = 0.25f;
+                        } else {
+                            eval_fail(ev, BOBC_ERR_IO, line, col, "failed to decode bump map image", kv->u.str);
+                        }
+                    } else {
+                        eval_fail(ev, BOBC_ERR_IO, line, col, "failed to load bump map image", kv->u.str);
+                    }
+                }
+            } else if (kv->kind == VAL_NUM || kv->kind == VAL_BOOL) {
+                double bv = (kv->kind == VAL_BOOL) ? (val_truthy(kv) ? 0.25 : 0.0) : kv->u.num;
+                c->mat.bump = (float)bv;
+                if (bv > 0.0 && c->mat.tex && !c->mat.bump_tex) c->mat.bump_tex = c->mat.tex;
+            }
+        }
         if ((kv = arg_kw(&eff, "shader", NULL)) && kv->kind == VAL_STR) {
             if (strcmp(kv->u.str, "checker") == 0) c->mat.shader = BOBC_SHADER_CHECKER;
             else if (strcmp(kv->u.str, "noise") == 0) c->mat.shader = BOBC_SHADER_NOISE;

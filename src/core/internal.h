@@ -196,6 +196,7 @@ typedef struct bobc_material {
     float fur_curl;
     float fur_tip[3];
     bobc_texture_t *tex;
+    bobc_texture_t *bump_tex;
     bool is_set;
 } bobc_material_t;
 

@@ -246,11 +246,11 @@ def chart_img23d(im: dict) -> str:
     order = [
         ("silhouette_logo",    "silhouette() Apple Logo (2,976 tris)",       "url(#g_emerald)"),
         ("image_revolve_vase", "image_revolve() Vase (3,392 tris)",          "url(#g_emerald)"),
-        ("visual_hull_mac",    "visual_hull() 2-View CSG (5,032 tris)",      "url(#g_sky)"),
-        ("relief_64",          "relief() Photo res=64 (5,878 tris)",         "url(#g_sky)"),
+        ("visual_hull_mac",    "visual_hull() 2-View CSG (5,032 tris)",      "url(#g_blue)"),
+        ("relief_64",          "relief() Photo res=64 (5,878 tris)",         "url(#g_blue)"),
         ("relief_auto_depth",  "relief(mode=\"depth\") res=96 (12,654 tris)", "url(#g_purple)"),
         ("relief_depth_map",   "relief(depth=map) res=104 (14,760 tris)",    "url(#g_purple)"),
-        ("mac_studio_photo3d", "Full Photo-to-3D Mac Studio (21p, 4 PNG)",   "url(#g_amber)"),
+        ("mac_studio_photo3d", "Full Photo-to-3D Mac Studio (24p, 4 PNG+Bump)", "url(#g_amber)"),
     ]
     rows = [(k, lbl, fl) for k, lbl, fl in order if k in cases]
     w, h = 860, 146 + len(rows) * 32
@@ -275,6 +275,71 @@ def chart_img23d(im: dict) -> str:
     )
 
 
+def chart_pbr_render(pr: dict) -> str:
+    pbr = pr["pbr"]
+    fast = pr["fast"]
+    x0, bw = 250, 360
+    scenes = [
+        ("mac_studio_desk", "Mac Studio + Studio Display 5K"),
+        ("modern_villa",    "Modern Villa (2-Story + Pool)"),
+        ("farm_game_pack",  "Farm Game Pack (Barn + Silo + Tractor)"),
+    ]
+    scenes = [(k, t) for k, t in scenes if k in pbr]
+    w, h = 860, 490
+    parts = []
+    y = 86
+    parts.append('<text x="28" y="80" fill="#38bdf8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="700">A. Photorealistic PBR CPU Path Tracing (640x360 @ 24 spp, Denoised — Lower is Better)</text>')
+    y = 94
+    max_pbr = max(pbr[sk][ek]["p50_ms"] for sk, _ in scenes for ek in ("bobc_avx2", "bobc_static", "bob_v133")) * 1.06
+    for sk, stitle in scenes:
+        parts.append(f'<text x="28" y="{y + 10}" fill="#94a3b8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11.5" font-weight="700">{stitle}</text>')
+        y += 16
+        for ek, elabel, fill in [
+            ("bobc_avx2",   "Bob-C Wave 10 (AVX2 + Guided)",  "url(#g_emerald)"),
+            ("bobc_static", "Bob-C Wave 10 (Static musl)",    "url(#g_blue)"),
+            ("bob_v133",    "Bob v1.3.3 (musl AVX2)",         "url(#g_amber)"),
+        ]:
+            d = pbr[sk][ek]
+            bar_w = max(8.0, (d["p50_ms"] / max_pbr) * bw)
+            spd = pbr[sk]["bob_v133"]["p50_ms"] / max(0.1, d["p50_ms"])
+            extra = f"  ({spd:.2f}x vs Bob)" if ek != "bob_v133" else ""
+            note = f'{d["p50_ms"]:.0f} ms  |  {d["peak_rss_mib"]:.2f} MiB{extra}'
+            parts.append(f'<text x="28" y="{y + 13}" fill="#e2e8f0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11.5" font-weight="600">{elabel}</text>')
+            parts.append(f'<rect x="{x0}" y="{y}" width="{bw}" height="16" rx="4" fill="#1e293b"/>')
+            parts.append(f'<rect x="{x0}" y="{y}" width="{bar_w:.1f}" height="16" rx="4" fill="{fill}"/>')
+            parts.append(f'<text x="{x0 + bar_w + 8:.1f}" y="{y + 12}" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, monospace" font-size="10.8" font-weight="600">{note}</text>')
+            y += 20
+        y += 8
+
+    y += 8
+    parts.append(f'<line x1="28" y1="{y - 8}" x2="832" y2="{y - 8}" stroke="#1e293b" stroke-width="1"/>')
+    parts.append(f'<text x="28" y="{y + 8}" fill="#38bdf8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="700">B. Fast Shaded Viewport Render (640x360 — Mac Studio Workstation)</text>')
+    y += 20
+    if "mac_studio_desk" in fast:
+        fm = fast["mac_studio_desk"]
+        max_f = max(fm[ek]["p50_ms"] for ek in ("bobc_static", "bob_v133", "sculta_v060")) * 1.08
+        for ek, elabel, fill in [
+            ("bobc_static", "Bob-C Static --fast",   "url(#g_emerald)"),
+            ("bob_v133",    "Bob v1.3.3 --fast",     "url(#g_amber)"),
+            ("sculta_v060", "Sculta v0.6.0 render",  "url(#g_rose)"),
+        ]:
+            d = fm[ek]
+            bar_w = max(8.0, (d["p50_ms"] / max_f) * bw)
+            note = f'{d["p50_ms"]:.1f} ms P50  |  {d["peak_rss_mib"]:.2f} MiB RAM'
+            parts.append(f'<text x="28" y="{y + 14}" fill="#e2e8f0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11.8" font-weight="600">{elabel}</text>')
+            parts.append(f'<rect x="{x0}" y="{y}" width="{bw}" height="18" rx="5" fill="#1e293b"/>')
+            parts.append(f'<rect x="{x0}" y="{y}" width="{bar_w:.1f}" height="18" rx="5" fill="{fill}"/>')
+            parts.append(f'<text x="{x0 + bar_w + 8:.1f}" y="{y + 13}" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11" font-weight="600">{note}</text>')
+            y += 24
+    parts.append(f'<text x="28" y="{h - 16}" fill="#94a3b8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11">Sculta v0.6.0 has no CPU PBR path tracer. Bob-C Wave 10 uses Adaptive Variance Sampling + GGX NEE + Albedo/Normal Guided Denoiser.</text>')
+    return svg_wrap(
+        w, h,
+        "PBR CPU Path Tracing &amp; Fast Render Benchmark: Bob-C Wave 10 vs Bob v1.3.3 vs Sculta v0.6.0",
+        "Identical portable .pipe scenes at 640x360 + exact wait4(2) Peak RSS (Lower is Better)",
+        "\n  ".join(parts),
+    )
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     bench = json.loads((RES / "benchmark_results.json").read_text())
@@ -291,6 +356,10 @@ def main() -> None:
     if im_path.is_file():
         im = json.loads(im_path.read_text())
         (OUT / "bench_img23d.svg").write_text(chart_img23d(im))
+    pr_path = RES / "pbr_render_results.json"
+    if pr_path.is_file():
+        pr = json.loads(pr_path.read_text())
+        (OUT / "bench_pbr_render.svg").write_text(chart_pbr_render(pr))
     print("[generate_charts] Wrote SVG charts to docs/assets/")
 
 

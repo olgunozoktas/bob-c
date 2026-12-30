@@ -6,16 +6,16 @@
       "tris": 5878,
       "watertight": true,
       "bobc_static": {
-        "p50_ms": 27.15,
-        "p95_ms": 31.27,
-        "peak_rss_kb": 2364,
-        "peak_rss_mib": 2.31
+        "p50_ms": 21.76,
+        "p95_ms": 22.92,
+        "peak_rss_kb": 2372,
+        "peak_rss_mib": 2.32
       },
       "bobc_avx2": {
-        "p50_ms": 23.21,
-        "p95_ms": 31.56,
-        "peak_rss_kb": 4228,
-        "peak_rss_mib": 4.13
+        "p50_ms": 21.05,
+        "p95_ms": 22.79,
+        "peak_rss_kb": 4128,
+        "peak_rss_mib": 4.03
       }
     },
     "relief_96": {
@@ -23,16 +23,16 @@
       "tris": 12654,
       "watertight": true,
       "bobc_static": {
-        "p50_ms": 21.69,
-        "p95_ms": 24.74,
+        "p50_ms": 22.91,
+        "p95_ms": 23.22,
         "peak_rss_kb": 2860,
         "peak_rss_mib": 2.79
       },
       "bobc_avx2": {
-        "p50_ms": 24.01,
-        "p95_ms": 27.98,
-        "peak_rss_kb": 4284,
-        "peak_rss_mib": 4.18
+        "p50_ms": 22.01,
+        "p95_ms": 22.95,
+        "peak_rss_kb": 4472,
+        "peak_rss_mib": 4.37
       }
     },
     "relief_auto_depth": {
@@ -40,16 +40,16 @@
       "tris": 12654,
       "watertight": true,
       "bobc_static": {
-        "p50_ms": 23.98,
-        "p95_ms": 28.23,
+        "p50_ms": 24.84,
+        "p95_ms": 25.47,
         "peak_rss_kb": 2860,
         "peak_rss_mib": 2.79
       },
       "bobc_avx2": {
-        "p50_ms": 22.24,
-        "p95_ms": 25.44,
-        "peak_rss_kb": 4572,
-        "peak_rss_mib": 4.46
+        "p50_ms": 24.51,
+        "p95_ms": 25.48,
+        "peak_rss_kb": 4628,
+        "peak_rss_mib": 4.52
       }
     },
     "relief_depth_map": {
@@ -57,16 +57,16 @@
       "tris": 14760,
       "watertight": true,
       "bobc_static": {
-        "p50_ms": 28.4,
-        "p95_ms": 46.47,
+        "p50_ms": 27.18,
+        "p95_ms": 28.32,
         "peak_rss_kb": 4184,
         "peak_rss_mib": 4.09
       },
       "bobc_avx2": {
-        "p50_ms": 29.56,
-        "p95_ms": 34.42,
-        "peak_rss_kb": 5556,
-        "peak_rss_mib": 5.43
+        "p50_ms": 26.26,
+        "p95_ms": 28.88,
+        "peak_rss_kb": 5492,
+        "peak_rss_mib": 5.36
       }
     },
     "silhouette_logo": {
@@ -74,15 +74,15 @@
       "tris": 2976,
       "watertight": true,
       "bobc_static": {
-        "p50_ms": 2.45,
-        "p95_ms": 3.16,
-        "peak_rss_kb": 1360,
-        "peak_rss_mib": 1.33
+        "p50_ms": 1.88,
+        "p95_ms": 2.01,
+        "peak_rss_kb": 1384,
+        "peak_rss_mib": 1.35
       },
       "bobc_avx2": {
-        "p50_ms": 4.04,
-        "p95_ms": 5.21,
-        "peak_rss_kb": 3020,
+        "p50_ms": 3.2,
+        "p95_ms": 3.29,
+        "peak_rss_kb": 3024,
         "peak_rss_mib": 2.95
       }
     },
@@ -91,16 +91,16 @@
       "tris": 3392,
       "watertight": true,
       "bobc_static": {
-        "p50_ms": 2.21,
-        "p95_ms": 2.53,
-        "peak_rss_kb": 1416,
-        "peak_rss_mib": 1.38
+        "p50_ms": 2.08,
+        "p95_ms": 2.21,
+        "peak_rss_kb": 1384,
+        "peak_rss_mib": 1.35
       },
       "bobc_avx2": {
-        "p50_ms": 4.47,
-        "p95_ms": 6.39,
-        "peak_rss_kb": 3276,
-        "peak_rss_mib": 3.2
+        "p50_ms": 3.15,
+        "p95_ms": 3.51,
+        "peak_rss_kb": 3328,
+        "peak_rss_mib": 3.25
       }
     },
     "visual_hull_mac": {
@@ -108,33 +108,33 @@
       "tris": 5032,
       "watertight": true,
       "bobc_static": {
-        "p50_ms": 11.99,
-        "p95_ms": 21.73,
+        "p50_ms": 10.93,
+        "p95_ms": 12.66,
         "peak_rss_kb": 3272,
         "peak_rss_mib": 3.2
       },
       "bobc_avx2": {
-        "p50_ms": 12.09,
-        "p95_ms": 16.7,
-        "peak_rss_kb": 5036,
-        "peak_rss_mib": 4.92
+        "p50_ms": 10.4,
+        "p95_ms": 10.96,
+        "peak_rss_kb": 4916,
+        "peak_rss_mib": 4.8
       }
     },
     "mac_studio_photo3d": {
-      "parts": 21,
-      "tris": 4878,
+      "parts": 24,
+      "tris": 5570,
       "watertight": true,
       "bobc_static": {
-        "p50_ms": 38.3,
-        "p95_ms": 44.52,
-        "peak_rss_kb": 4472,
-        "peak_rss_mib": 4.37
+        "p50_ms": 40.14,
+        "p95_ms": 41.48,
+        "peak_rss_kb": 4900,
+        "peak_rss_mib": 4.79
       },
       "bobc_avx2": {
-        "p50_ms": 37.33,
-        "p95_ms": 47.15,
-        "peak_rss_kb": 5328,
-        "peak_rss_mib": 5.2
+        "p50_ms": 37.38,
+        "p95_ms": 38.95,
+        "peak_rss_kb": 5640,
+        "peak_rss_mib": 5.51
       }
     }
   }

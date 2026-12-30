@@ -1,0 +1,146 @@
+{
+  "size": "640x360",
+  "pbr_spp": 24,
+  "pbr": {
+    "mac_studio_desk": {
+      "bobc_avx2": {
+        "p50_ms": 1375.5,
+        "p95_ms": 1398.5,
+        "peak_rss_kb": 19232,
+        "peak_rss_mib": 18.78
+      },
+      "bobc_static": {
+        "p50_ms": 1340.9,
+        "p95_ms": 1382.3,
+        "peak_rss_kb": 17608,
+        "peak_rss_mib": 17.2
+      },
+      "bob_v133": {
+        "p50_ms": 2480.6,
+        "p95_ms": 2511.6,
+        "peak_rss_kb": 33840,
+        "peak_rss_mib": 33.05
+      }
+    },
+    "modern_villa": {
+      "bobc_avx2": {
+        "p50_ms": 2324.5,
+        "p95_ms": 2382.7,
+        "peak_rss_kb": 19280,
+        "peak_rss_mib": 18.83
+      },
+      "bobc_static": {
+        "p50_ms": 2188.8,
+        "p95_ms": 2231.1,
+        "peak_rss_kb": 17992,
+        "peak_rss_mib": 17.57
+      },
+      "bob_v133": {
+        "p50_ms": 3108.8,
+        "p95_ms": 3139.2,
+        "peak_rss_kb": 34608,
+        "peak_rss_mib": 33.8
+      }
+    },
+    "farm_game_pack": {
+      "bobc_avx2": {
+        "p50_ms": 1266.9,
+        "p95_ms": 1320.3,
+        "peak_rss_kb": 20124,
+        "peak_rss_mib": 19.65
+      },
+      "bobc_static": {
+        "p50_ms": 1192.2,
+        "p95_ms": 1250.8,
+        "peak_rss_kb": 18404,
+        "peak_rss_mib": 17.97
+      },
+      "bob_v133": {
+        "p50_ms": 2238.3,
+        "p95_ms": 2286.7,
+        "peak_rss_kb": 33372,
+        "peak_rss_mib": 32.59
+      }
+    }
+  },
+  "fast": {
+    "mac_studio_desk": {
+      "bobc_static": {
+        "p50_ms": 30.8,
+        "p95_ms": 32.8,
+        "peak_rss_kb": 4596,
+        "peak_rss_mib": 4.49
+      },
+      "bobc_avx2": {
+        "p50_ms": 29.8,
+        "p95_ms": 31.0,
+        "peak_rss_kb": 6332,
+        "peak_rss_mib": 6.18
+      },
+      "bob_v133": {
+        "p50_ms": 326.5,
+        "p95_ms": 343.5,
+        "peak_rss_kb": 69024,
+        "peak_rss_mib": 67.41
+      },
+      "sculta_v060": {
+        "p50_ms": 18.1,
+        "p95_ms": 19.4,
+        "peak_rss_kb": 7724,
+        "peak_rss_mib": 7.54
+      }
+    },
+    "modern_villa": {
+      "bobc_static": {
+        "p50_ms": 29.4,
+        "p95_ms": 31.2,
+        "peak_rss_kb": 4584,
+        "peak_rss_mib": 4.48
+      },
+      "bobc_avx2": {
+        "p50_ms": 28.3,
+        "p95_ms": 30.0,
+        "peak_rss_kb": 6320,
+        "peak_rss_mib": 6.17
+      },
+      "bob_v133": {
+        "p50_ms": 336.0,
+        "p95_ms": 342.5,
+        "peak_rss_kb": 67252,
+        "peak_rss_mib": 65.68
+      },
+      "sculta_v060": {
+        "p50_ms": 16.2,
+        "p95_ms": 24.8,
+        "peak_rss_kb": 7676,
+        "peak_rss_mib": 7.5
+      }
+    },
+    "farm_game_pack": {
+      "bobc_static": {
+        "p50_ms": 26.6,
+        "p95_ms": 27.8,
+        "peak_rss_kb": 4700,
+        "peak_rss_mib": 4.59
+      },
+      "bobc_avx2": {
+        "p50_ms": 26.8,
+        "p95_ms": 31.1,
+        "peak_rss_kb": 6260,
+        "peak_rss_mib": 6.11
+      },
+      "bob_v133": {
+        "p50_ms": 277.7,
+        "p95_ms": 310.1,
+        "peak_rss_kb": 45196,
+        "peak_rss_mib": 44.14
+      },
+      "sculta_v060": {
+        "p50_ms": 12.2,
+        "p95_ms": 14.0,
+        "peak_rss_kb": 7884,
+        "peak_rss_mib": 7.7
+      }
+    }
+  }
+}
