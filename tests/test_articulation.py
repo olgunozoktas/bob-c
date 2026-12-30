@@ -485,10 +485,55 @@ def check_robot_glb(glb_path: Path):
           f"ground_y={b_base[1]:.4f}m max_joint_drift={max_drift:.1e}m j3_jaw_sweep={jaw_delta:.3f}m normTex=ok{anim_tag}")
 
 
+def check_espresso_glb(glb_path: Path):
+    gltf, bin_data = parse_glb(glb_path)
+    nodes = gltf.get("nodes", [])
+    name_to_idx = {nd.get("name"): i for i, nd in enumerate(nodes)}
+    for req in [
+        "rubber_feet", "machine_chassis", "walnut_panels", "brass_hardware", "gauge_glass",
+        "brew_lever_pivot", "brew_lever", "steam_ball_joint", "steam_wand",
+        "grouphead_lock", "portafilter_metal", "portafilter_handle", "espresso_cup",
+    ]:
+        assert req in name_to_idx, f"{glb_path}: missing espresso node '{req}'"
+    for anc in ["brew_lever_pivot", "steam_ball_joint", "grouphead_lock"]:
+        assert "mesh" not in nodes[name_to_idx[anc]], f"{glb_path}: '{anc}' should be a pure anchor"
+
+    rest_x = compute_world_transforms(gltf)
+    mesh_nodes = ["rubber_feet", "machine_chassis", "brew_lever", "steam_wand", "portafilter_metal", "portafilter_handle", "espresso_cup"]
+    rest_v = {nm: get_node_world_verts(gltf, bin_data, rest_x[nm][0], rest_x[nm][2]) for nm in mesh_nodes}
+    b_feet, _, _ = bbox_and_center(rest_v["rubber_feet"])
+    assert abs(b_feet[1]) < 0.002, f"{glb_path}: rubber_feet ground Y={b_feet[1]:.5f}m"
+
+    # Verify brew_cycle glTF 2.0 animation at t=2.0s (lever up 85 deg, steam wand swung out, portafilter locked)
+    posed_t, n_ch = verify_and_sample_animation(
+        gltf, bin_data, "brew_cycle", 2.0,
+        ["grouphead_lock", "brew_lever_pivot", "steam_ball_joint"],
+    )
+    assert max_vert_delta(rest_v["machine_chassis"], get_node_world_verts(gltf, bin_data, posed_t["machine_chassis"][0], posed_t["machine_chassis"][2])) == 0.0
+    lever_move = max_vert_delta(rest_v["brew_lever"], get_node_world_verts(gltf, bin_data, posed_t["brew_lever"][0], posed_t["brew_lever"][2]))
+    wand_move = max_vert_delta(rest_v["steam_wand"], get_node_world_verts(gltf, bin_data, posed_t["steam_wand"][0], posed_t["steam_wand"][2]))
+    assert lever_move > 0.06, f"{glb_path}: brew_lever did not swing ({lever_move:.4f}m)"
+    assert wand_move > 0.03, f"{glb_path}: steam_wand did not pivot ({wand_move:.4f}m)"
+
+    # Verify baked procedural wood textures + KHR_materials_clearcoat + KHR_materials_transmission + KHR_materials_ior
+    ext = set(gltf.get("extensionsUsed", []))
+    for need in ("KHR_materials_clearcoat", "KHR_materials_transmission", "KHR_materials_ior"):
+        assert need in ext, f"{glb_path}: missing {need} in extensionsUsed={ext}"
+    assert len(gltf.get("images", [])) >= 4, f"{glb_path}: expected baked wood/crema albedo + normal PNGs"
+
+    total_tris = sum(
+        gltf["accessors"][p["indices"]]["count"] // 3
+        for m in gltf.get("meshes", [])
+        for p in m.get("primitives", [])
+    )
+    print(f"  [PASS] {glb_path.name:34s} nodes={len(nodes):2d} tris={total_tris:5d} "
+          f"ground_y={b_feet[1]:.4f}m lever85_sweep={lever_move:.3f}m wand_sweep={wand_move:.3f}m anim=brew_cycle({n_ch}ch) KHR=3")
+
+
 def main():
     args = sys.argv[1:]
     if not args:
-        print("usage: test_articulation.py [--tractor <glb...>] [--lamp <glb...>] [--robot <glb...>]")
+        print("usage: test_articulation.py [--tractor <glb...>] [--lamp <glb...>] [--robot <glb...>] [--espresso <glb...>]")
         sys.exit(2)
     i = 0
     while i < len(args):
@@ -508,6 +553,11 @@ def main():
             i += 1
             while i < len(args) and not args[i].startswith("--"):
                 check_robot_glb(Path(args[i]))
+                i += 1
+        elif args[i] == "--espresso":
+            i += 1
+            while i < len(args) and not args[i].startswith("--"):
+                check_espresso_glb(Path(args[i]))
                 i += 1
         else:
             check_tractor_glb(Path(args[i]))

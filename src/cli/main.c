@@ -1272,6 +1272,99 @@ int main(int argc, char **argv) {
         return rc;
     }
 
+    /* ---- audit [--json] [--max-tris N] [--max-parts N] [--ground-tol M] [file|-] ---- */
+    if (strcmp(cmd, "audit") == 0) {
+        bool opt_json = false;
+        uint64_t max_tris = 50000u;
+        uint32_t max_parts = 64u;
+        double ground_tol = 0.006;
+        const char *script = "-";
+        for (int i = 2; i < argc; ++i) {
+            if (strcmp(argv[i], "--json") == 0) opt_json = true;
+            else if (strcmp(argv[i], "--max-tris") == 0 && i + 1 < argc) max_tris = (uint64_t)strtoull(argv[++i], NULL, 10);
+            else if (strcmp(argv[i], "--max-parts") == 0 && i + 1 < argc) max_parts = (uint32_t)atoi(argv[++i]);
+            else if (strcmp(argv[i], "--ground-tol") == 0 && i + 1 < argc) ground_tol = atof(argv[++i]);
+            else if (argv[i][0] != '-' || argv[i][1] == '\0') script = argv[i];
+        }
+        size_t slen = 0;
+        char *src = read_all_file(script, &slen);
+        if (!src) { fprintf(stderr, "error: cannot read %s\n", script); bobc_ctx_destroy(ctx); return 1; }
+        bobc_doc_t *doc = bobc_doc_create(ctx);
+        bobc_doc_set_source(doc, src, slen); free(src);
+        bobc_eval_opts_t eo = bobc_eval_opts_default();
+        if (bobc_doc_eval(doc, &eo, NULL) != BOBC_OK || !bobc_doc_scene(doc)) {
+            if (opt_json) printf("{\"ok\":false,\"passed\":false,\"score\":0,\"error\":\"eval failed\"}\n");
+            else fprintf(stderr, "AUDIT FAIL: eval failed\n");
+            bobc_doc_destroy(doc); bobc_ctx_destroy(ctx); return 2;
+        }
+        const bobc_scene_t *sc = bobc_doc_scene(doc);
+        uint64_t total_tris = 0u;
+        uint32_t mesh_parts = 0u, anchor_parts = 0u, open_parts = 0u, dangling_parents = 0u, dangling_anims = 0u;
+        uint32_t smooth_parts = 0u, clearcoat_parts = 0u, normal_parts = 0u;
+        double min_z = 1e30, max_z = -1e30;
+        for (size_t i = 0; i < sc->part_count; ++i) {
+            const bobc_scene_part_t *pt = &sc->parts[i];
+            const bobc_mesh_t *m = pt->mesh;
+            if (!m) continue;
+            if (m->node_parent[0]) {
+                bool found = false;
+                for (size_t j = 0; j < sc->part_count; ++j) {
+                    if (j != i && strcmp(sc->parts[j].name, m->node_parent) == 0) { found = true; break; }
+                }
+                if (!found) dangling_parents++;
+            }
+            if (m->is_anchor && m->tri_count == 0) { anchor_parts++; continue; }
+            if (m->tri_count == 0) continue;
+            mesh_parts++;
+            total_tris += m->tri_count;
+            if (!pt->report.watertight) open_parts++;
+            if (m->smooth_shading) smooth_parts++;
+            if (m->mat.clearcoat > 0.01f) clearcoat_parts++;
+            if (m->mat.bump > 0.005f || m->mat.bump_tex) normal_parts++;
+            if (m->mat.color[3] > 0.01f) {
+                if (pt->report.bbox_min[2] < min_z) min_z = pt->report.bbox_min[2];
+                if (pt->report.bbox_max[2] > max_z) max_z = pt->report.bbox_max[2];
+            }
+        }
+        for (size_t ai = 0; ai < sc->anim_track_count; ++ai) {
+            bool found = false;
+            for (size_t j = 0; j < sc->part_count; ++j) {
+                if (strcmp(sc->parts[j].name, sc->anim_tracks[ai].target) == 0) { found = true; break; }
+            }
+            if (!found) dangling_anims++;
+        }
+        bool ground_ok = (mesh_parts > 0u && fabs(min_z) <= ground_tol);
+        bool budget_ok = (total_tris <= max_tris && mesh_parts <= max_parts);
+        int score = 100;
+        if (mesh_parts == 0u) score = 0;
+        score -= (int)(open_parts * 20u);
+        score -= (int)(dangling_parents * 15u);
+        score -= (int)(dangling_anims * 15u);
+        if (!ground_ok) score -= 12;
+        if (!budget_ok) score -= 10;
+        if (score < 0) score = 0;
+        bool passed = (mesh_parts > 0u && open_parts == 0u && dangling_parents == 0u && dangling_anims == 0u && ground_ok && budget_ok);
+
+        if (opt_json) {
+            printf("{\"ok\":true,\"passed\":%s,\"score\":%d,\"mesh_parts\":%u,\"anchors\":%u,\"total_tris\":%llu,"
+                   "\"watertight_all\":%s,\"open_parts\":%u,\"ground_z\":%.5f,\"ground_ok\":%s,"
+                   "\"dangling_parents\":%u,\"anim_tracks\":%zu,\"dangling_anims\":%u,"
+                   "\"smooth_parts\":%u,\"clearcoat_parts\":%u,\"normal_map_parts\":%u,\"budget_ok\":%s}\n",
+                   passed ? "true" : "false", score, mesh_parts, anchor_parts, (unsigned long long)total_tris,
+                   open_parts == 0u ? "true" : "false", open_parts, (mesh_parts ? min_z : 0.0), ground_ok ? "true" : "false",
+                   dangling_parents, sc->anim_track_count, dangling_anims,
+                   smooth_parts, clearcoat_parts, normal_parts, budget_ok ? "true" : "false");
+        } else {
+            printf("AUDIT %s | score=%d/100 | parts=%u(+%u anchors) tris=%llu | WT=%s | ground_z=%.4fm(%s) | anim_tracks=%zu | smooth=%u clearcoat=%u normMap=%u\n",
+                   passed ? "PASS" : "FAIL", score, mesh_parts, anchor_parts, (unsigned long long)total_tris,
+                   open_parts == 0u ? "ok" : "OPEN", (mesh_parts ? min_z : 0.0), ground_ok ? "ok" : "OFF",
+                   sc->anim_track_count, smooth_parts, clearcoat_parts, normal_parts);
+        }
+        bobc_doc_destroy(doc);
+        bobc_ctx_destroy(ctx);
+        return passed ? 0 : 2;
+    }
+
     /* ---- verify [--min-wall W] [--max-size XxYxZ] [--no-overlap] [--require-visible] [--max-overhang PCT] [--min-vol V] [--max-vol V] [--json] [file|-] ---- */
     if (strcmp(cmd, "verify") == 0) {
         bool opt_json = false, no_overlap = false, req_wt = true, req_vis = false;

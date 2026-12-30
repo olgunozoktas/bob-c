@@ -410,9 +410,11 @@ static bobc_v3 eval_procedural_albedo(
         return parity ? c2 : c1;
     }
     if (m->shader == BOBC_SHADER_WOOD) {
-        double nv = bobc_query_noise3(p.x * sc * 0.5, p.y * sc * 0.5, p.z * sc * 0.1, 7u);
-        double ring = 0.5 + 0.5 * sin((sqrt(p.x*p.x + p.y*p.y) * sc * 6.0) + nv * 5.0);
-        return v3_lerp(c2, c1, ring);
+        double nv = bobc_query_noise3(p.x * sc * 0.45, p.y * sc * 0.18, p.z * sc * 0.45, 7u)
+                  + 0.40 * bobc_query_noise3(p.x * sc * 1.4, p.y * sc * 0.4, p.z * sc * 1.4, 19u);
+        double ring = 0.5 + 0.5 * sin((p.z * sc * 3.8 + p.x * sc * 1.6) + nv * 4.5);
+        ring = ring * ring * (3.0 - 2.0 * ring);
+        return v3_lerp(c2, c1, 0.20 + 0.80 * ring);
     }
     if (m->shader == BOBC_SHADER_MARBLE) {
         double nv = bobc_query_noise3(p.x * sc, p.y * sc, p.z * sc, 13u);
@@ -422,6 +424,24 @@ static bobc_v3 eval_procedural_albedo(
     if (m->shader == BOBC_SHADER_NOISE || m->shader == BOBC_SHADER_BRICK) {
         double nv = bobc_query_noise3(p.x * sc, p.y * sc, p.z * sc, 29u);
         return v3_lerp(c2, c1, 0.35 + 0.65 * nv);
+    }
+    if (m->shader == BOBC_SHADER_STRIPES) {
+        double s = 0.5 + 0.5 * sin(p.x * sc * 6.28318530718);
+        return v3_lerp(c2, c1, s > 0.5 ? 1.0 : 0.0);
+    }
+    if (m->shader == BOBC_SHADER_WAVE || m->shader == BOBC_SHADER_RIPPLE) {
+        double d = (m->shader == BOBC_SHADER_RIPPLE) ? sqrt(p.x*p.x + p.y*p.y) : (p.x + 0.35 * p.y);
+        double w = 0.5 + 0.5 * sin(d * sc * 6.28318530718);
+        return v3_lerp(c2, c1, w);
+    }
+    if (m->shader == BOBC_SHADER_GRADIENT) {
+        double g = bobc_clamp(0.5 + p.z * sc * 0.25, 0.0, 1.0);
+        return v3_lerp(c2, c1, g);
+    }
+    if (m->shader == BOBC_SHADER_VORONOI) {
+        double nv = bobc_query_noise3(p.x * sc * 1.4, p.y * sc * 1.4, p.z * sc * 1.4, 41u);
+        double c = fabs(nv * 2.0 - 1.0);
+        return v3_lerp(c2, c1, bobc_clamp(c, 0.0, 1.0));
     }
     return c1;
 }
@@ -460,7 +480,28 @@ static void eval_triplanar_uv(const bobc_mesh_t *bm, bobc_v3 p, bobc_v3 n, doubl
 static bobc_v3 apply_bump_normal(
     const bobc_scene_t *scene, int part, const bobc_material_t *m, bobc_v3 p, bobc_v3 n)
 {
-    if (!m->bump_tex || m->bump <= 1e-4f || part < 0 || (size_t)part >= scene->part_count) return n;
+    if (m->bump <= 1e-4f || part < 0 || (size_t)part >= scene->part_count) return n;
+    if (!m->bump_tex) {
+        /* Aliasing-free procedural 3D fBm micro-grain bump (eps coupled to freq so eps*freq == 0.08) */
+        double freq = (m->shader == BOBC_SHADER_WOOD) ? 18.0 : 32.0;
+        double eps = 0.08 / freq;
+        double h0 = bobc_query_noise3(p.x * freq, p.y * freq, p.z * freq, 71u)
+                  + 0.40 * bobc_query_noise3(p.x * freq * 2.07, p.y * freq * 2.07, p.z * freq * 2.07, 131u);
+        double hx = bobc_query_noise3((p.x + eps) * freq, p.y * freq, p.z * freq, 71u)
+                  + 0.40 * bobc_query_noise3((p.x + eps) * freq * 2.07, p.y * freq * 2.07, p.z * freq * 2.07, 131u);
+        double hy = bobc_query_noise3(p.x * freq, (p.y + eps) * freq, p.z * freq, 71u)
+                  + 0.40 * bobc_query_noise3(p.x * freq * 2.07, (p.y + eps) * freq * 2.07, p.z * freq * 2.07, 131u);
+        double hz = bobc_query_noise3(p.x * freq, p.y * freq, (p.z + eps) * freq, 71u)
+                  + 0.40 * bobc_query_noise3(p.x * freq * 2.07, p.y * freq * 2.07, (p.z + eps) * freq * 2.07, 131u);
+        /* Normalized finite difference in noise-space (scale-invariant, zero speckle!) */
+        bobc_v3 g = v3((hx - h0) / 0.08, (hy - h0) / 0.08, (hz - h0) / 0.08);
+        bobc_v3 gt = v3_sub(g, v3_mul(n, v3_dot(g, n)));
+        double str = bobc_clamp((double)m->bump * 1.4, 0.0, 0.16);
+        bobc_v3 off = v3_mul(gt, str);
+        double olen = v3_len(off);
+        if (olen > 0.22) off = v3_mul(off, 0.22 / olen);
+        return v3_norm(v3_sub(n, off));
+    }
     const bobc_mesh_t *bm = scene->parts[part].mesh;
     if (!bm) return n;
     double u = 0.0, v = 0.0;
@@ -547,10 +588,10 @@ static inline double schlick_fresnel(double cos_i, double f0) {
     return f0 + (1.0 - f0) * m2 * m2 * m;
 }
 
-/* Cook-Torrance GGX direct specular BRDF term (metallic + dielectric + optional clearcoat) */
+/* Energy-conserving Cook-Torrance GGX dual-lobe BRDF (base metallic/dielectric + physical clearcoat + sheen) */
 static bobc_v3 eval_direct_brdf(
     bobc_v3 n, bobc_v3 v, bobc_v3 l, bobc_v3 albedo,
-    double metallic, double roughness, double clearcoat, double f0_diel)
+    double metallic, double roughness, double clearcoat, double sheen, double f0_diel)
 {
     double ndl = v3_dot(n, l);
     double ndv = v3_dot(n, v);
@@ -586,14 +627,32 @@ static bobc_v3 eval_direct_brdf(
                      (kd * (1.0 - F.y) * albedo.y + spec_s * F.y) * ndl,
                      (kd * (1.0 - F.z) * albedo.z + spec_s * F.z) * ndl);
 
-    if (clearcoat > 0.05) {
-        double ac = 0.04;
+    if (sheen > 0.01) {
+        double mv = 1.0 - ndv;
+        double mv4 = mv * mv * mv * mv;
+        double sh = sheen * mv4 * (1.0 / BOBC_PI) * ndl * 0.65;
+        out.x += sh * (0.65 + 0.35 * albedo.x);
+        out.y += sh * (0.65 + 0.35 * albedo.y);
+        out.z += sh * (0.65 + 0.35 * albedo.z);
+    }
+
+    if (clearcoat > 0.02) {
+        double rc = bobc_clamp(roughness * 0.25, 0.03, 0.20);
+        double ac = rc * rc;
+        if (ac < 0.008) ac = 0.008;
         double ac2 = ac * ac;
         double dc = ndh * ndh * (ac2 - 1.0) + 1.0;
         double Dc = ac2 / (BOBC_PI * dc * dc + 1e-7);
-        double Fc = 0.04 + 0.96 * f_sch;
-        double sc = bobc_clamp(Dc * Fc * clearcoat * 0.25, 0.0, 3.0) * ndl;
-        out.x += sc; out.y += sc; out.z += sc;
+        double kc = (rc + 1.0);
+        kc = (kc * kc) * 0.125;
+        double Gc = (ndv / (ndv * (1.0 - kc) + kc)) * (ndl / (ndl * (1.0 - kc) + kc));
+        double Fc = (0.04 + 0.96 * f_sch) * clearcoat;
+        /* Energy-conserving topcoat attenuation of base layer + dielectric clearcoat lobe */
+        double atten_base = 1.0 - Fc;
+        double sc = bobc_clamp((Dc * Gc * Fc) / (4.0 * ndv * ndl + 1e-5), 0.0, 4.5) * ndl;
+        out.x = out.x * atten_base + sc;
+        out.y = out.y * atten_base + sc;
+        out.z = out.z * atten_base + sc;
     }
     return out;
 }
@@ -691,7 +750,7 @@ static bobc_v3 trace_ray(
         if (bounce == 0) *out_hit_any = true;
 
         bobc_v3 albedo;
-        double metallic = 0.0, roughness = 0.6, trans = 0.0, ior = 1.5, clearcoat = 0.0;
+        double metallic = 0.0, roughness = 0.6, trans = 0.0, ior = 1.5, clearcoat = 0.0, sheen = 0.0;
         if (hit_ground) {
             /* Seamless soft studio cyclorama backdrop floor */
             double r2 = p.x * p.x + p.y * p.y;
@@ -701,7 +760,7 @@ static bobc_v3 trace_ray(
             roughness = 0.86;
         } else {
             const bobc_material_t *mat = &scene->parts[part].mesh->mat;
-            if (mat->bump_tex && mat->bump > 1e-4f) {
+            if (mat->bump > 1e-4f) {
                 n = apply_bump_normal(scene, part, mat, p, n);
             }
             albedo = eval_procedural_albedo(scene, acc, part, mat, p, n);
@@ -710,6 +769,46 @@ static bobc_v3 trace_ray(
             trans = mat->transmission;
             ior = mat->ior > 1.0 ? mat->ior : 1.5;
             clearcoat = bobc_clamp(mat->clearcoat, 0.0, 1.0);
+            sheen = bobc_clamp(mat->sheen, 0.0, 1.0);
+
+            /* Physical surface weathering: wear (scuffed bare metal), dirt (ground/upward dust), grime (oil/soot) */
+            if (mat->wear > 0.01f) {
+                double wn = bobc_query_noise3(p.x * 11.0, p.y * 11.0, p.z * 11.0, 53u) * 0.65
+                          + bobc_query_noise3(p.x * 29.0, p.y * 29.0, p.z * 29.0, 97u) * 0.35;
+                double wmask = bobc_clamp((wn - (0.76 - 0.35 * (double)mat->wear)) * 4.5, 0.0, 1.0) * (double)mat->wear;
+                if (wmask > 0.01) {
+                    bobc_v3 steel = v3(0.42, 0.44, 0.46);
+                    albedo = v3_lerp(albedo, steel, wmask * 0.85);
+                    metallic = metallic + (0.88 - metallic) * wmask;
+                    roughness = roughness + (0.28 - roughness) * wmask;
+                    clearcoat *= (1.0 - wmask);
+                }
+            }
+            if (mat->dirt > 0.01f) {
+                double h_rel = p.z - acc->ground_z;
+                double low_f = bobc_clamp(1.0 - h_rel * 1.15, 0.0, 1.0);
+                double up_f = bobc_clamp(n.z * 0.65 + 0.15, 0.0, 1.0);
+                double dn = bobc_query_noise3(p.x * 6.5, p.y * 6.5, p.z * 6.5, 193u);
+                double dmask = bobc_clamp((low_f * 0.78 + up_f * 0.35) * (0.45 + 0.85 * dn) * (double)mat->dirt, 0.0, 0.88);
+                if (dmask > 0.01) {
+                    bobc_v3 dust = v3(0.14, 0.105, 0.065);
+                    albedo = v3_lerp(albedo, dust, dmask);
+                    roughness = roughness + (0.94 - roughness) * dmask;
+                    metallic *= (1.0 - dmask);
+                    clearcoat *= (1.0 - dmask);
+                }
+            }
+            if (mat->grime > 0.01f) {
+                double gn = bobc_query_noise3(p.x * 8.5, p.y * 8.5, p.z * 8.5, 251u);
+                double down_f = bobc_clamp(0.55 - n.z * 0.45, 0.15, 1.0);
+                double gmask = bobc_clamp(down_f * gn * (double)mat->grime * 1.15, 0.0, 0.75);
+                if (gmask > 0.01) {
+                    albedo = v3_mul(albedo, 1.0 - 0.58 * gmask);
+                    roughness = roughness + (0.86 - roughness) * gmask * 0.7;
+                    clearcoat *= (1.0 - gmask * 0.8);
+                }
+            }
+
             if (mat->emission > 0.0f) {
                 bobc_v3 em;
                 if (mat->tex) {
@@ -750,7 +849,7 @@ static bobc_v3 trace_ray(
                 key_base.z + (rng_f(rng) - 0.5) * 0.16));
             if (v3_dot(n, key_dir) > 0.0) {
                 if (!pt_shadow_occluded(scene, acc, v3_add(p, v3_mul(n, 2e-4)), key_dir, 1e15)) {
-                    bobc_v3 brdf = eval_direct_brdf(n, view_dir, key_dir, albedo, metallic, roughness, clearcoat, f0_diel);
+                    bobc_v3 brdf = eval_direct_brdf(n, view_dir, key_dir, albedo, metallic, roughness, clearcoat, sheen, f0_diel);
                     double lstr = scene->world.has_sun ? (0.85 + 0.35 * scene->world.sun_strength) : 1.45;
                     double att = lstr * (1.0 - trans * 0.8);
                     radiance = v3_add(radiance, v3(
@@ -781,7 +880,7 @@ static bobc_v3 trace_ray(
             }
             if (v3_dot(n, ldir) > 0.0) {
                 if (!pt_shadow_occluded(scene, acc, v3_add(p, v3_mul(n, 2e-4)), ldir, ldist - 1e-3)) {
-                    bobc_v3 brdf = eval_direct_brdf(n, view_dir, ldir, albedo, metallic, roughness, clearcoat, f0_diel);
+                    bobc_v3 brdf = eval_direct_brdf(n, view_dir, ldir, albedo, metallic, roughness, clearcoat, sheen, f0_diel);
                     double att = atten * (1.0 - trans * 0.8);
                     radiance.x += throughput.x * brdf.x * lt->color[0] * att;
                     radiance.y += throughput.y * brdf.y * lt->color[1] * att;
