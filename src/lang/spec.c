@@ -11,25 +11,25 @@ static const char SPEC_CORE[] =
 "  x = 0.5; def f(a, b=a*2) = expr; [e for a, b in zip(xs, ys) if c]; a if c else b; L[-1] L[1:3]\n"
 "  Math & Curves: + - * / // % ** sqrt sin cos tan asin acos atan atan2 exp log pow int float str abs floor ceil round min max len sum zip range linspace clamp rand noise pi radians degrees spline bezier nurbs resample follow\n"
 "Shapes (centered at origin; take at=(x,y,z)|[pts], z0=, rot=(rx,ry,rz)):\n"
-"  box(sx,sy=sx,sz=sy) cyl(r,h,segs=32,axis=z) cone(r0,r1,h,segs=32) sphere(r,segs=32,rings=16) ellipsoid(rx,ry,rz) capsule(r,h)\n"
-"  icosphere(r,subdiv=1) torus(R,r,segs=32,rings=16) pipe(ro,ri,h,segs=32) plane(sx,sy) hull(a,b,...)\n"
-"  extrude2d(sketch,z0,z1,plane=xy,twist=0,scale_top=1,divs=0) revolve([(r,z),...],segs=32) tube(pts,r=0.08) arc_tube(center,rx,rz,start,end,r)\n"
-"  sweep(prof2d,path3d) loft([(z,prof),...]) sheet(grid,t=0.05) gear(teeth,module,h,bore=) thread(r_min,r_maj,pitch,turns) text3d(s,size,depth) terrain(sx,sy,h,res=)\n"
-"  Image-to-3D (zero-dep PNG/PPM/BMP): relief(path,depth=,mode=\"luma\"|\"depth\",w=,d=,max_h=,base_h=,res=,invert=,textured=) silhouette(path,w=,h=,thresh=,invert=,res=) image_revolve(path,h=,segs=,thresh=) visual_hull(front,side,w=,d=,h=,res=)\n"
-"  counterbore(r,depth,cb_r,cb_depth,segs=32) countersink(r,depth,cs_r,angle=90,segs=32) rib(len,h,thick) / gusset(w,h,thick)\n"
-"Ops:\n"
-"  add(b,at=) cut(b,at=) intersect(b) (or + - *) mirror(x|y|z) array(n,(dx,dy,dz)) radial(n,r=,axis=)\n"
-"  move(x,y,z) rot(rx,ry,rz,origin=) scale(s|sx,sy,sz) align(x|y|z,min|center|max,val) on(base) align_z0(z)\n"
-"  bevel(vertical|horizontal|top_rim|bottom_rim|outer_rim|rim|convex|all,w,segs=1) fillet(same,segs=4)\n"
-"  shell(t,open_top=true) solidify(t,open_top=false) offset(t) inset(top,amt,depth=) subsurf(levels) smooth(angle=35) flat() bisect(normal,offset)\n"
-"  remesh(voxel_size=) decimate(ratio|faces=) unwrap() repair() deform(bend|twist|taper|shear|noise,...) displace(amp=,freq=,seed=) slice(z) split_parts() join(...) scatter(part,n,seed=,faces=) units(\"mm\") del(\"name\")\n"
-"2D sketches: rect2d circle2d ellipse2d slot2d regpoly2d | fillet2d chamfer2d offset2d union2d cut2d\n"
-"Look: mat(\"preset\"|color=(r,g,b),texture=\"img.png\",metallic=,roughness=,transmission=,ior=,emissive=) ground(...) light(...) camera(at,look,fov=) render(size=(w,h),spp=) clips(...)\n"
-"Checks & Kinematics: volume(p) bbox(p) clearance(a,b) swing_clear(a,b,origin=,axis=,deg=) slide_clear(a,b,dir=,dist=) section(p,z) features(p) assert <cond>[, \"msg\"]\n";
+  "  box(sx,sy=sx,sz=sy) cyl(r,h,segs=32,axis=z) cone(r0,r1,h,segs=32) sphere(r,segs=32,rings=16) ellipsoid(rx,ry,rz) capsule(r,h)\n"
+  "  icosphere(r,subdiv=1) torus(R,r,segs=32,rings=16) pipe(ro,ri,h,segs=32) plane(sx,sy,t=0) mesh(verts,faces,uvs=) hull(a,b,...)\n"
+  "  extrude2d(sketch,z0,z1,plane=xy,twist=0,scale_top=1,divs=0) revolve([(r,z),...],segs=32) tube(pts,r=0.08) arc_tube(center,rx,rz,start,end,r)\n"
+  "  sweep(prof2d,path3d) loft([(z,prof),...]) sheet(grid,t=0.05) gear(teeth,module,h,bore=) thread(r_min,r_maj,pitch,turns) text3d(s,size,depth) terrain(sx,sy,h,res=)\n"
+  "  Image-to-3D (zero-dep PNG/JPEG/PPM/BMP): relief(path,depth=,mode=\"luma\"|\"depth\",w=,d=,max_h=,base_h=,res=,invert=,textured=) silhouette(path,w=,h=,thresh=,invert=,res=) image_revolve(path,h=,segs=,thresh=) visual_hull(front,side,w=,d=,h=,res=)\n"
+  "  counterbore(r,depth,cb_r,cb_depth,segs=32) countersink(r,depth,cs_r,angle=90,segs=32) rib(len,h,thick) / gusset(w,h,thick)\n"
+  "Ops:\n"
+  "  add(b,at=) cut(b,at=) intersect(b) (or + - *) mirror(x|y|z) array(n,(dx,dy,dz)) radial(n,r=,axis=)\n"
+  "  move(x,y,z) rot(rx,ry,rz,origin=) scale(s|sx,sy,sz) align(x|y|z,min|center|max,val) on(base) align_z0(z) flip()\n"
+  "  bevel(vertical|horizontal|top_rim|bottom_rim|outer_rim|rim|convex|all,w,segs=1) fillet(same,segs=4)\n"
+  "  shell(t,open_top=true) solidify(t,open_top=false) offset(t) inset(top,amt,depth=) subsurf(levels) smooth(angle=35) flat() bisect(normal,offset)\n"
+  "  remesh(voxel_size=) decimate(ratio|faces=) unwrap() repair() deform(bend|twist|taper|shear|noise,...) displace(amp=,freq=,seed=) slice(z) split_parts() join(...) scatter(part,n,seed=,faces=) units(\"mm\") del(\"name\")\n"
+  "2D sketches: rect2d circle2d ellipse2d slot2d regpoly2d | fillet2d chamfer2d offset2d union2d cut2d\n"
+  "Look: mat(\"preset\"|color=(r,g,b),texture=\"img.png|.jpg\",bump=,metallic=,roughness=,transmission=,ior=,clearcoat=,emissive=) ground(...) light(...) camera(at,look,fov=) render(size=(w,h),spp=) clips(...)\n"
+  "Checks & Kinematics: volume(p) bbox(p) clearance(a,b) swing_clear(a,b,origin=,axis=,deg=) slide_clear(a,b,dir=,dist=) section(p,z) features(p) assert <cond>[, \"msg\"]\n";
 
 static const char SPEC_MATERIALS[] =
 "Materials:\n"
-"  mat(name, color=(r,g,b[,a]), texture=\"file.png\", bump=\"file.png\"|strength, bump_strength=, metallic=, roughness=, transmission=, ior=, clearcoat=, sheen=, subsurface=, emissive=, emission=, shader=, color2=, scale=)\n"
+"  mat(name, color=(r,g,b[,a]), texture=\"file.png|.jpg\" (PNG alpha cuts holes in leaves/fences), bump=\"file.png|.jpg\"|strength, bump_strength=, metallic=, roughness=, transmission=, ior=, clearcoat=, sheen=, subsurface=, emissive=, emission=, shader=, color2=, scale=)\n"
 "  Presets: steel brushed_steel chrome aluminum gold brass copper glass water plastic rubber ceramic wood walnut marble concrete fabric neon leather skin brick clay leaf windows alpine\n"
 "  Color words tint presets (e.g. red_plastic, dark_walnut); CSS hex strings \"#cc2222\" supported.\n"
 "  Shaders: checker noise marble wood gradient brick voronoi wave stripes alpine windows ripple\n";
@@ -44,8 +44,9 @@ static const char SPEC_SCENE[] =
 "  photo(...) sets warm studio window lighting and filmic tone mapping.\n";
 
 static const char SPEC_ANIM[] =
-"Animation & Rigging:\n"
+"Animation, Physics & Rigging:\n"
 "  render(frames=N, fps=30) sets t, frame, frames, fps per frame; clips(\"idle\",\"walk\",...) registers named clips.\n"
+"  drop(parts, speed=(x,y,z), spin=(rx,ry,rz), bounce=0.2, friction=0.5, density=1000|mass=kg, gravity=9.81, floor=z): 6-DOF rigid-body physics (stills settle at rest; films animate from t=0; supports inst prefixes & pipe form).\n"
 "  keys(t, [(t0,v0),(t1,v1,\"ease\")], ease=\"smooth\", loop=false|true|\"pingpong\"), follow(path3d, dist) -> (pos, yaw_deg, total_len)\n"
 "  ease(x, \"smooth\"|\"linear\"|\"hold\"|\"in\"|\"out\"|\"bounce\"|\"spring\"), lerp(a,b,x)\n"
 "  skeleton(\"biped\"|\"bird\"|\"quadruped\", size=1.7) pose(rig, bone=(rx,ry,rz)) cycle(rig, \"walk\"|\"run\"|\"idle\"|\"wave\"|\"flap\", n)\n"

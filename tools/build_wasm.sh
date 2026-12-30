@@ -21,6 +21,7 @@ SOURCES=(
   "$ROOT/src/geom/modifiers.c"
   "$ROOT/src/geom/queries.c"
   "$ROOT/src/anim/anim.c"
+  "$ROOT/src/anim/physics.c"
   "$ROOT/src/lang/lexer.c"
   "$ROOT/src/lang/parser.c"
   "$ROOT/src/lang/eval.c"

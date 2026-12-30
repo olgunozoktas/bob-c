@@ -51,6 +51,7 @@ typedef struct {
     size_t part_count;
     double sky_pow_lut[257];
     bobc_v3 sun_dir_norm;
+    bool has_tex;
 } pt_accel_t;
 
 static inline uint32_t pcg_next(uint32_t *state) {
@@ -126,8 +127,11 @@ static bool pt_accel_build(pt_accel_t *a, bobc_ctx_t *ctx, const bobc_scene_t *s
         if (!a->part_c1 || !a->part_c2) return false;
         for (size_t pi = 0; pi < scene->part_count; ++pi) {
             if (!scene->parts[pi].mesh) continue;
-            if (scene->parts[pi].mesh->mat.tex && !scene->parts[pi].mesh->bbox_valid) {
-                bobc_mesh_update_bbox(scene->parts[pi].mesh);
+            if (scene->parts[pi].mesh->mat.tex) {
+                a->has_tex = true;
+                if (!scene->parts[pi].mesh->bbox_valid) {
+                    bobc_mesh_update_bbox(scene->parts[pi].mesh);
+                }
             }
             const bobc_material_t *m = &scene->parts[pi].mesh->mat;
             a->part_c1[pi] = v3(pow((double)m->color[0], 2.2), pow((double)m->color[1], 2.2), pow((double)m->color[2], 2.2));
@@ -609,6 +613,39 @@ static bobc_v3 eval_direct_brdf(
     return out;
 }
 
+static inline float eval_tex_alpha(const bobc_scene_t *scene, int part, const bobc_material_t *m, bobc_v3 p, bobc_v3 n) {
+    if (!m->tex || part < 0 || (size_t)part >= scene->part_count || !scene->parts[part].mesh) return 1.0f;
+    double u = 0.0, v = 0.0;
+    eval_triplanar_uv(scene->parts[part].mesh, p, n, &u, &v, NULL, NULL);
+    float trgb[4];
+    bobc_texture_sample_bilinear(m->tex, u, v, trgb);
+    return trgb[3];
+}
+
+static bool pt_shadow_occluded(const bobc_scene_t *scene, const pt_accel_t *acc, bobc_v3 ro, bobc_v3 rd, double max_t) {
+    if (!acc->has_tex) return pt_intersect(acc, ro, rd, max_t, true, NULL, NULL, NULL);
+    double rem = max_t;
+    bobc_v3 o = ro;
+    for (int hop = 0; hop < 8; ++hop) {
+        double ht = rem;
+        bobc_v3 hn = v3(0, 0, 1);
+        int hp = -1;
+        if (!pt_intersect(acc, o, rd, rem, false, &ht, &hn, &hp)) return false;
+        if (hp >= 0 && (size_t)hp < scene->part_count && scene->parts[hp].mesh) {
+            const bobc_material_t *hm = &scene->parts[hp].mesh->mat;
+            if (hm->tex && eval_tex_alpha(scene, hp, hm, v3_add(o, v3_mul(rd, ht)), hn) < 0.5f) {
+                double adv = ht + 2e-4;
+                if (adv >= rem) return false;
+                o = v3_add(o, v3_mul(rd, adv));
+                rem -= adv;
+                continue;
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
 static bobc_v3 trace_ray(
     const bobc_scene_t *scene, const pt_accel_t *acc, const bobc_render_opts_t *opts,
     bobc_v3 ro, bobc_v3 rd, uint32_t *rng, bool *out_hit_any,
@@ -620,6 +657,7 @@ static bobc_v3 trace_ray(
     *out_hit_any = false;
     if (out_g_alb) *out_g_alb = v3(0.5, 0.5, 0.5);
     if (out_g_nrm) *out_g_nrm = v3(0.0, 0.0, 1.0);
+    int cutout_hops = 0;
 
     for (uint32_t bounce = 0; bounce < max_b; ++bounce) {
         double t = 1e30;
@@ -650,11 +688,22 @@ static bobc_v3 trace_ray(
             radiance = v3_add(radiance, contrib);
             break;
         }
-        if (bounce == 0) *out_hit_any = true;
 
         bobc_v3 p = v3_add(ro, v3_mul(rd, t));
         bool front_face = v3_dot(rd, n) < 0.0;
         if (!front_face) n = v3_neg(n);
+
+        /* Alpha-cutout pass-through for PNG textures (leaves, fences, lace) */
+        if (hit_mesh && part >= 0 && (size_t)part < scene->part_count && scene->parts[part].mesh) {
+            const bobc_material_t *cmat = &scene->parts[part].mesh->mat;
+            if (cmat->tex && cutout_hops < 8 && eval_tex_alpha(scene, part, cmat, p, n) < 0.5f) {
+                ro = v3_add(p, v3_mul(rd, 2e-4));
+                cutout_hops++;
+                if (bounce > 0) bounce--; else { bounce = (uint32_t)-1; }
+                continue;
+            }
+        }
+        if (bounce == 0) *out_hit_any = true;
 
         bobc_v3 albedo;
         double metallic = 0.0, roughness = 0.6, trans = 0.0, ior = 1.5, clearcoat = 0.0;
@@ -715,7 +764,7 @@ static bobc_v3 trace_ray(
                 key_base.y + (rng_f(rng) - 0.5) * 0.24,
                 key_base.z + (rng_f(rng) - 0.5) * 0.16));
             if (v3_dot(n, key_dir) > 0.0) {
-                if (!pt_intersect(acc, v3_add(p, v3_mul(n, 2e-4)), key_dir, 1e15, true, NULL, NULL, NULL)) {
+                if (!pt_shadow_occluded(scene, acc, v3_add(p, v3_mul(n, 2e-4)), key_dir, 1e15)) {
                     bobc_v3 brdf = eval_direct_brdf(n, view_dir, key_dir, albedo, metallic, roughness, clearcoat, f0_diel);
                     double lstr = scene->world.has_sun ? (0.85 + 0.35 * scene->world.sun_strength) : 1.45;
                     double att = lstr * (1.0 - trans * 0.8);
@@ -746,7 +795,7 @@ static bobc_v3 trace_ray(
                 atten = lt->power / (4.0 * BOBC_PI * (d2 + 0.05));
             }
             if (v3_dot(n, ldir) > 0.0) {
-                if (!pt_intersect(acc, v3_add(p, v3_mul(n, 2e-4)), ldir, ldist - 1e-3, true, NULL, NULL, NULL)) {
+                if (!pt_shadow_occluded(scene, acc, v3_add(p, v3_mul(n, 2e-4)), ldir, ldist - 1e-3)) {
                     bobc_v3 brdf = eval_direct_brdf(n, view_dir, ldir, albedo, metallic, roughness, clearcoat, f0_diel);
                     double att = atten * (1.0 - trans * 0.8);
                     radiance.x += throughput.x * brdf.x * lt->color[0] * att;

@@ -68,6 +68,8 @@ typedef struct {
     uint32_t rec_depth;
     uint32_t loop_iters;
     bobc_status_t err;
+    bobc_drop_spec_t pending_drop;
+    bool has_pending_drop;
 } eval_t;
 
 /* Value lifecycle */
@@ -1500,8 +1502,112 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
     if (strcmp(name, "plane") == 0) {
         double sx = val_as_num(arg_get(&eff, 0, "sx", "width"), 1.0);
         double sy = val_as_num(arg_get(&eff, 1, "sy", "depth"), sx);
-        bobc_mesh_t *m = bobc_prim_plane(ev->ctx, sx, sy);
+        double t = val_as_num(arg_get(&eff, 2, "t", "thickness"), 0.0);
+        bobc_mesh_t *m = (t > 1e-6) ? bobc_prim_box(ev->ctx, sx, sy, t) : bobc_prim_plane(ev->ctx, sx, sy);
         return apply_placement(ev, m, &eff);
+    }
+    if (strcmp(name, "mesh") == 0) {
+        const val_t *vv = arg_get(&eff, 0, "verts", "vertices");
+        const val_t *fv = arg_get(&eff, 1, "faces", "tris");
+        const val_t *uvv = arg_kw(&eff, "uvs", "uv");
+        if (!vv || vv->kind != VAL_LIST || !fv || fv->kind != VAL_LIST || vv->u.list.count < 3) return val_none();
+        uint32_t nv = vv->u.list.count;
+        bobc_mesh_t *m = bobc_mesh_new(ev->ctx, nv, fv->u.list.count * 2u);
+        if (!m) return val_none();
+        for (uint32_t i = 0; i < nv; ++i) {
+            bobc_v3 p = v3(0, 0, 0);
+            val_as_v3(&vv->u.list.items[i], &p);
+            bobc_mesh_add_vert(m, p.x, p.y, p.z);
+        }
+        if (uvv && uvv->kind == VAL_LIST && uvv->u.list.count >= nv) {
+            m->uv_u = (float *)bobc_calloc(ev->ctx, nv, sizeof(float));
+            m->uv_v = (float *)bobc_calloc(ev->ctx, nv, sizeof(float));
+            if (m->uv_u && m->uv_v) {
+                for (uint32_t i = 0; i < nv; ++i) {
+                    bobc_v2 uv = { 0.0, 0.0 };
+                    val_as_v2(&uvv->u.list.items[i], &uv);
+                    m->uv_u[i] = (float)uv.x;
+                    m->uv_v[i] = (float)uv.y;
+                }
+                m->has_uvs = true;
+            }
+        }
+        for (uint32_t fi = 0; fi < fv->u.list.count; ++fi) {
+            const val_t *poly = &fv->u.list.items[fi];
+            if (poly->kind != VAL_LIST || poly->u.list.count < 3) continue;
+            uint32_t i0 = (uint32_t)val_as_num(&poly->u.list.items[0], 0.0);
+            for (uint32_t k = 1; k + 1 < poly->u.list.count; ++k) {
+                uint32_t i1 = (uint32_t)val_as_num(&poly->u.list.items[k], 0.0);
+                uint32_t i2 = (uint32_t)val_as_num(&poly->u.list.items[k + 1], 0.0);
+                if (i0 < nv && i1 < nv && i2 < nv) bobc_mesh_add_tri(m, i0, i1, i2, 0u);
+            }
+        }
+        bobc_mesh_update_bbox(m);
+        return apply_placement(ev, m, &eff);
+    }
+    if (strcmp(name, "flip") == 0) {
+        const val_t *mv = arg_get(&eff, 0, NULL, NULL);
+        if (!mv || mv->kind != VAL_MESH || !mv->u.mesh) return val_none();
+        bobc_mesh_t *c = bobc_mesh_clone(mv->u.mesh);
+        if (c) bobc_mesh_flip_winding(c);
+        return val_mesh(c);
+    }
+    if (strcmp(name, "drop") == 0) {
+        bobc_drop_spec_t sp;
+        memset(&sp, 0, sizeof(sp));
+        sp.bounce = val_as_num(arg_kw(&eff, "bounce", "restitution"), 0.2);
+        sp.friction = val_as_num(arg_kw(&eff, "friction", NULL), 0.5);
+        sp.density = val_as_num(arg_kw(&eff, "density", NULL), 1000.0);
+        sp.mass = val_as_num(arg_kw(&eff, "mass", NULL), 0.0);
+        sp.gravity = val_as_num(arg_kw(&eff, "gravity", "g"), 9.81);
+        const val_t *fl = arg_kw(&eff, "floor", NULL);
+        if (fl) { sp.floor_z = val_as_num(fl, 0.0); sp.has_floor = true; }
+        bobc_v3 spd = v3(0, 0, 0), spn = v3(0, 0, 0);
+        if (val_as_v3(arg_kw(&eff, "speed", "vel"), &spd)) { sp.speed[0] = spd.x; sp.speed[1] = spd.y; sp.speed[2] = spd.z; }
+        if (val_as_v3(arg_kw(&eff, "spin", "omega"), &spn)) { sp.spin[0] = spn.x; sp.spin[1] = spn.y; sp.spin[2] = spn.z; }
+
+        const val_t *tgt = arg_get(&eff, 0, "parts", "part");
+        if (!tgt) return val_none();
+        if (tgt->kind == VAL_STR && tgt->u.str && tgt->u.str[0]) {
+            snprintf(sp.target, sizeof(sp.target), "%s", tgt->u.str);
+            bobc_scene_add_drop(ev->scene, &sp);
+            return val_none();
+        }
+        if (tgt->kind == VAL_LIST) {
+            for (uint32_t i = 0; i < tgt->u.list.count; ++i) {
+                const val_t *it = &tgt->u.list.items[i];
+                if (it->kind == VAL_STR && it->u.str && it->u.str[0]) {
+                    snprintf(sp.target, sizeof(sp.target), "%s", it->u.str);
+                    bobc_scene_add_drop(ev->scene, &sp);
+                } else if (it->kind == VAL_MESH && it->u.mesh) {
+                    for (uint32_t vi = ev->var_count; vi > 0; --vi) {
+                        if (ev->vars[vi - 1].val.kind == VAL_MESH && ev->vars[vi - 1].val.u.mesh == it->u.mesh) {
+                            snprintf(sp.target, sizeof(sp.target), "%s", ev->vars[vi - 1].name);
+                            bobc_scene_add_drop(ev->scene, &sp);
+                            break;
+                        }
+                    }
+                }
+            }
+            return val_none();
+        }
+        if (tgt->kind == VAL_MESH && tgt->u.mesh) {
+            bool bound = false;
+            for (uint32_t vi = ev->var_count; vi > 0; --vi) {
+                if (ev->vars[vi - 1].val.kind == VAL_MESH && ev->vars[vi - 1].val.u.mesh == tgt->u.mesh) {
+                    snprintf(sp.target, sizeof(sp.target), "%s", ev->vars[vi - 1].name);
+                    bobc_scene_add_drop(ev->scene, &sp);
+                    bound = true;
+                    break;
+                }
+            }
+            if (!bound) {
+                ev->pending_drop = sp;
+                ev->has_pending_drop = true;
+            }
+            return val_mesh(bobc_mesh_retain(tgt->u.mesh));
+        }
+        return val_none();
     }
     if (strcmp(name, "extrude2d") == 0) {
         bobc_sketch2d_t *sk = val_to_sketch(ev->ctx, arg_get(&eff, 0, NULL, NULL));
@@ -2958,6 +3064,7 @@ bobc_status_t bobc_lang_eval_doc(
                 eval_fail(&ev, BOBC_ERR_ASSERT, s->line, s->col, msg, NULL);
             }
         } else if (s->kind == AST_STMT_ASSIGN) {
+            ev.has_pending_drop = false;
             val_t v = eval_expr(&ev, s->u.assign.expr);
             double st_ms = BOBC_NOW_MS() - st_t0;
             if (ev.err == BOBC_OK) {
@@ -2970,8 +3077,14 @@ bobc_status_t bobc_lang_eval_doc(
                 }
                 env_set(&ev, s->u.assign.name, v, is_pub && (v.kind == VAL_MESH || has_mesh_list));
                 if (ev.var_count > 0) ev.vars[ev.var_count - 1].eval_ms = st_ms;
+                if (ev.has_pending_drop) {
+                    snprintf(ev.pending_drop.target, sizeof(ev.pending_drop.target), "%s", s->u.assign.name);
+                    bobc_scene_add_drop(scene, &ev.pending_drop);
+                    ev.has_pending_drop = false;
+                }
             } else {
                 val_free(ctx, &v);
+                ev.has_pending_drop = false;
             }
         } else if (s->kind == AST_STMT_EXPR) {
             val_t v = eval_expr(&ev, s->u.expr_s.expr);
@@ -3002,6 +3115,11 @@ bobc_status_t bobc_lang_eval_doc(
                     bobc_scene_set_part(scene, ev.vars[i].name, ev.vars[i].val.u.mesh, ev.vars[i].eval_ms);
                 }
             }
+        }
+        if (scene->drop_count > 0) {
+            double sim_t = (opts && opts->time_sec > 0.0) ? opts->time_sec : 0.0;
+            bool settle_still = (scene->anim_frames <= 1u && sim_t <= 0.0);
+            bobc_scene_solve_physics(scene, sim_t, settle_still);
         }
     }
 

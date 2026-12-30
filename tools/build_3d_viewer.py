@@ -191,6 +191,7 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
       <div class="row">
         <button data-model="mac" class="mbtn active">Mac Studio (Foto-3D)</button>
         <button data-model="relief" class="mbtn">Foto → 3D Relief</button>
+        <button data-model="apples" class="mbtn">Fizik: 45 Elma</button>
         <button data-model="villa" class="mbtn">Modern Villa</button>
         <button data-model="cabin" class="mbtn">A-Frame Dağ Evi</button>
         <button data-model="farm" class="mbtn">Farm Oyunu Paketi</button>
@@ -679,6 +680,7 @@ def main() -> None:
     scenes = {
         "mac":    parse_glb_scene(ART_DIR / "mac_studio_photo3d.glb", min_parts=20),
         "relief": parse_glb_scene(ART_DIR / "mac_photo_relief.glb", min_parts=2),
+        "apples": parse_glb_scene(ART_DIR / "physics_falling_apples.glb", min_parts=40),
         "villa":  parse_glb_scene(ART_DIR / "modern_villa.glb", min_parts=25),
         "cabin":  parse_glb_scene(ART_DIR / "aframe_cabin.glb", min_parts=12),
         "farm":   parse_glb_scene(ART_DIR / "farm_game_pack.glb", min_parts=25),

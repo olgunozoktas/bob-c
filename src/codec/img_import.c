@@ -495,6 +495,332 @@ static bool decode_bmp(bobc_ctx_t *ctx, const uint8_t *data, size_t len,
     return true;
 }
 
+/* ---------------- Pure-C23 Zero-Dependency Baseline JPEG Decoder (ITU-T T.81) ---------------- */
+
+typedef struct {
+    uint8_t bits[16];
+    uint8_t syms[256];
+    int32_t mincode[17];
+    int32_t maxcode[17];
+    int32_t valptr[17];
+    bool valid;
+} jpg_huff_t;
+
+typedef struct {
+    const uint8_t *buf;
+    size_t len;
+    size_t pos;
+    uint32_t bitbuf;
+    int bitcnt;
+    bool eof;
+} jpg_bs_t;
+
+static void jpg_huff_build(jpg_huff_t *h) {
+    int32_t code = 0, k = 0;
+    for (int l = 1; l <= 16; ++l) {
+        if (h->bits[l - 1] == 0) {
+            h->mincode[l] = 0;
+            h->maxcode[l] = -1;
+            h->valptr[l] = 0;
+        } else {
+            h->valptr[l] = k;
+            h->mincode[l] = code;
+            code += (int32_t)h->bits[l - 1] - 1;
+            h->maxcode[l] = code;
+            k += (int32_t)h->bits[l - 1];
+            code++;
+        }
+        code <<= 1;
+    }
+    h->valid = true;
+}
+
+static inline int jpg_get_bit(jpg_bs_t *bs) {
+    if (bs->bitcnt == 0) {
+        if (bs->pos >= bs->len) { bs->eof = true; return 0; }
+        uint8_t b = bs->buf[bs->pos++];
+        if (b == 0xFFu) {
+            while (bs->pos < bs->len && bs->buf[bs->pos] == 0xFFu) bs->pos++;
+            if (bs->pos >= bs->len) { bs->eof = true; return 0; }
+            uint8_t nxt = bs->buf[bs->pos++];
+            if (nxt != 0x00u) {
+                /* Marker hit during scan (e.g. RST or EOI); rewind before marker */
+                bs->pos -= 2;
+                bs->eof = true;
+                return 0;
+            }
+        }
+        bs->bitbuf = b;
+        bs->bitcnt = 8;
+    }
+    bs->bitcnt--;
+    return (int)((bs->bitbuf >> bs->bitcnt) & 1u);
+}
+
+static inline int32_t jpg_get_bits(jpg_bs_t *bs, int n) {
+    int32_t v = 0;
+    for (int i = 0; i < n; ++i) v = (v << 1) | jpg_get_bit(bs);
+    return v;
+}
+
+static inline int32_t jpg_extend(int32_t v, int t) {
+    if (t <= 0) return 0;
+    int32_t vt = 1 << (t - 1);
+    return (v < vt) ? (v - (1 << t) + 1) : v;
+}
+
+static int jpg_huff_dec(jpg_bs_t *bs, const jpg_huff_t *h) {
+    if (!h->valid) return -1;
+    int32_t code = 0;
+    for (int l = 1; l <= 16; ++l) {
+        code = (code << 1) | jpg_get_bit(bs);
+        if (bs->eof) return -1;
+        if (h->maxcode[l] >= 0 && code <= h->maxcode[l]) {
+            int idx = h->valptr[l] + (code - h->mincode[l]);
+            return (idx >= 0 && idx < 256) ? (int)h->syms[idx] : -1;
+        }
+    }
+    return -1;
+}
+
+static void jpg_idct8x8(const int32_t coeff[64], const double cos_t[8][8], uint8_t out[64]) {
+    double tmp[64];
+    for (int y = 0; y < 8; ++y) {
+        for (int x = 0; x < 8; ++x) {
+            double s = 0.0;
+            for (int u = 0; u < 8; ++u) {
+                int32_t c = coeff[y * 8 + u];
+                if (c) s += (double)c * cos_t[u][x];
+            }
+            tmp[y * 8 + x] = s;
+        }
+    }
+    for (int x = 0; x < 8; ++x) {
+        for (int y = 0; y < 8; ++y) {
+            double s = 0.0;
+            for (int v = 0; v < 8; ++v) s += tmp[v * 8 + x] * cos_t[v][y];
+            int val = (int)floor(s * 0.25 + 128.5);
+            if (val < 0) val = 0; else if (val > 255) val = 255;
+            out[y * 8 + x] = (uint8_t)val;
+        }
+    }
+}
+
+static bool decode_jpeg(bobc_ctx_t *ctx, const uint8_t *data, size_t len, uint32_t *out_w, uint32_t *out_h, uint8_t **out_rgba) {
+    if (len < 16 || data[0] != 0xFFu || data[1] != 0xD8u) return false;
+    static const uint8_t zigzag[64] = {
+         0,  1,  8, 16,  9,  2,  3, 10,
+        17, 24, 32, 25, 18, 11,  4,  5,
+        12, 19, 26, 33, 40, 48, 41, 34,
+        27, 20, 13,  6,  7, 14, 21, 28,
+        35, 42, 49, 56, 57, 50, 43, 36,
+        29, 22, 15, 23, 30, 37, 44, 51,
+        58, 59, 52, 45, 38, 31, 39, 46,
+        53, 60, 61, 54, 47, 55, 62, 63
+    };
+    uint16_t qt[4][64];
+    bool qt_ok[4] = { false, false, false, false };
+    jpg_huff_t dc_h[4], ac_h[4];
+    memset(qt, 0, sizeof(qt));
+    memset(dc_h, 0, sizeof(dc_h));
+    memset(ac_h, 0, sizeof(ac_h));
+
+    uint32_t w = 0, h = 0;
+    int ncomp = 0;
+    struct { uint8_t id, hs, vs, qid, td, ta; } comp[4];
+    memset(comp, 0, sizeof(comp));
+    uint16_t restart_iv = 0;
+
+    size_t pos = 2;
+    size_t scan_pos = 0;
+    while (pos + 2 <= len) {
+        if (data[pos] != 0xFFu) { pos++; continue; }
+        while (pos < len && data[pos] == 0xFFu) pos++;
+        if (pos >= len) break;
+        uint8_t marker = data[pos++];
+        if (marker == 0xD9u) break; /* EOI */
+        if (marker == 0xD8u || (marker >= 0xD0u && marker <= 0xD7u) || marker == 0x01u) continue;
+        if (pos + 2 > len) return false;
+        uint16_t seglen = (uint16_t)((data[pos] << 8) | data[pos + 1]);
+        if (seglen < 2 || pos + seglen > len) return false;
+        const uint8_t *seg = data + pos + 2;
+        size_t slen = (size_t)seglen - 2u;
+        pos += seglen;
+
+        if (marker == 0xDBu) { /* DQT */
+            size_t sp = 0;
+            while (sp < slen) {
+                uint8_t pq_tq = seg[sp++];
+                int pq = pq_tq >> 4, tq = pq_tq & 15;
+                if (tq > 3) return false;
+                if (pq == 0) {
+                    if (sp + 64 > slen) return false;
+                    for (int i = 0; i < 64; ++i) qt[tq][i] = seg[sp++];
+                } else {
+                    if (sp + 128 > slen) return false;
+                    for (int i = 0; i < 64; ++i) { qt[tq][i] = (uint16_t)((seg[sp] << 8) | seg[sp + 1]); sp += 2; }
+                }
+                qt_ok[tq] = true;
+            }
+        } else if (marker == 0xC0u) { /* SOF0 Baseline DCT */
+            if (slen < 6 || seg[0] != 8) return false;
+            h = (uint32_t)((seg[1] << 8) | seg[2]);
+            w = (uint32_t)((seg[3] << 8) | seg[4]);
+            ncomp = seg[5];
+            if (w == 0 || h == 0 || w > 4096 || h > 4096 || (ncomp != 1 && ncomp != 3)) return false;
+            if (slen < (size_t)(6 + ncomp * 3)) return false;
+            for (int c = 0; c < ncomp; ++c) {
+                comp[c].id = seg[6 + c*3 + 0];
+                comp[c].hs = (uint8_t)(seg[6 + c*3 + 1] >> 4);
+                comp[c].vs = (uint8_t)(seg[6 + c*3 + 1] & 15);
+                comp[c].qid = seg[6 + c*3 + 2];
+                if (comp[c].hs == 0 || comp[c].hs > 2 || comp[c].vs == 0 || comp[c].vs > 2 || comp[c].qid > 3) return false;
+            }
+        } else if (marker == 0xC4u) { /* DHT */
+            size_t sp = 0;
+            while (sp + 17 <= slen) {
+                uint8_t tc_th = seg[sp++];
+                int tc = tc_th >> 4, th = tc_th & 15;
+                if (tc > 1 || th > 3) return false;
+                jpg_huff_t *ht = (tc == 0) ? &dc_h[th] : &ac_h[th];
+                int sum = 0;
+                for (int i = 0; i < 16; ++i) { ht->bits[i] = seg[sp++]; sum += ht->bits[i]; }
+                if (sum > 256 || sp + (size_t)sum > slen) return false;
+                memcpy(ht->syms, seg + sp, (size_t)sum);
+                sp += (size_t)sum;
+                jpg_huff_build(ht);
+            }
+        } else if (marker == 0xDDu) { /* DRI */
+            if (slen >= 2) restart_iv = (uint16_t)((seg[0] << 8) | seg[1]);
+        } else if (marker == 0xDAu) { /* SOS */
+            if (w == 0 || h == 0 || slen < (size_t)(1 + ncomp * 2 + 3)) return false;
+            int ns = seg[0];
+            if (ns != ncomp) return false;
+            for (int i = 0; i < ns; ++i) {
+                uint8_t cid = seg[1 + i*2];
+                uint8_t td_ta = seg[2 + i*2];
+                for (int c = 0; c < ncomp; ++c) {
+                    if (comp[c].id == cid) {
+                        comp[c].td = (uint8_t)(td_ta >> 4);
+                        comp[c].ta = (uint8_t)(td_ta & 15);
+                    }
+                }
+            }
+            scan_pos = pos;
+            break;
+        }
+    }
+    if (scan_pos == 0 || w == 0 || h == 0) return false;
+    for (int c = 0; c < ncomp; ++c) {
+        if (!qt_ok[comp[c].qid] || comp[c].td > 3 || comp[c].ta > 3) return false;
+    }
+
+    uint8_t *rgba = (uint8_t *)bobc_alloc(ctx, (size_t)w * (size_t)h * 4u);
+    if (!rgba) return false;
+
+    double cos_t[8][8];
+    for (int u = 0; u < 8; ++u) {
+        double cu = (u == 0) ? (1.0 / sqrt(2.0)) : 1.0;
+        for (int x = 0; x < 8; ++x) cos_t[u][x] = cu * cos(((2.0 * x + 1.0) * u * BOBC_PI) / 16.0);
+    }
+
+    int max_hs = 1, max_vs = 1;
+    for (int c = 0; c < ncomp; ++c) {
+        if (comp[c].hs > max_hs) max_hs = comp[c].hs;
+        if (comp[c].vs > max_vs) max_vs = comp[c].vs;
+    }
+    uint32_t mcu_w = (uint32_t)(max_hs * 8);
+    uint32_t mcu_h = (uint32_t)(max_vs * 8);
+    uint32_t mcus_x = (w + mcu_w - 1u) / mcu_w;
+    uint32_t mcus_y = (h + mcu_h - 1u) / mcu_h;
+
+    jpg_bs_t bs = { data, len, scan_pos, 0, 0, false };
+    int32_t dc_pred[4] = { 0, 0, 0, 0 };
+    uint32_t mcu_cnt = 0;
+    uint8_t blk[3][4][64];
+
+    for (uint32_t my = 0; my < mcus_y; ++my) {
+        for (uint32_t mx = 0; mx < mcus_x; ++mx) {
+            if (restart_iv > 0 && mcu_cnt > 0 && (mcu_cnt % restart_iv) == 0) {
+                bs.bitcnt = 0;
+                bs.eof = false;
+                if (bs.pos + 2 <= bs.len && bs.buf[bs.pos] == 0xFFu &&
+                    bs.buf[bs.pos + 1] >= 0xD0u && bs.buf[bs.pos + 1] <= 0xD7u) {
+                    bs.pos += 2;
+                }
+                dc_pred[0] = dc_pred[1] = dc_pred[2] = 0;
+            }
+            for (int c = 0; c < ncomp; ++c) {
+                int nb = (int)comp[c].hs * (int)comp[c].vs;
+                for (int bi = 0; bi < nb; ++bi) {
+                    int32_t coeff[64];
+                    memset(coeff, 0, sizeof(coeff));
+                    int s = jpg_huff_dec(&bs, &dc_h[comp[c].td]);
+                    if (s < 0 || s > 15) { bobc_free(ctx, rgba, (size_t)w * (size_t)h * 4u); return false; }
+                    int32_t diff = s > 0 ? jpg_extend(jpg_get_bits(&bs, s), s) : 0;
+                    dc_pred[c] += diff;
+                    coeff[0] = dc_pred[c] * (int32_t)qt[comp[c].qid][0];
+                    for (int k = 1; k < 64; ) {
+                        int rs = jpg_huff_dec(&bs, &ac_h[comp[c].ta]);
+                        if (rs < 0) { bobc_free(ctx, rgba, (size_t)w * (size_t)h * 4u); return false; }
+                        int run = rs >> 4, sz = rs & 15;
+                        if (sz == 0) {
+                            if (run == 15) { k += 16; continue; }
+                            break; /* EOB */
+                        }
+                        k += run;
+                        if (k >= 64) break;
+                        int32_t acv = jpg_extend(jpg_get_bits(&bs, sz), sz);
+                        coeff[zigzag[k]] = acv * (int32_t)qt[comp[c].qid][k];
+                        k++;
+                    }
+                    jpg_idct8x8(coeff, cos_t, blk[c][bi]);
+                }
+            }
+            mcu_cnt++;
+
+            for (uint32_t py = 0; py < mcu_h; ++py) {
+                uint32_t gy = my * mcu_h + py;
+                if (gy >= h) break;
+                for (uint32_t px = 0; px < mcu_w; ++px) {
+                    uint32_t gx = mx * mcu_w + px;
+                    if (gx >= w) break;
+                    uint8_t *dst = rgba + ((size_t)gy * w + gx) * 4u;
+                    if (ncomp == 1) {
+                        uint8_t yv = blk[0][0][py * 8u + px];
+                        dst[0] = dst[1] = dst[2] = yv; dst[3] = 255u;
+                    } else {
+                        uint32_t yx = (px * comp[0].hs) / (uint32_t)max_hs;
+                        uint32_t yy = (py * comp[0].vs) / (uint32_t)max_vs;
+                        uint32_t bx0 = (yy / 8u) * comp[0].hs + (yx / 8u);
+                        double Y = (double)blk[0][bx0][(yy & 7u) * 8u + (yx & 7u)];
+
+                        uint32_t cx1 = (px * comp[1].hs) / (uint32_t)max_hs;
+                        uint32_t cy1 = (py * comp[1].vs) / (uint32_t)max_vs;
+                        uint32_t bx1 = (cy1 / 8u) * comp[1].hs + (cx1 / 8u);
+                        double Cb = (double)blk[1][bx1][(cy1 & 7u) * 8u + (cx1 & 7u)] - 128.0;
+
+                        uint32_t cx2 = (px * comp[2].hs) / (uint32_t)max_hs;
+                        uint32_t cy2 = (py * comp[2].vs) / (uint32_t)max_vs;
+                        uint32_t bx2 = (cy2 / 8u) * comp[2].hs + (cx2 / 8u);
+                        double Cr = (double)blk[2][bx2][(cy2 & 7u) * 8u + (cx2 & 7u)] - 128.0;
+
+                        int r = (int)floor(Y + 1.402 * Cr + 0.5);
+                        int g = (int)floor(Y - 0.344136 * Cb - 0.714136 * Cr + 0.5);
+                        int b = (int)floor(Y + 1.772 * Cb + 0.5);
+                        dst[0] = (uint8_t)(r < 0 ? 0 : (r > 255 ? 255 : r));
+                        dst[1] = (uint8_t)(g < 0 ? 0 : (g > 255 ? 255 : g));
+                        dst[2] = (uint8_t)(b < 0 ? 0 : (b > 255 ? 255 : b));
+                        dst[3] = 255u;
+                    }
+                }
+            }
+        }
+    }
+    *out_w = w; *out_h = h; *out_rgba = rgba;
+    return true;
+}
+
 /* ---------------- Context-Interned Texture Lifecycle ---------------- */
 
 void bobc_textures_clear(bobc_ctx_t *ctx) {
@@ -532,8 +858,10 @@ bobc_texture_t *bobc_texture_decode_bytes(bobc_ctx_t *ctx, const uint8_t *data, 
     uint32_t w = 0, ht = 0;
     uint8_t *rgba = NULL;
     bool is_png = (len >= 8 && data[0] == 137 && data[1] == 'P' && data[2] == 'N' && data[3] == 'G');
+    bool is_jpg = (len >= 16 && data[0] == 0xFFu && data[1] == 0xD8u);
     bool ok = false;
     if (is_png) ok = decode_png(ctx, data, len, &w, &ht, &rgba);
+    else if (is_jpg) ok = decode_jpeg(ctx, data, len, &w, &ht, &rgba);
     else if (data[0] == 'P' && (data[1] == '5' || data[1] == '6')) ok = decode_pnm(ctx, data, len, &w, &ht, &rgba);
     else if (data[0] == 'B' && data[1] == 'M') ok = decode_bmp(ctx, data, len, &w, &ht, &rgba);
     if (!ok || !rgba) return NULL;
@@ -546,7 +874,8 @@ bobc_texture_t *bobc_texture_decode_bytes(bobc_ctx_t *ctx, const uint8_t *data, 
     t->height = ht;
     t->rgba = rgba;
     t->hash = h;
-    if (is_png) {
+    t->is_jpeg = is_jpg;
+    if (is_png || is_jpg) {
         t->png_bytes = (uint8_t *)bobc_alloc(ctx, len);
         if (t->png_bytes) {
             memcpy(t->png_bytes, data, len);

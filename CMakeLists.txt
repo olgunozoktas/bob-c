@@ -35,6 +35,7 @@ set(BOBC_CORE_SOURCES
     src/geom/modifiers.c
     src/geom/queries.c
     src/anim/anim.c
+    src/anim/physics.c
     src/lang/lexer.c
     src/lang/parser.c
     src/lang/eval.c

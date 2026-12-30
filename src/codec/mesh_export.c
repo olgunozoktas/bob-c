@@ -410,7 +410,8 @@ static bobc_status_t export_glb(
             if (!bobc_buf_append(&bin, m->mat.tex->png_bytes, m->mat.tex->png_len)) { st = BOBC_ERR_OOM; goto cleanup; }
             while (bin.len & 3u) { uint8_t z0 = 0; if (!bobc_buf_append(&bin, &z0, 1)) { st = BOBC_ERR_OOM; goto cleanup; } }
             uint32_t img_bv = bv_idx + 4u;
-            snprintf(tmp, sizeof(tmp), ",{\"bufferView\":%u,\"mimeType\":\"image/png\"}", img_bv);
+            snprintf(tmp, sizeof(tmp), ",{\"bufferView\":%u,\"mimeType\":\"%s\"}",
+                     img_bv, m->mat.tex->is_jpeg ? "image/jpeg" : "image/png");
             if (!bobc_buf_append(&imgs_json, tex_emitted ? tmp : tmp + 1, strlen(tex_emitted ? tmp : tmp + 1))) { st = BOBC_ERR_OOM; goto cleanup; }
             snprintf(tmp, sizeof(tmp), ",{\"source\":%u}", tex_emitted);
             if (!bobc_buf_append(&texs_json, tex_emitted ? tmp : tmp + 1, strlen(tex_emitted ? tmp : tmp + 1))) { st = BOBC_ERR_OOM; goto cleanup; }

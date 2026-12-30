@@ -340,6 +340,73 @@ def chart_pbr_render(pr: dict) -> str:
     )
 
 
+def chart_bob_v14(v14: dict) -> str:
+    phys = v14["physics"]
+    mod = v14["modeling"]
+    pbr = v14["pbr_24spp"]
+    w, h = 860, 470
+    x0, bw = 275, 340
+    parts = []
+
+    parts.append('<text x="28" y="80" fill="#38bdf8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="700">A. 6-DOF Rigid-Body Physics drop() — Bob-C Wave 11 vs Bob v1.4 (ms P50, Lower is Better)</text>')
+    y = 94
+    max_p = max(phys[k][e]["p50_ms"] for k in phys for e in ("bobc_static", "bob_v14")) * 1.06
+    for pk, plbl in [
+        ("falling_apples_still", "45 Apples into Ceramic Bowl"),
+        ("dominoes_ring",        "52 Dominoes Ring + Ball"),
+        ("wrecking_ball_60",     "60-Brick Wall + Steel Ball"),
+    ]:
+        if pk not in phys:
+            continue
+        c = phys[pk]["bobc_static"]
+        b = phys[pk]["bob_v14"]
+        spd = b["p50_ms"] / max(0.01, c["p50_ms"])
+        parts.append(f'<text x="28" y="{y + 10}" fill="#94a3b8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11.5" font-weight="700">{plbl}</text>')
+        y += 16
+        for label, d, fill, extra in [
+            ("Bob-C Wave 11 Static (musl)", c, "url(#g_emerald)", f"  ({spd:.1f}x faster!)"),
+            ("Bob v1.4 Official (musl)",    b, "url(#g_amber)",   ""),
+        ]:
+            bar_w = max(8.0, (d["p50_ms"] / max_p) * bw)
+            note = f'{d["p50_ms"]:.1f} ms  |  {d["peak_rss_mib"]:.2f} MiB{extra}'
+            parts.append(f'<text x="28" y="{y + 12}" fill="#e2e8f0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11.5" font-weight="600">{label}</text>')
+            parts.append(f'<rect x="{x0}" y="{y}" width="{bw}" height="15" rx="4" fill="#1e293b"/>')
+            parts.append(f'<rect x="{x0}" y="{y}" width="{bar_w:.1f}" height="15" rx="4" fill="{fill}"/>')
+            parts.append(f'<text x="{x0 + bar_w + 8:.1f}" y="{y + 11.5}" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, monospace" font-size="10.8" font-weight="600">{note}</text>')
+            y += 19
+        y += 8
+
+    parts.append(f'<line x1="28" y1="{y}" x2="832" y2="{y}" stroke="#1e293b" stroke-width="1"/>')
+    y += 18
+    parts.append(f'<text x="28" y="{y}" fill="#38bdf8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="700">B. Head-to-Head Summary: Bob-C Wave 11 vs Bob v1.4 (Speedup Factor — Higher is Better)</text>')
+    y += 14
+    summary_rows = [
+        ("CSG plate_160cuts (160 holes, g=160)", mod["plate_160cuts"]["bob_v14"]["p50_ms"] / mod["plate_160cuts"]["bobc_static"]["p50_ms"], "url(#g_emerald)",
+         f'{mod["plate_160cuts"]["bobc_static"]["p50_ms"]:.2f} ms vs {mod["plate_160cuts"]["bob_v14"]["p50_ms"]:.2f} ms (2.45x less RAM)'),
+        ("Fast Render 640x360 (Mac Studio)", v14["fast_640x360"]["mac_studio_desk"]["bob_v14"]["p50_ms"] / v14["fast_640x360"]["mac_studio_desk"]["bobc_static"]["p50_ms"], "url(#g_blue)",
+         f'{v14["fast_640x360"]["mac_studio_desk"]["bobc_static"]["p50_ms"]:.1f} ms vs {v14["fast_640x360"]["mac_studio_desk"]["bob_v14"]["p50_ms"]:.1f} ms (14.8x less RAM)'),
+        ("PBR Path Trace 24spp (Farm Pack)", pbr["farm_game_pack"]["bob_v14"]["p50_ms"] / pbr["farm_game_pack"]["bobc_static"]["p50_ms"], "url(#g_purple)",
+         f'{pbr["farm_game_pack"]["bobc_static"]["p50_ms"]:.0f} ms vs {pbr["farm_game_pack"]["bob_v14"]["p50_ms"]:.0f} ms (1.79x less RAM)'),
+        ("Binary Size (Static musl CLI)", v14["binary_bytes"]["bob_v14"] / v14["binary_bytes"]["bobc_static"], "url(#g_amber)",
+         f'{v14["binary_bytes"]["bobc_static"]//1024} KB vs {v14["binary_bytes"]["bob_v14"]//1024} KB (incl. MCP+REST+Img23D)'),
+    ]
+    max_s = max(r[1] for r in summary_rows) * 1.12
+    for lbl, val, fl, note in summary_rows:
+        bar_w = max(14.0, (val / max_s) * 260.0)
+        parts.append(f'<text x="28" y="{y + 14}" fill="#e2e8f0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11.5" font-weight="600">{lbl}</text>')
+        parts.append(f'<rect x="{x0}" y="{y}" width="260" height="18" rx="5" fill="#1e293b"/>')
+        parts.append(f'<rect x="{x0}" y="{y}" width="{bar_w:.1f}" height="18" rx="5" fill="{fl}"/>')
+        parts.append(f'<text x="{x0 + bar_w + 8:.1f}" y="{y + 13}" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, monospace" font-size="10.8" font-weight="600">{val:.2f}x  ·  {note}</text>')
+        y += 24
+    parts.append(f'<text x="28" y="{h - 14}" fill="#94a3b8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10.8">Both Bob-C Wave 11 &amp; Bob v1.4 (2026-12-30) benchmarked via Cold CLI + exact wait4(2) Peak RSS on identical .pipe scripts.</text>')
+    return svg_wrap(
+        w, h,
+        "Bob-C Wave 11 vs Bob v1.4 (Latest Release): Physics, Modeling, PBR &amp; Footprint",
+        "Zero-dep ISO C23: 6-DOF drop() physics, Baseline JPEG, PNG alpha-cutout, flip()/mesh(), 366 KB WASM",
+        "\n  ".join(parts),
+    )
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     bench = json.loads((RES / "benchmark_results.json").read_text())
@@ -360,6 +427,10 @@ def main() -> None:
     if pr_path.is_file():
         pr = json.loads(pr_path.read_text())
         (OUT / "bench_pbr_render.svg").write_text(chart_pbr_render(pr))
+    v14_path = RES / "bob_v14_comparison.json"
+    if v14_path.is_file():
+        v14 = json.loads(v14_path.read_text())
+        (OUT / "bench_bob_v14.svg").write_text(chart_bob_v14(v14))
     print("[generate_charts] Wrote SVG charts to docs/assets/")
 
 

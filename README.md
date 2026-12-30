@@ -39,6 +39,8 @@ All 4 scenes below are written in pure `.pipe` code, evaluated in **2–8 ms** w
 
 Generated deterministically via [`bench/generate_charts.py`](bench/generate_charts.py) from raw 20-trial paired benchmark JSON against pinned **Bob v1.3.3** (`Bndrwe/bob`) and **Sculta v0.6.0** (`wrong-nebula/sculta`) — full report in [`bench/BENCHMARK_REPORT.md`](bench/BENCHMARK_REPORT.md):
 
+![Bob-C Wave 11 vs Bob v1.4 Physics, Modeling & PBR Benchmark](docs/assets/bench_bob_v14.svg)
+
 ![Bob-C Modeling Performance vs Bob v1.3.3 and Sculta v0.6.0](docs/assets/bench_speed_geomean.svg)
 
 ![Real-World 3D Scenes Benchmark: Mac Studio, Modern Villa, A-Frame Cabin & Farm Game Pack](docs/assets/bench_realworld_scenes.svg)

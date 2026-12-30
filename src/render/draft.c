@@ -241,7 +241,6 @@ static void render_viewport(
                         rgba[idx * 4 + 2] = (uint8_t)(cb_u8 * a + rgba[idx * 4 + 2] * ia_f);
                         rgba[idx * 4 + 3] = 255u;
                     } else {
-                        zbuf[idx] = z;
                         if (m->mat.tex) {
                             double ia_z = (az > 1e-4f) ? (double)l0 / (double)az : (double)l0;
                             double ib_z = (bz > 1e-4f) ? (double)l1 / (double)bz : (double)l1;
@@ -268,12 +267,15 @@ static void render_viewport(
                             }
                             float trgb[4];
                             bobc_texture_sample_bilinear(m->mat.tex, tu, tv, trgb);
+                            if (trgb[3] < 0.5f) continue;
+                            zbuf[idx] = z;
                             float shade = (m->mat.emission > 0.0f) ? 1.0f : (0.28f + 0.72f * diff_l);
                             rgba[idx * 4 + 0] = f2u8(trgb[0] * base_r * shade);
                             rgba[idx * 4 + 1] = f2u8(trgb[1] * base_g * shade);
                             rgba[idx * 4 + 2] = f2u8(trgb[2] * base_b * shade);
                             rgba[idx * 4 + 3] = 255u;
                         } else {
+                            zbuf[idx] = z;
                             rgba[idx * 4 + 0] = cr;
                             rgba[idx * 4 + 1] = cg;
                             rgba[idx * 4 + 2] = cb_u8;

@@ -15,10 +15,15 @@ void bobc_material_default(bobc_material_t *m) {
     m->is_set = false;
 }
 
+static bool is_mat_word_ch(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+}
+
 static bool str_contains_ci(const char *hay, const char *needle) {
     size_t nlen = strlen(needle);
     if (nlen == 0) return true;
     for (const char *p = hay; *p; ++p) {
+        if (p > hay && is_mat_word_ch(p[-1])) continue;
         size_t i = 0;
         while (i < nlen && p[i]) {
             char a = p[i], b = needle[i];
@@ -27,7 +32,7 @@ static bool str_contains_ci(const char *hay, const char *needle) {
             if (a != b) break;
             ++i;
         }
-        if (i == nlen) return true;
+        if (i == nlen && !is_mat_word_ch(p[i])) return true;
     }
     return false;
 }

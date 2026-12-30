@@ -31,6 +31,7 @@ void bobc_scene_destroy(bobc_scene_t *s) {
     }
     if (s->parts) bobc_free(ctx, s->parts, s->part_cap * sizeof(bobc_scene_part_t));
     if (s->lights) bobc_free(ctx, s->lights, s->light_cap * sizeof(bobc_light_t));
+    if (s->drops) bobc_free(ctx, s->drops, s->drop_cap * sizeof(bobc_drop_spec_t));
     for (size_t i = 0; i < s->warning_count; ++i) {
         bobc_free(ctx, s->warnings[i], strlen(s->warnings[i]) + 1);
     }
@@ -40,6 +41,20 @@ void bobc_scene_destroy(bobc_scene_t *s) {
     }
     if (s->logs) bobc_free(ctx, s->logs, s->log_count * sizeof(char *));
     bobc_free(ctx, s, sizeof(bobc_scene_t));
+}
+
+bool bobc_scene_add_drop(bobc_scene_t *s, const bobc_drop_spec_t *spec) {
+    if (!s || !spec || !spec->target[0]) return false;
+    if (s->drop_count == s->drop_cap) {
+        size_t ncap = s->drop_cap ? s->drop_cap * 2u : 8u;
+        bobc_drop_spec_t *nd = (bobc_drop_spec_t *)bobc_realloc(
+            s->ctx, s->drops, s->drop_cap * sizeof(bobc_drop_spec_t), ncap * sizeof(bobc_drop_spec_t));
+        if (!nd) return false;
+        s->drops = nd;
+        s->drop_cap = ncap;
+    }
+    s->drops[s->drop_count++] = *spec;
+    return true;
 }
 
 bool bobc_scene_add_warning(bobc_scene_t *s, const char *msg) {

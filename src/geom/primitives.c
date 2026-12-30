@@ -309,7 +309,7 @@ bobc_mesh_t *bobc_prim_pipe(bobc_ctx_t *ctx, double ro, double ri, double h, int
 }
 
 bobc_mesh_t *bobc_prim_plane(bobc_ctx_t *ctx, double sx, double sy) {
-    /* Thin closed slab or single double-sided quad? Bob's plane is a thin flat quad */
+    /* Zero-thickness double-sided card with normalized [0..1] UVs (leaf/fence/decal card) */
     double hx = 0.5 * fabs(sx), hy = 0.5 * fabs(sy);
     bobc_mesh_t *m = bobc_mesh_new(ctx, 4, 2);
     if (!m) return NULL;
@@ -317,6 +317,15 @@ bobc_mesh_t *bobc_prim_plane(bobc_ctx_t *ctx, double sx, double sy) {
     bobc_mesh_add_vert(m,  hx, -hy, 0.0);
     bobc_mesh_add_vert(m,  hx,  hy, 0.0);
     bobc_mesh_add_vert(m, -hx,  hy, 0.0);
+    m->uv_u = (float *)bobc_calloc(ctx, 4u, sizeof(float));
+    m->uv_v = (float *)bobc_calloc(ctx, 4u, sizeof(float));
+    if (m->uv_u && m->uv_v) {
+        m->uv_u[0] = 0.0f; m->uv_v[0] = 1.0f;
+        m->uv_u[1] = 1.0f; m->uv_v[1] = 1.0f;
+        m->uv_u[2] = 1.0f; m->uv_v[2] = 0.0f;
+        m->uv_u[3] = 0.0f; m->uv_v[3] = 0.0f;
+        m->has_uvs = true;
+    }
     bobc_mesh_add_quad(m, 0, 1, 2, 3, 1u);
     bobc_mesh_update_bbox(m);
     return m;

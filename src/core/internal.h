@@ -158,8 +158,9 @@ struct bobc_texture {
     uint32_t width;
     uint32_t height;
     uint8_t *rgba;       /* width * height * 4 bytes, sRGB RGBA8 */
-    uint8_t *png_bytes;  /* optional original PNG bytes for direct GLB embedding */
+    uint8_t *png_bytes;  /* optional original PNG or JPEG bytes for direct GLB embedding */
     size_t png_len;
+    bool is_jpeg;
     uint64_t hash;
 };
 
@@ -501,6 +502,19 @@ typedef struct bobc_scene_part {
     bool report_valid;
 } bobc_scene_part_t;
 
+typedef struct bobc_drop_spec {
+    char target[128];
+    double speed[3];
+    double spin[3];
+    double bounce;
+    double friction;
+    double density;
+    double mass;
+    double gravity;
+    double floor_z;
+    bool has_floor;
+} bobc_drop_spec_t;
+
 struct bobc_scene {
     bobc_ctx_t *ctx;
     uint64_t revision;
@@ -516,6 +530,10 @@ struct bobc_scene {
     bobc_light_t *lights;
     size_t light_count;
     size_t light_cap;
+
+    bobc_drop_spec_t *drops;
+    size_t drop_count;
+    size_t drop_cap;
 
     bobc_camera_t camera;
     bobc_world_t world;
@@ -540,6 +558,8 @@ bool bobc_scene_add_warning(bobc_scene_t *s, const char *msg);
 bool bobc_scene_add_log(bobc_scene_t *s, const char *msg);
 bool bobc_scene_set_part(bobc_scene_t *s, const char *name, bobc_mesh_t *mesh, double eval_ms);
 bool bobc_scene_del_part(bobc_scene_t *s, const char *name);
+bool bobc_scene_add_drop(bobc_scene_t *s, const bobc_drop_spec_t *spec);
+void bobc_scene_solve_physics(bobc_scene_t *s, double sim_t, bool settle_still);
 
 typedef struct bobc_override {
     char name[64];

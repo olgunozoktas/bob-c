@@ -1,0 +1,206 @@
+{
+  "binary_bytes": {
+    "bobc_static": 845728,
+    "bob_v14": 1232658,
+    "bob_v133": 1249792,
+    "sculta_v060": 7596040
+  },
+  "modeling": {
+    "plate_160cuts": {
+      "bobc_static": {
+        "p50_ms": 12.82,
+        "p95_ms": 15.63,
+        "peak_rss_kb": 3648,
+        "peak_rss_mib": 3.56
+      },
+      "bob_v14": {
+        "p50_ms": 50.63,
+        "p95_ms": 60.61,
+        "peak_rss_kb": 8940,
+        "peak_rss_mib": 8.73
+      },
+      "sculta_v060": {
+        "p50_ms": 114.82,
+        "p95_ms": 128.57,
+        "peak_rss_kb": 12664,
+        "peak_rss_mib": 12.37
+      }
+    },
+    "mac_studio_desk": {
+      "bobc_static": {
+        "p50_ms": 4.87,
+        "p95_ms": 5.57,
+        "peak_rss_kb": 1856,
+        "peak_rss_mib": 1.81
+      },
+      "bob_v14": {
+        "p50_ms": 5.77,
+        "p95_ms": 7.12,
+        "peak_rss_kb": 2036,
+        "peak_rss_mib": 1.99
+      },
+      "sculta_v060": {
+        "p50_ms": 10.29,
+        "p95_ms": 10.56,
+        "peak_rss_kb": 5132,
+        "peak_rss_mib": 5.01
+      }
+    },
+    "modern_villa": {
+      "bobc_static": {
+        "p50_ms": 3.78,
+        "p95_ms": 3.96,
+        "peak_rss_kb": 1856,
+        "peak_rss_mib": 1.81
+      },
+      "bob_v14": {
+        "p50_ms": 3.72,
+        "p95_ms": 4.55,
+        "peak_rss_kb": 1752,
+        "peak_rss_mib": 1.71
+      },
+      "sculta_v060": {
+        "p50_ms": 7.08,
+        "p95_ms": 8.2,
+        "peak_rss_kb": 4792,
+        "peak_rss_mib": 4.68
+      }
+    },
+    "farm_game_pack": {
+      "bobc_static": {
+        "p50_ms": 4.21,
+        "p95_ms": 4.75,
+        "peak_rss_kb": 1984,
+        "peak_rss_mib": 1.94
+      },
+      "bob_v14": {
+        "p50_ms": 4.33,
+        "p95_ms": 4.75,
+        "peak_rss_kb": 1912,
+        "peak_rss_mib": 1.87
+      },
+      "sculta_v060": {
+        "p50_ms": 9.05,
+        "p95_ms": 9.54,
+        "peak_rss_kb": 4996,
+        "peak_rss_mib": 4.88
+      }
+    }
+  },
+  "physics": {
+    "falling_apples_still": {
+      "bobc_static": {
+        "p50_ms": 62.14,
+        "p95_ms": 69.29,
+        "peak_rss_kb": 1728,
+        "peak_rss_mib": 1.69
+      },
+      "bob_v14": {
+        "p50_ms": 1196.66,
+        "p95_ms": 1331.41,
+        "peak_rss_kb": 4440,
+        "peak_rss_mib": 4.34
+      }
+    },
+    "dominoes_ring": {
+      "bobc_static": {
+        "p50_ms": 20.32,
+        "p95_ms": 23.71,
+        "peak_rss_kb": 1364,
+        "peak_rss_mib": 1.33
+      },
+      "bob_v14": {
+        "p50_ms": 495.79,
+        "p95_ms": 511.68,
+        "peak_rss_kb": 4112,
+        "peak_rss_mib": 4.02
+      }
+    },
+    "wrecking_ball_60": {
+      "bobc_static": {
+        "p50_ms": 30.08,
+        "p95_ms": 30.95,
+        "peak_rss_kb": 1356,
+        "peak_rss_mib": 1.32
+      },
+      "bob_v14": {
+        "p50_ms": 1563.69,
+        "p95_ms": 1639.35,
+        "peak_rss_kb": 9556,
+        "peak_rss_mib": 9.33
+      }
+    }
+  },
+  "pbr_24spp": {
+    "mac_studio_desk": {
+      "bobc_static": {
+        "p50_ms": 2035.89,
+        "p95_ms": 2055.53,
+        "peak_rss_kb": 17600,
+        "peak_rss_mib": 17.19
+      },
+      "bob_v14": {
+        "p50_ms": 2711.75,
+        "p95_ms": 2775.19,
+        "peak_rss_kb": 37332,
+        "peak_rss_mib": 36.46
+      }
+    },
+    "farm_game_pack": {
+      "bobc_static": {
+        "p50_ms": 1704.64,
+        "p95_ms": 1718.09,
+        "peak_rss_kb": 18396,
+        "peak_rss_mib": 17.96
+      },
+      "bob_v14": {
+        "p50_ms": 2354.11,
+        "p95_ms": 2533.59,
+        "peak_rss_kb": 32996,
+        "peak_rss_mib": 32.22
+      }
+    }
+  },
+  "fast_640x360": {
+    "mac_studio_desk": {
+      "bobc_static": {
+        "p50_ms": 30.1,
+        "p95_ms": 33.07,
+        "peak_rss_kb": 4592,
+        "peak_rss_mib": 4.48
+      },
+      "bob_v14": {
+        "p50_ms": 317.78,
+        "p95_ms": 349.39,
+        "peak_rss_kb": 67916,
+        "peak_rss_mib": 66.32
+      },
+      "sculta_v060": {
+        "p50_ms": 21.14,
+        "p95_ms": 26.32,
+        "peak_rss_kb": 7664,
+        "peak_rss_mib": 7.48
+      }
+    },
+    "farm_game_pack": {
+      "bobc_static": {
+        "p50_ms": 28.27,
+        "p95_ms": 29.03,
+        "peak_rss_kb": 4692,
+        "peak_rss_mib": 4.58
+      },
+      "bob_v14": {
+        "p50_ms": 288.88,
+        "p95_ms": 324.89,
+        "peak_rss_kb": 45660,
+        "peak_rss_mib": 44.59
+      },
+      "sculta_v060": {
+        "p50_ms": 12.72,
+        "p95_ms": 13.38,
+        "peak_rss_kb": 7840,
+        "peak_rss_mib": 7.66
+      }
+    }
+  }
+}
