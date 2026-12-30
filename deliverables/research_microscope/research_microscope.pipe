@@ -1,0 +1,257 @@
+# =============================================================================
+# Bob-C Hero Asset #13 — Precision Trinocular Optical Research Microscope
+# Showcases ALL 9 Khronos glTF 2.0 Extensions in ONE museum-grade model:
+#   1. KHR_materials_clearcoat        (Pearl-ivory enamel C-arm & reagent cap)
+#   2. KHR_materials_transmission     (Condenser, objectives, eyepieces, slide, vial)
+#   3. KHR_materials_ior              (1.52 crown, 1.62 flint, 1.76 ruby crystal)
+#   4. KHR_materials_volume           (Beer-Lambert emerald condenser, ruby crystal, amber vial)
+#   5. KHR_materials_iridescence      (Airy multi-coated AR lenses + heat-blued Ti clips)
+#   6. KHR_materials_anisotropy       (Turned brushed-chrome barrels & knobs + TANGENT)
+#   7. KHR_materials_sheen            (Matte velvet stage aperture & soft rubber eyecups)
+#   8. KHR_materials_emissive_strength(HDR 7.5 Kohler brightfield illuminator LED)
+#   9. KHR_lights_punctual            (3-point laboratory studio lighting)
+# + Embedded cameras[], BVH bake_ao() COLOR_0, Packed ORM, 4ch microscope_inspect
+#   animation & Watertight QEM LOD0/LOD1/LOD2. Grounded strictly at z = 0.0000 m.
+# =============================================================================
+
+# ── 1. Sculpted Heavy Cast-Iron Base & Rubber Isolation Feet (z = 0.00..0.068m)
+_rfeet = join(
+    cylinder(0.018, 0.010, 20) | move(-0.088, -0.105, 0.005),
+    cylinder(0.018, 0.010, 20) | move( 0.088, -0.105, 0.005),
+    cylinder(0.018, 0.010, 20) | move(-0.082,  0.115, 0.005),
+    cylinder(0.018, 0.010, 20) | move( 0.082,  0.115, 0.005)
+)
+rubber_feet = _rfeet | smooth(35) | pivot((0, 0, 0)) \
+    | mat(color=(0.08, 0.08, 0.09), roughness=0.90, sheen=0.45)
+
+_base_slab = polygon([
+    (-0.108, -0.130), (0.108, -0.130), (0.116, -0.055),
+    ( 0.102,  0.132), (-0.102,  0.132), (-0.116, -0.055)
+], h=0.044, plane="xy") | move(0, 0, 0.032) | bevel("all", 0.008, 3)
+
+_base_rear_riser = box(0.112, 0.098, 0.036) | move(0, 0.078, 0.064) | bevel("all", 0.008, 2)
+_lamp_well_ring = (cylinder(0.036, 0.018, 32) - cylinder(0.025, 0.024, 32)) | move(0, -0.042, 0.058)
+_power_dial = cylinder(0.014, 0.018, 20) | rot(0, 90, 0) | move(0.112, -0.075, 0.032) | bevel("all", 0.003, 2)
+
+microscope_base = join(_base_slab, _base_rear_riser, _lamp_well_ring, _power_dial) \
+    | smooth(32) \
+    | bake_ao(32, radius=0.14, strength=0.78) \
+    | vcol_grad("z", low="#747880", high="#ffffff", contrast=0.75) \
+    | pivot((0, 0, 0.01)) \
+    | mat(color=(0.20, 0.22, 0.25), metallic=0.80, roughness=0.38, wear=0.22, grime=0.20, bump=0.03)
+
+# ── 2. Sculpted Pearl-Ivory Enamel C-Arm Column (z = 0.07..0.37 m, centered x=0!)
+_arm_prof = polygon([
+    (0.038, 0.065), (0.118, 0.065), (0.128, 0.140), (0.132, 0.240),
+    (0.110, 0.338), (0.048, 0.378), (-0.048, 0.378), (-0.068, 0.340),
+    (-0.024, 0.308), (0.048, 0.308), (0.074, 0.255), (0.072, 0.145),
+    (0.038, 0.105)
+], h=0.066, plane="yz") | bevel("all", 0.009, 3)
+
+_dovetail_rail = box(0.046, 0.028, 0.165) | move(0, 0.044, 0.175) | bevel("all", 0.003, 2)
+_nose_spindle  = cylinder(0.028, 0.038, 32) | move(0, -0.012, 0.302) | bevel("bottom_rim", 0.003, 2)
+
+c_arm_body = join(_arm_prof, _dovetail_rail, _nose_spindle) \
+    | smooth(35) \
+    | bake_ao(32, radius=0.16, strength=0.76) \
+    | parent("microscope_base") | pivot((0, 0.08, 0.08)) \
+    | mat(color=(0.90, 0.89, 0.85), metallic=0.04, roughness=0.18, clearcoat=0.85, wear=0.05)
+
+# ── 3. HDR Kohler Brightfield LED Illuminator & Volumetric Emerald Condenser
+kohler_led = cylinder(0.023, 0.008, 28) | move(0, -0.042, 0.056) \
+    | smooth(40) | parent("microscope_base") | pivot((0, -0.042, 0.056)) \
+    | mat(color=(0.96, 0.99, 1.0), emissive=(0.92, 0.97, 1.0), emission=7.5, roughness=0.12)
+
+_cond_body = (cylinder(0.033, 0.034, 32) - cylinder(0.022, 0.042, 32)) | move(0, -0.042, 0.118)
+_cond_lever = box(0.008, 0.026, 0.006) | move(0.034, -0.052, 0.114) | bevel("all", 0.0015, 2)
+condenser_housing = join(_cond_body, _cond_lever) \
+    | smooth(35) | bake_ao(24, radius=0.08, strength=0.72) \
+    | parent("microscope_base") | pivot((0, -0.042, 0.118)) \
+    | mat(color=(0.14, 0.15, 0.17), metallic=0.85, roughness=0.32)
+
+# Volumetric Beer-Lambert Emerald-Teal Borosilicate Abbe Condenser Lens (KHR_materials_volume!)
+condenser_lens = sphere(0.024, 32, 18) | scale(1.0, 1.0, 0.55) | move(0, -0.042, 0.128) \
+    | smooth(60) | parent("condenser_housing") | pivot((0, -0.042, 0.128)) \
+    | mat(color=(0.88, 0.99, 0.96), roughness=0.02, transmission=0.95, ior=1.54,
+          thickness=0.045, atten_dist=0.055, atten_color=(0.10, 0.90, 0.72),
+          iridescence=0.45, irid_ior=1.35, irid_thickness=360)
+
+# ── 4. Coaxial Coarse & Fine Micrometer Focus Knobs (Articulated!) ──────────
+_foc_axle = cylinder(0.011, 0.158, 24) | rot(0, 90, 0)
+_coarse_l = cylinder(0.029, 0.022, 32) | rot(0, 90, 0) | move(-0.056, 0, 0) | bevel("all", 0.003, 2)
+_coarse_r = cylinder(0.029, 0.022, 32) | rot(0, 90, 0) | move( 0.056, 0, 0) | bevel("all", 0.003, 2)
+_fine_l   = cylinder(0.018, 0.018, 28) | rot(0, 90, 0) | move(-0.078, 0, 0) | bevel("all", 0.0025, 2)
+_fine_r   = cylinder(0.018, 0.018, 28) | rot(0, 90, 0) | move( 0.078, 0, 0) | bevel("all", 0.0025, 2)
+_knurl_f  = join(
+    box(0.018, 0.004, 0.061) | move(-0.056, 0, 0) | radial(14, axis="x"),
+    box(0.018, 0.004, 0.061) | move( 0.056, 0, 0) | radial(14, axis="x")
+)
+focus_wheels = join(_foc_axle, _coarse_l, _coarse_r, _fine_l, _fine_r, _knurl_f) \
+    | move(0, 0.095, 0.132) \
+    | smooth(32) | bake_ao(24, radius=0.08, strength=0.72) \
+    | parent("c_arm_body") | pivot((0, 0.095, 0.132)) \
+    | mat("brushed_steel", color=(0.82, 0.84, 0.87), roughness=0.20, aniso=0.84)
+
+# ── 5. Articulated Mechanical X-Y Stage, Iridescent Ti Clips & Ruby Crystal ─
+_stage_plate = (box(0.145, 0.135, 0.014) | move(0, -0.036, 0.165) | bevel("all", 0.0025, 2)) \
+    - (cylinder(0.022, 0.030, 28) | move(0, -0.042, 0.165))
+_stage_arm   = box(0.052, 0.042, 0.032) | move(0, 0.032, 0.158) | bevel("all", 0.004, 2)
+_xy_drop     = join(
+    cylinder(0.008, 0.062, 18) | move(0.062, -0.072, 0.132),
+    cylinder(0.012, 0.016, 20) | move(0.062, -0.072, 0.102) | bevel("all", 0.002, 2),
+    cylinder(0.010, 0.014, 20) | move(0.062, -0.072, 0.085) | bevel("all", 0.002, 2)
+)
+stage_carrier = join(_stage_plate, _stage_arm, _xy_drop) \
+    | smooth(32) | bake_ao(32, radius=0.12, strength=0.78) \
+    | parent("c_arm_body") | pivot((0, 0.032, 0.165)) \
+    | mat(color=(0.11, 0.12, 0.14), metallic=0.82, roughness=0.34, wear=0.18)
+
+# Matte black anti-glare velvet aperture collar inside stage opening (KHR_materials_sheen!)
+stage_velvet_collar = (cylinder(0.0225, 0.015, 28) - cylinder(0.0185, 0.020, 28)) | move(0, -0.042, 0.165) \
+    | smooth(40) | parent("stage_carrier") | pivot((0, -0.042, 0.165)) \
+    | mat(color=(0.04, 0.04, 0.05), roughness=0.96, sheen=0.92)
+
+# Heat-Blued Iridescent Titanium Spring Slide Clips (KHR_materials_iridescence!)
+_clip_l = polygon([(-0.052, 0.0), (-0.016, 0.0), (-0.014, 0.004), (-0.028, 0.008), (-0.046, 0.009), (-0.052, 0.004)], h=0.009, plane="xz") \
+    | move(0, -0.0465, 0.172)
+_clip_r = _clip_l | mirror("x", keep=false)
+_clip_pins = join(cylinder(0.004, 0.010, 12) | move(-0.048, -0.042, 0.175),
+                  cylinder(0.004, 0.010, 12) | move( 0.048, -0.042, 0.175))
+titanium_clips = join(_clip_l, _clip_r, _clip_pins) \
+    | smooth(35) | parent("stage_carrier") | pivot((0, -0.042, 0.173)) \
+    | mat(color=(0.58, 0.64, 0.78), metallic=0.95, roughness=0.16, iridescence=0.90, irid_ior=1.42, irid_thickness=350)
+
+# Glass Specimen Slide + Faceted Deep-Ruby Volumetric Crystal Specimen (KHR_materials_volume!)
+specimen_slide = box(0.076, 0.028, 0.003) | move(0, -0.042, 0.1735) \
+    | smooth(30) | parent("stage_carrier") | pivot((0, -0.042, 0.1735)) \
+    | mat(color=(0.90, 0.98, 0.97), roughness=0.03, transmission=0.92, ior=1.52,
+          thickness=0.003, atten_dist=0.15, atten_color=(0.82, 0.98, 0.94))
+
+ruby_specimen = sphere(0.013, 12, 8) | scale(1.15, 0.95, 0.72) | move(0, -0.042, 0.183) \
+    | smooth(10) | parent("stage_carrier") | pivot((0, -0.042, 0.183)) \
+    | mat(color=(0.98, 0.88, 0.90), roughness=0.04, transmission=0.94, ior=1.76,
+          thickness=0.022, atten_dist=0.018, atten_color=(0.96, 0.06, 0.22),
+          iridescence=0.40, irid_ior=1.45, irid_thickness=490)
+
+# ── 6. Articulated 4-Objective Revolving Nosepiece Turret (Rotates 90 deg!) ──
+# Turret center at (0, -0.012, 0.286); front active objective hangs at (0, -0.042, 0.235) directly over ruby specimen!
+_turret_hub = cylinder(0.042, 0.020, 36) | bevel("all", 0.004, 2)
+_turret_knurl = box(0.004, 0.088, 0.012) | radial(16, axis="z")
+
+# 4 graduated infinity-corrected objective barrels at 0, 90, 180, 270 deg around turret center (radius 0.030)
+_obj_0  = join(cylinder(0.0115, 0.050, 24) | move(0, -0.030, -0.032) | bevel("bottom_rim", 0.0025, 2),
+               cylinder(0.0075, 0.016, 20) | move(0, -0.030, -0.062))
+_obj_90 = join(cylinder(0.0110, 0.040, 24) | move(0.030, 0, -0.027) | bevel("bottom_rim", 0.0025, 2),
+               cylinder(0.0075, 0.012, 20) | move(0.030, 0, -0.050))
+_obj_180= join(cylinder(0.0105, 0.030, 24) | move(0, 0.030, -0.022) | bevel("bottom_rim", 0.0025, 2),
+               cylinder(0.0070, 0.010, 20) | move(0, 0.030, -0.039))
+_obj_270= join(cylinder(0.0112, 0.046, 24) | move(-0.030, 0, -0.030) | bevel("bottom_rim", 0.0025, 2),
+               cylinder(0.0075, 0.014, 20) | move(-0.030, 0, -0.056))
+
+objective_turret = join(_turret_hub, _turret_knurl, _obj_0, _obj_90, _obj_180, _obj_270) \
+    | move(0, -0.012, 0.286) \
+    | smooth(32) | bake_ao(24, radius=0.09, strength=0.74) \
+    | parent("c_arm_body") | pivot((0, -0.012, 0.286)) \
+    | mat("brushed_steel", color=(0.86, 0.88, 0.90), roughness=0.16, aniso=0.84)
+
+# Brass collar accent rings on the 4 objectives
+_brass_rings = join(
+    cylinder(0.0122, 0.006, 24) | move(0, -0.030, -0.044),
+    cylinder(0.0117, 0.006, 24) | move(0.030, 0, -0.036),
+    cylinder(0.0112, 0.006, 24) | move(0, 0.030, -0.029),
+    cylinder(0.0119, 0.006, 24) | move(-0.030, 0, -0.040)
+)
+objective_brass_bands = _brass_rings | move(0, -0.012, 0.286) \
+    | smooth(35) | parent("objective_turret") | pivot((0, -0.012, 0.286)) \
+    | mat("brass", roughness=0.18, aniso=0.78, clearcoat=0.45)
+
+# Multi-Coated Iridescent AR Flint-Glass Front Elements on all 4 objectives! (KHR_materials_iridescence!)
+_obj_lenses = join(
+    sphere(0.0068, 20, 12) | scale(1.0, 1.0, 0.45) | move(0, -0.030, -0.070),
+    sphere(0.0068, 20, 12) | scale(1.0, 1.0, 0.45) | move(0.030, 0, -0.056),
+    sphere(0.0064, 20, 12) | scale(1.0, 1.0, 0.45) | move(0, 0.030, -0.044),
+    sphere(0.0068, 20, 12) | scale(1.0, 1.0, 0.45) | move(-0.030, 0, -0.063)
+)
+objective_ar_lenses = _obj_lenses | move(0, -0.012, 0.286) \
+    | smooth(60) | parent("objective_turret") | pivot((0, -0.012, 0.286)) \
+    | mat(color=(0.86, 0.94, 1.0), roughness=0.02, transmission=0.92, ior=1.62,
+          iridescence=0.95, irid_ior=1.38, irid_thickness=440)
+
+# ── 7. Trinocular Siedentopf Prism Head, Binocular Eyepieces & C-Mount Port ─
+_head_neck = cylinder(0.032, 0.034, 32) | move(0, -0.012, 0.372) | bevel("all", 0.004, 2)
+_prism_box = polygon([
+    (-0.042, -0.062), (0.042, -0.062), (0.048, 0.010),
+    ( 0.036,  0.048), (-0.036, 0.048), (-0.048, 0.010)
+], h=0.056, plane="xy") | move(0, -0.012, 0.398) | bevel("all", 0.007, 3)
+
+_photo_tube = cylinder(0.020, 0.068, 28) | move(0, 0.002, 0.456) | bevel("all", 0.003, 2)
+_photo_ring = cylinder(0.024, 0.014, 28) | move(0, 0.002, 0.488) | bevel("all", 0.0025, 2)
+
+trinocular_head = join(_head_neck, _prism_box, _photo_tube, _photo_ring) \
+    | smooth(35) | bake_ao(32, radius=0.12, strength=0.74) \
+    | parent("c_arm_body") | pivot((0, -0.012, 0.372)) \
+    | mat(color=(0.90, 0.89, 0.85), metallic=0.04, roughness=0.18, clearcoat=0.85)
+
+# Dual 35-deg inclined brushed-chrome binocular eyepiece barrels (rot(+55,0,0) tilts +Z forward toward -Y!)
+_ep_t1 = cylinder(0.0150, 0.115, 28) | rot(55, 0, 0) | move(-0.029, -0.095, 0.438) | bevel("all", 0.002, 2)
+_ep_t2 = cylinder(0.0150, 0.115, 28) | rot(55, 0, 0) | move( 0.029, -0.095, 0.438) | bevel("all", 0.002, 2)
+_ep_col1 = cylinder(0.0182, 0.018, 28) | rot(55, 0, 0) | move(-0.029, -0.128, 0.461) | bevel("all", 0.002, 2)
+_ep_col2 = cylinder(0.0182, 0.018, 28) | rot(55, 0, 0) | move( 0.029, -0.128, 0.461) | bevel("all", 0.002, 2)
+eyepiece_barrels = join(_ep_t1, _ep_t2, _ep_col1, _ep_col2) \
+    | smooth(35) | bake_ao(24, radius=0.08, strength=0.70) \
+    | parent("trinocular_head") | pivot((0, -0.012, 0.415)) \
+    | mat("brushed_steel", color=(0.86, 0.88, 0.90), roughness=0.18, aniso=0.82)
+
+# Soft matte rubber eyecups (KHR_materials_sheen!)
+_cup = cylinder(0.0195, 0.022, 28) - cylinder(0.0145, 0.026, 28)
+eyecups = join(
+    _cup | rot(55, 0, 0) | move(-0.029, -0.145, 0.473),
+    _cup | rot(55, 0, 0) | move( 0.029, -0.145, 0.473)
+) | smooth(40) | parent("eyepiece_barrels") | pivot((0, -0.145, 0.473)) \
+  | mat(color=(0.07, 0.07, 0.08), roughness=0.90, sheen=0.78)
+
+# Multi-coated iridescent widefield ocular lenses + top photoport relay lens!
+ocular_lenses = join(
+    sphere(0.0142, 24, 14) | scale(1.0, 1.0, 0.35) | rot(55, 0, 0) | move(-0.029, -0.141, 0.470),
+    sphere(0.0142, 24, 14) | scale(1.0, 1.0, 0.35) | rot(55, 0, 0) | move( 0.029, -0.141, 0.470),
+    sphere(0.0180, 24, 14) | scale(1.0, 1.0, 0.35) | move(0, 0.002, 0.493)
+) | smooth(60) | parent("trinocular_head") | pivot((0, -0.012, 0.470)) \
+  | mat(color=(0.86, 0.94, 1.0), roughness=0.02, transmission=0.93, ior=1.58,
+        iridescence=0.92, irid_ior=1.36, irid_thickness=420)
+
+# ── 8. Volumetric Amber Immersion-Oil Reagent Vial beside Base (z = 0.00 m!)
+_vial_body = join(
+    cylinder(0.025, 0.062, 32) | move(0.168, -0.068, 0.031) | bevel("all", 0.005, 2),
+    cylinder(0.013, 0.022, 24) | move(0.168, -0.068, 0.070) | bevel("top_rim", 0.002, 2)
+)
+reagent_vial_glass = _vial_body | smooth(40) | pivot((0.168, -0.068, 0)) \
+    | mat(color=(0.98, 0.95, 0.88), roughness=0.02, transmission=0.95, ior=1.51,
+          thickness=0.048, atten_dist=0.042, atten_color=(0.96, 0.52, 0.06),
+          clearcoat=0.80)
+
+reagent_vial_cap = cylinder(0.0155, 0.020, 24) | move(0.168, -0.068, 0.084) | bevel("all", 0.0025, 2) \
+    | smooth(35) | parent("reagent_vial_glass") | pivot((0.168, -0.068, 0.084)) \
+    | mat(color=(0.14, 0.14, 0.16), roughness=0.26, clearcoat=0.65)
+
+# ── 9. 4-Channel Articulated 'microscope_inspect' Clip ──────────────────────
+anim_track("objective_turret", clip="microscope_inspect", rot=[
+    (0.0, (0, 0, 0)), (1.2, (0, 0, 90)), (2.4, (0, 0, 180)), (3.6, (0, 0, 0))
+])
+anim_track("stage_carrier", clip="microscope_inspect", pos=[
+    (0.0, (0, 0, 0)), (1.2, (0, 0, -0.018)), (2.4, (0, 0, 0.012)), (3.6, (0, 0, 0))
+])
+anim_track("focus_wheels", clip="microscope_inspect", rot=[
+    (0.0, (0, 0, 0)), (1.2, (-140, 0, 0)), (2.4, (95, 0, 0)), (3.6, (0, 0, 0))
+])
+anim_track("trinocular_head", clip="microscope_inspect", rot=[
+    (0.0, (0, 0, 0)), (1.8, (0, 0, 18)), (3.6, (0, 0, 0))
+])
+
+# ── 10. Clinical Laboratory Studio Lighting & Embedded Hero Camera ──────────
+world(top=(0.20, 0.23, 0.28), horizon=(0.34, 0.36, 0.40), bottom=(0.14, 0.15, 0.16))
+light("area", at=(0.82, -0.78, 0.96), look=(0.02, -0.02, 0.24), color=(1.00, 0.97, 0.92), power=52, size=0.65)
+light("area", at=(-0.78, -0.45, 0.72), look=(0.02, -0.02, 0.22), color=(0.80, 0.90, 1.00), power=34, size=0.75)
+light("point", at=(-0.20, 0.80, 0.82), color=(1.00, 0.92, 0.82), power=32)
+
+camera(eye=(0.72, -0.72, 0.48), target=(0.02, -0.02, 0.25), fov=40)
+render(size=(960, 720), spp=40, bounces=6, denoise=true, ground=true)

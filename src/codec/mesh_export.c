@@ -581,6 +581,7 @@ static bobc_status_t export_glb(
     uint32_t tex_dedup_n = 0u;
     uint32_t emitted = 0;
     bool used_ext_clearcoat = false, used_ext_transmission = false, used_ext_ior = false;
+    bool used_ext_volume = false, used_ext_iridescence = false;
     bool used_ext_aniso = false, used_ext_sheen = false, used_ext_emissive_strength = false, used_ext_lights = false;
     for (uint32_t ni = 0; ni < n_nodes; ++ni) {
         size_t i = nrecs[ni].part_idx;
@@ -991,6 +992,8 @@ static bobc_status_t export_glb(
         bool has_cc = (m->mat.clearcoat > 0.01f && a > 0.01f);
         bool has_tr = (m->mat.transmission > 0.05f && a > 0.01f);
         bool has_ior = (has_tr && fabs((double)m->mat.ior - 1.5) > 0.005 && m->mat.ior >= 1.0f);
+        bool has_vol = (has_tr && m->mat.thickness > 0.0005f);
+        bool has_irid = (m->mat.iridescence > 0.01f && a > 0.01f);
         bool has_aniso = (m->mat.aniso > 0.01f && a > 0.01f);
         bool has_sheen = (m->mat.sheen > 0.01f && a > 0.01f);
         bool has_em_str = (m->mat.emission > 1.001f);
@@ -998,6 +1001,8 @@ static bobc_status_t export_glb(
         if (has_cc) used_ext_clearcoat = true;
         if (has_tr) used_ext_transmission = true;
         if (has_ior) used_ext_ior = true;
+        if (has_vol) used_ext_volume = true;
+        if (has_irid) used_ext_iridescence = true;
         if (has_aniso) used_ext_aniso = true;
         if (has_sheen) used_ext_sheen = true;
         if (has_em_str) used_ext_emissive_strength = true;
@@ -1098,7 +1103,7 @@ static bobc_status_t export_glb(
         if (ok && is_blend) {
             ok = bobc_buf_append(&mats_json, ",\"alphaMode\":\"BLEND\"", 20);
         }
-        if (ok && (has_cc || has_tr || has_ior || has_aniso || has_sheen || has_em_str)) {
+        if (ok && (has_cc || has_tr || has_ior || has_vol || has_irid || has_aniso || has_sheen || has_em_str)) {
             bool ext_sep = false;
             ok = bobc_buf_append(&mats_json, ",\"extensions\":{", 15);
             if (ok && has_cc) {
@@ -1117,6 +1122,31 @@ static bobc_status_t export_glb(
             if (ok && has_ior) {
                 snprintf(tmp, sizeof(tmp), "%s\"KHR_materials_ior\":{\"ior\":%.4g}",
                          ext_sep ? "," : "", (double)m->mat.ior);
+                ok = bobc_buf_append(&mats_json, tmp, strlen(tmp));
+                ext_sep = true;
+            }
+            if (ok && has_vol) {
+                float ar = srgb_to_lin(m->mat.atten_color[0]);
+                float ag = srgb_to_lin(m->mat.atten_color[1]);
+                float ab = srgb_to_lin(m->mat.atten_color[2]);
+                if (m->mat.atten_dist > 1e-5f) {
+                    snprintf(tmp, sizeof(tmp),
+                        "%s\"KHR_materials_volume\":{\"thicknessFactor\":%.4g,\"attenuationDistance\":%.4g,\"attenuationColor\":[%.5g,%.5g,%.5g]}",
+                        ext_sep ? "," : "", (double)m->mat.thickness, (double)m->mat.atten_dist, (double)ar, (double)ag, (double)ab);
+                } else {
+                    snprintf(tmp, sizeof(tmp),
+                        "%s\"KHR_materials_volume\":{\"thicknessFactor\":%.4g,\"attenuationColor\":[%.5g,%.5g,%.5g]}",
+                        ext_sep ? "," : "", (double)m->mat.thickness, (double)ar, (double)ag, (double)ab);
+                }
+                ok = bobc_buf_append(&mats_json, tmp, strlen(tmp));
+                ext_sep = true;
+            }
+            if (ok && has_irid) {
+                float ir_ior = m->mat.irid_ior > 1.0f ? m->mat.irid_ior : 1.3f;
+                float ir_nm = m->mat.irid_thickness > 10.0f ? m->mat.irid_thickness : 380.0f;
+                snprintf(tmp, sizeof(tmp),
+                    "%s\"KHR_materials_iridescence\":{\"iridescenceFactor\":%.4g,\"iridescenceIor\":%.4g,\"iridescenceThicknessMaximum\":%.4g}",
+                    ext_sep ? "," : "", (double)bobc_clamp(m->mat.iridescence, 0.0, 1.0), (double)ir_ior, (double)ir_nm);
                 ok = bobc_buf_append(&mats_json, tmp, strlen(tmp));
                 ext_sep = true;
             }
@@ -1671,6 +1701,7 @@ static bobc_status_t export_glb(
         }
     }
     if (used_ext_clearcoat || used_ext_transmission || used_ext_ior ||
+        used_ext_volume || used_ext_iridescence ||
         used_ext_aniso || used_ext_sheen || used_ext_emissive_strength || used_ext_lights) {
         bool sep = false;
         if (!bobc_buf_append(&json, "],\"extensionsUsed\":[", 20)) { st = BOBC_ERR_OOM; goto cleanup; }
@@ -1686,6 +1717,18 @@ static bobc_status_t export_glb(
         if (used_ext_ior) {
             if (sep && !bobc_buf_append(&json, ",", 1)) { st = BOBC_ERR_OOM; goto cleanup; }
             if (!bobc_buf_append(&json, "\"KHR_materials_ior\"", 19)) { st = BOBC_ERR_OOM; goto cleanup; }
+            sep = true;
+        }
+        if (used_ext_volume) {
+            static const char k_vol[] = "\"KHR_materials_volume\"";
+            if (sep && !bobc_buf_append(&json, ",", 1)) { st = BOBC_ERR_OOM; goto cleanup; }
+            if (!bobc_buf_append(&json, k_vol, sizeof(k_vol) - 1u)) { st = BOBC_ERR_OOM; goto cleanup; }
+            sep = true;
+        }
+        if (used_ext_iridescence) {
+            static const char k_irid[] = "\"KHR_materials_iridescence\"";
+            if (sep && !bobc_buf_append(&json, ",", 1)) { st = BOBC_ERR_OOM; goto cleanup; }
+            if (!bobc_buf_append(&json, k_irid, sizeof(k_irid) - 1u)) { st = BOBC_ERR_OOM; goto cleanup; }
             sep = true;
         }
         if (used_ext_aniso) {

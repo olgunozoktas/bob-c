@@ -2686,6 +2686,16 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
         if ((kv = arg_kw(&eff, "roughness", "rough"))) c->mat.roughness = (float)val_as_num(kv, 0.4);
         if ((kv = arg_kw(&eff, "transmission", NULL))) c->mat.transmission = (float)val_as_num(kv, 0.0);
         if ((kv = arg_kw(&eff, "ior", NULL)))          c->mat.ior = (float)val_as_num(kv, 1.5);
+        if ((kv = arg_kw(&eff, "thickness", NULL)))    c->mat.thickness = (float)val_as_num(kv, 0.0);
+        if ((kv = arg_kw(&eff, "atten_dist", "attenuation_distance"))) c->mat.atten_dist = (float)val_as_num(kv, 0.0);
+        if (parse_color_val(arg_kw(&eff, "atten_color", "attenuation_color"), col4)) {
+            for (int k = 0; k < 3; ++k) c->mat.atten_color[k] = col4[k];
+            if (c->mat.thickness <= 0.0f) c->mat.thickness = 0.02f;
+            if (c->mat.atten_dist <= 0.0f) c->mat.atten_dist = 0.08f;
+        }
+        if ((kv = arg_kw(&eff, "iridescence", "irid"))) c->mat.iridescence = (float)val_as_num(kv, 0.0);
+        if ((kv = arg_kw(&eff, "irid_ior", NULL)))      c->mat.irid_ior = (float)val_as_num(kv, 1.3);
+        if ((kv = arg_kw(&eff, "irid_thickness", "irid_nm"))) c->mat.irid_thickness = (float)val_as_num(kv, 380.0);
         if ((kv = arg_kw(&eff, "clearcoat", NULL)))    c->mat.clearcoat = (float)val_as_num(kv, 0.0);
         if ((kv = arg_kw(&eff, "sheen", NULL)))        c->mat.sheen = (float)val_as_num(kv, 0.0);
         if ((kv = arg_kw(&eff, "aniso", "anisotropy"))) c->mat.aniso = (float)val_as_num(kv, 0.0);

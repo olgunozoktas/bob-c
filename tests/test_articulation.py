@@ -974,10 +974,77 @@ def check_telescope_glb(glb_path: Path):
           f"ground_y={b_pier[1]:.4f}m KHR={len(exts)} COLOR_0={vcol_meshes}m(AO={pier_mn:.2f}..{pier_mx:.2f}) ota_slew={ota_sweep:.3f}m anim=telescope_slew({n_ch}ch)")
 
 
+def check_microscope_glb(glb_path: Path):
+    gltf, bin_data = parse_glb(glb_path)
+    nodes = gltf.get("nodes", [])
+    name_to_idx = {nd.get("name"): i for i, nd in enumerate(nodes)}
+    for req in [
+        "rubber_feet", "microscope_base", "c_arm_body", "kohler_led", "condenser_housing",
+        "condenser_lens", "focus_wheels", "stage_carrier", "stage_velvet_collar",
+        "titanium_clips", "specimen_slide", "ruby_specimen", "objective_turret",
+        "objective_brass_bands", "objective_ar_lenses", "trinocular_head",
+        "eyepiece_barrels", "eyecups", "ocular_lenses", "reagent_vial_glass", "reagent_vial_cap",
+    ]:
+        assert req in name_to_idx, f"{glb_path}: missing microscope node '{req}'"
+
+    # Verify ALL 9 Khronos glTF 2.0 extensions + embedded perspective camera
+    exts = set(gltf.get("extensionsUsed", []))
+    for need in (
+        "KHR_materials_clearcoat", "KHR_materials_transmission", "KHR_materials_ior",
+        "KHR_materials_volume", "KHR_materials_iridescence",
+        "KHR_materials_anisotropy", "KHR_materials_sheen", "KHR_materials_emissive_strength",
+        "KHR_lights_punctual",
+    ):
+        assert need in exts, f"{glb_path}: missing {need} in extensionsUsed={exts}"
+    vol_mats = sum(1 for m in gltf.get("materials", []) if "KHR_materials_volume" in m.get("extensions", {}))
+    irid_mats = sum(1 for m in gltf.get("materials", []) if "KHR_materials_iridescence" in m.get("extensions", {}))
+    assert vol_mats >= 4, f"{glb_path}: expected >= 4 volumetric glass materials, got {vol_mats}"
+    assert irid_mats >= 4, f"{glb_path}: expected >= 4 iridescent materials, got {irid_mats}"
+    lights = gltf.get("extensions", {}).get("KHR_lights_punctual", {}).get("lights", [])
+    assert len(lights) >= 3
+    cams = gltf.get("cameras", [])
+    assert len(cams) == 1 and cams[0]["type"] == "perspective"
+
+    # Verify COLOR_0 BVH crevice AO preserved across LOD0/1/2
+    vcol_meshes = sum(
+        1 for mesh in gltf.get("meshes", [])
+        if any("COLOR_0" in p.get("attributes", {}) for p in mesh.get("primitives", []))
+    )
+    assert vcol_meshes >= 7, f"{glb_path}: expected >= 7 COLOR_0 AO meshes, got {vcol_meshes}"
+
+    # Verify exact ground seating on rubber_feet & reagent_vial_glass
+    rest_x = compute_world_transforms(gltf)
+    rest_v = {nm: get_node_world_verts(gltf, bin_data, rest_x[nm][0], rest_x[nm][2])
+              for nm in ["rubber_feet", "microscope_base", "stage_carrier", "ruby_specimen", "objective_turret", "eyepiece_barrels"]}
+    b_feet, _, _ = bbox_and_center(rest_v["rubber_feet"])
+    tol = 0.005 if "_LOD" in glb_path.name else 0.002
+    assert abs(b_feet[1]) < tol, f"{glb_path}: rubber_feet ground Y={b_feet[1]:.5f}m"
+
+    # Verify 4-channel 'microscope_inspect' at t=1.2s (turret rotated 90 deg, stage lowered 18mm!)
+    posed_t, n_ch = verify_and_sample_animation(
+        gltf, bin_data, "microscope_inspect", 1.2,
+        ["objective_turret", "stage_carrier", "focus_wheels", "trinocular_head"],
+    )
+    assert n_ch == 4
+    assert max_vert_delta(rest_v["microscope_base"], get_node_world_verts(gltf, bin_data, posed_t["microscope_base"][0], posed_t["microscope_base"][2])) == 0.0
+    turret_sweep = max_vert_delta(rest_v["objective_turret"], get_node_world_verts(gltf, bin_data, posed_t["objective_turret"][0], posed_t["objective_turret"][2]))
+    stage_shift  = max_vert_delta(rest_v["ruby_specimen"], get_node_world_verts(gltf, bin_data, posed_t["ruby_specimen"][0], posed_t["ruby_specimen"][2]))
+    assert turret_sweep > 0.04, f"{glb_path}: objective_turret sweep too small ({turret_sweep:.4f}m)"
+    assert stage_shift > 0.015, f"{glb_path}: ruby_specimen stage shift too small ({stage_shift:.4f}m)"
+
+    total_tris = sum(
+        gltf["accessors"][p["indices"]]["count"] // 3
+        for m in gltf.get("meshes", [])
+        for p in m.get("primitives", [])
+    )
+    print(f"  [PASS] {glb_path.name:34s} nodes={len(nodes):2d} tris={total_tris:5d} "
+          f"ground_y={b_feet[1]:.4f}m KHR={len(exts)} vol={vol_mats} irid={irid_mats} COLOR_0={vcol_meshes}m turret={turret_sweep:.3f}m stage={stage_shift:.3f}m")
+
+
 def main():
     args = sys.argv[1:]
     if not args:
-        print("usage: test_articulation.py [--tractor <glb...>] [--lamp <glb...>] [--robot <glb...>] [--espresso <glb...>] [--watch <glb...>] [--skinned <glb...>] [--rover <glb...>] [--tourer <glb...>] [--camera <glb...>] [--telescope <glb...>]")
+        print("usage: test_articulation.py [--tractor <glb...>] [--lamp <glb...>] [--robot <glb...>] [--espresso <glb...>] [--watch <glb...>] [--skinned <glb...>] [--rover <glb...>] [--tourer <glb...>] [--camera <glb...>] [--telescope <glb...>] [--microscope <glb...>]")
         sys.exit(2)
     i = 0
     while i < len(args):
@@ -1032,6 +1099,11 @@ def main():
             i += 1
             while i < len(args) and not args[i].startswith("--"):
                 check_telescope_glb(Path(args[i]))
+                i += 1
+        elif args[i] == "--microscope":
+            i += 1
+            while i < len(args) and not args[i].startswith("--"):
+                check_microscope_glb(Path(args[i]))
                 i += 1
         else:
             check_tractor_glb(Path(args[i]))

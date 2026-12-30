@@ -1204,6 +1204,71 @@ static void test_phase11_vertex_ao_color0(void) {
     bobc_ctx_destroy(ctx);
 }
 
+static void test_phase12_volume_and_iridescence(void) {
+    printf("[test] Phase 12 KHR_materials_volume (Beer-Lambert) & KHR_materials_iridescence (Airy) round-trip...\n");
+    bobc_ctx_t *ctx = bobc_ctx_create(NULL, NULL);
+    assert(ctx != NULL);
+
+    const char *src =
+        "gem = sphere(0.25, 24, 16) | move(0, 0, 0.25) | smooth(60) | mat("
+        "color=(0.95, 0.99, 0.97), roughness=0.02, transmission=0.95, ior=1.58, "
+        "thickness=0.12, atten_dist=0.18, atten_color=(0.12, 0.85, 0.48), "
+        "iridescence=0.88, irid_ior=1.38, irid_thickness=420)\n";
+    bobc_doc_t *doc = bobc_doc_create(ctx);
+    bobc_eval_opts_t ev = bobc_eval_opts_default();
+    assert(bobc_doc_set_source(doc, src, strlen(src)) == BOBC_OK);
+    assert(bobc_doc_eval(doc, &ev, NULL) == BOBC_OK);
+    const bobc_scene_t *scene = bobc_doc_scene(doc);
+    assert(scene != NULL && bobc_scene_part_count(scene) == 1);
+
+    mem_sink_t glb = {0};
+    bobc_writer_t gw = { &glb, mem_write_fn, 0, 0 };
+    bobc_export_opts_t eo = bobc_export_opts_default();
+    eo.format = BOBC_FMT_GLB;
+    eo.scene_all = true;
+    assert(bobc_scene_export(ctx, scene, &eo, &gw) == BOBC_OK);
+    uint32_t jlen = bobc_read_le32(glb.buf + 12);
+    char *jcopy = (char *)malloc((size_t)jlen + 1);
+    assert(jcopy != NULL);
+    memcpy(jcopy, glb.buf + 20, jlen);
+    jcopy[jlen] = '\0';
+    assert(strstr(jcopy, "\"KHR_materials_volume\"") != NULL);
+    assert(strstr(jcopy, "\"KHR_materials_iridescence\"") != NULL);
+    assert(strstr(jcopy, "\"thicknessFactor\":0.12") != NULL);
+    assert(strstr(jcopy, "\"attenuationDistance\":0.18") != NULL);
+    assert(strstr(jcopy, "\"iridescenceFactor\":0.88") != NULL);
+    assert(strstr(jcopy, "\"iridescenceThicknessMaximum\":420") != NULL);
+    free(jcopy);
+
+    /* Lossless round-trip import of KHR_materials_volume + KHR_materials_iridescence */
+    bobc_mesh_t *imp = NULL;
+    assert(bobc_import_mesh_bytes(ctx, glb.buf, glb.len, BOBC_FMT_GLB, &imp) == BOBC_OK && imp != NULL);
+    assert(fabsf(imp->mat.thickness - 0.12f) < 0.005f);
+    assert(fabsf(imp->mat.atten_dist - 0.18f) < 0.005f);
+    assert(fabsf(imp->mat.atten_color[0] - 0.12f) < 0.015f);
+    assert(fabsf(imp->mat.atten_color[1] - 0.85f) < 0.015f);
+    assert(fabsf(imp->mat.atten_color[2] - 0.48f) < 0.015f);
+    assert(fabsf(imp->mat.iridescence - 0.88f) < 0.01f);
+    assert(fabsf(imp->mat.irid_ior - 1.38f) < 0.01f);
+    assert(fabsf(imp->mat.irid_thickness - 420.0f) < 0.5f);
+    bobc_mesh_release(imp);
+    free(glb.buf);
+
+    /* Path-trace emerald volumetric gem and verify Beer-Lambert green dominance at center pixel */
+    uint8_t *rgba = (uint8_t *)calloc(64u * 64u * 4u, 1);
+    assert(rgba != NULL);
+    bobc_render_opts_t ro = bobc_render_opts_default();
+    ro.width = 64; ro.height = 64; ro.spp = 4; ro.denoise = false;
+    ro.mode = BOBC_RENDER_PATHTRACE;
+    assert(bobc_render_rgba8(ctx, scene, &ro, NULL, rgba) == BOBC_OK);
+    uint8_t *cp = &rgba[(32u * 64u + 32u) * 4u];
+    assert(cp[1] > cp[0]); /* Emerald Beer-Lambert absorption suppresses red relative to green */
+    free(rgba);
+
+    bobc_doc_destroy(doc);
+    bobc_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_first_milestone_and_error_recovery();
     test_kernel_closed_and_glb_bounds();
@@ -1222,6 +1287,7 @@ int main(void) {
     test_phase9_khr_aniso_sheen_lights_camera();
     test_phase10_emissive_strength_and_glb_roundtrip();
     test_phase11_vertex_ao_color0();
+    test_phase12_volume_and_iridescence();
     printf("ALL UNIT TESTS PASSED!\n");
     return 0;
 }

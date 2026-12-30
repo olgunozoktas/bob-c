@@ -176,6 +176,12 @@ typedef struct bobc_material {
     float roughness;
     float transmission;
     float ior;
+    float thickness;         /* KHR_materials_volume thicknessFactor (meters) */
+    float atten_dist;        /* KHR_materials_volume attenuationDistance (meters) */
+    float atten_color[3];    /* KHR_materials_volume attenuationColor (sRGB 0..1) */
+    float iridescence;       /* KHR_materials_iridescence iridescenceFactor (0..1) */
+    float irid_ior;          /* KHR_materials_iridescence iridescenceIor (default 1.3) */
+    float irid_thickness;    /* KHR_materials_iridescence iridescenceThicknessMaximum (nm) */
     float clearcoat;
     float sheen;
     float subsurface;

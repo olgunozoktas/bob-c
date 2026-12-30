@@ -619,6 +619,21 @@ static bobc_status_t import_glb(bobc_ctx_t *ctx, const uint8_t *data, size_t len
             if (find_json_f32(m0, m0_end, "clearcoatFactor", &cf)) { m->mat.clearcoat = cf; m->mat.is_set = true; }
             if (find_json_f32(m0, m0_end, "transmissionFactor", &tf)) { m->mat.transmission = tf; m->mat.is_set = true; }
             if (find_json_f32(m0, m0_end, "ior", &iorf)) { m->mat.ior = iorf; m->mat.is_set = true; }
+            float thf = 0.0f, adf = 0.0f, irf = 0.0f, irior = 1.3f, irnm = 380.0f;
+            if (find_json_f32(m0, m0_end, "thicknessFactor", &thf)) { m->mat.thickness = thf; m->mat.is_set = true; }
+            if (find_json_f32(m0, m0_end, "attenuationDistance", &adf)) { m->mat.atten_dist = adf; m->mat.is_set = true; }
+            float ac[3] = { 1, 1, 1 };
+            if (find_json_vec3(m0, m0_end, "attenuationColor", ac)) {
+                for (int k = 0; k < 3; ++k) {
+                    double v = bobc_clamp((double)ac[k], 0.0, 1.0);
+                    double sv = (v <= 0.0031308) ? (12.92 * v) : (1.055 * pow(v, 1.0 / 2.4) - 0.055);
+                    m->mat.atten_color[k] = (float)bobc_clamp(sv, 0.0, 1.0);
+                }
+                m->mat.is_set = true;
+            }
+            if (find_json_f32(m0, m0_end, "iridescenceFactor", &irf)) { m->mat.iridescence = irf; m->mat.is_set = true; }
+            if (find_json_f32(m0, m0_end, "iridescenceIor", &irior)) { m->mat.irid_ior = irior; m->mat.is_set = true; }
+            if (find_json_f32(m0, m0_end, "iridescenceThicknessMaximum", &irnm)) { m->mat.irid_thickness = irnm; m->mat.is_set = true; }
             if (find_json_f32(m0, m0_end, "anisotropyStrength", &af)) { m->mat.aniso = af; m->mat.is_set = true; }
             float sc[3] = { 0, 0, 0 };
             if (find_json_vec3(m0, m0_end, "sheenColorFactor", sc)) {
