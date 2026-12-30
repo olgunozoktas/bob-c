@@ -847,10 +847,63 @@ def check_tourer_glb(glb_path: Path):
           f"ground_y={min_gy:.4f}m KHR={len(exts)} lights={len(lights)} cams={len(cams)} door_lift={door_l_move:.3f}m anim=tourer_showcase({n_ch}ch)")
 
 
+def check_camera_glb(glb_path: Path):
+    gltf, bin_data = parse_glb(glb_path)
+    nodes = gltf.get("nodes", [])
+    name_to_idx = {nd.get("name"): i for i, nd in enumerate(nodes)}
+    req_all = [
+        "camera_body_wrap", "chrome_top_base", "red_badge", "meter_leds",
+        "lens_barrel", "focus_ring", "lens_iris_brass", "lens_diaphragm",
+        "lens_front_glass", "advance_lever", "shutter_dial", "rewind_crank",
+    ]
+    for req in req_all:
+        assert req in name_to_idx, f"{glb_path}: missing camera node '{req}'"
+
+    # Verify ALL 7 Khronos glTF 2.0 extensions + embedded cameras[] + punctual lights!
+    exts = set(gltf.get("extensionsUsed", []))
+    req_exts = {
+        "KHR_materials_clearcoat", "KHR_materials_transmission", "KHR_materials_ior",
+        "KHR_materials_anisotropy", "KHR_materials_sheen", "KHR_materials_emissive_strength",
+        "KHR_lights_punctual",
+    }
+    assert req_exts.issubset(exts), f"{glb_path}: missing extensions {req_exts - exts}"
+    lights = gltf.get("extensions", {}).get("KHR_lights_punctual", {}).get("lights", [])
+    assert len(lights) >= 3, f"{glb_path}: expected >= 3 KHR_lights_punctual lights"
+    cams = gltf.get("cameras", [])
+    assert len(cams) == 1 and cams[0]["type"] == "perspective"
+
+    # Verify exact ground seating on chrome baseplate
+    rest_x = compute_world_transforms(gltf)
+    rest_v = {nm: get_node_world_verts(gltf, bin_data, rest_x[nm][0], rest_x[nm][2])
+              for nm in ["camera_body_wrap", "chrome_top_base", "advance_lever", "shutter_dial", "focus_ring", "rewind_crank"]}
+    b_base, _, _ = bbox_and_center(rest_v["chrome_top_base"])
+    assert abs(b_base[1]) < 0.002, f"{glb_path}: chrome baseplate ground Y={b_base[1]:.5f}m"
+
+    # Verify 4-channel 'camera_shutter' at t=0.90s (advance lever swung +125 deg, focus ring & dials rotating!)
+    posed_t, n_ch = verify_and_sample_animation(
+        gltf, bin_data, "camera_shutter", 0.90,
+        ["advance_lever", "shutter_dial", "focus_ring", "rewind_crank"],
+    )
+    assert n_ch == 4, f"{glb_path}: expected 4 animation channels, got {n_ch}"
+    assert max_vert_delta(rest_v["camera_body_wrap"], get_node_world_verts(gltf, bin_data, posed_t["camera_body_wrap"][0], posed_t["camera_body_wrap"][2])) == 0.0
+    lever_sweep = max_vert_delta(rest_v["advance_lever"], get_node_world_verts(gltf, bin_data, posed_t["advance_lever"][0], posed_t["advance_lever"][2]))
+    focus_sweep = max_vert_delta(rest_v["focus_ring"], get_node_world_verts(gltf, bin_data, posed_t["focus_ring"][0], posed_t["focus_ring"][2]))
+    assert lever_sweep > 0.15, f"{glb_path}: advance_lever sweep too small ({lever_sweep:.4f}m)"
+    assert focus_sweep > 0.05, f"{glb_path}: focus_ring sweep too small ({focus_sweep:.4f}m)"
+
+    total_tris = sum(
+        gltf["accessors"][p["indices"]]["count"] // 3
+        for m in gltf.get("meshes", [])
+        for p in m.get("primitives", [])
+    )
+    print(f"  [PASS] {glb_path.name:34s} nodes={len(nodes):2d} tris={total_tris:5d} "
+          f"ground_y={b_base[1]:.4f}m KHR={len(exts)} lights={len(lights)} cams={len(cams)} lever={lever_sweep:.3f}m focus={focus_sweep:.3f}m anim=camera_shutter({n_ch}ch)")
+
+
 def main():
     args = sys.argv[1:]
     if not args:
-        print("usage: test_articulation.py [--tractor <glb...>] [--lamp <glb...>] [--robot <glb...>] [--espresso <glb...>] [--watch <glb...>] [--skinned <glb...>] [--rover <glb...>] [--tourer <glb...>]")
+        print("usage: test_articulation.py [--tractor <glb...>] [--lamp <glb...>] [--robot <glb...>] [--espresso <glb...>] [--watch <glb...>] [--skinned <glb...>] [--rover <glb...>] [--tourer <glb...>] [--camera <glb...>]")
         sys.exit(2)
     i = 0
     while i < len(args):
@@ -895,6 +948,11 @@ def main():
             i += 1
             while i < len(args) and not args[i].startswith("--"):
                 check_tourer_glb(Path(args[i]))
+                i += 1
+        elif args[i] == "--camera":
+            i += 1
+            while i < len(args) and not args[i].startswith("--"):
+                check_camera_glb(Path(args[i]))
                 i += 1
         else:
             check_tractor_glb(Path(args[i]))

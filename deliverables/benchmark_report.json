@@ -4,9 +4,9 @@
       "channel": "cold_cli",
       "warmup": 5,
       "runs": 30,
-      "median_ms": 5.122,
-      "p95_ms": 6.134,
-      "peak_rss_mb": 14.12,
+      "median_ms": 5.303,
+      "p95_ms": 5.532,
+      "peak_rss_mb": 14.07,
       "calls": 30,
       "bytes_transferred": 174240,
       "valid_rate_pct": 100.0
@@ -15,9 +15,9 @@
       "channel": "warm_batch_ndjson",
       "warmup": 5,
       "runs": 30,
-      "median_ms": 2.462,
-      "p95_ms": 3.457,
-      "peak_rss_mb": 3.82,
+      "median_ms": 2.446,
+      "p95_ms": 2.587,
+      "peak_rss_mb": 3.84,
       "calls": 30,
       "bytes_transferred": 167666,
       "valid_rate_pct": 100.0
@@ -26,58 +26,58 @@
       "channel": "persistent_mcp",
       "warmup": 5,
       "runs": 30,
-      "median_ms": 2.423,
-      "p95_ms": 3.314,
-      "peak_rss_mb": 3.8,
+      "median_ms": 2.487,
+      "p95_ms": 2.678,
+      "peak_rss_mb": 3.98,
       "calls": 30,
       "bytes_transferred": 171108,
       "valid_rate_pct": 100.0
     }
   ],
-  "speedup_batch_vs_cli": 2.08,
-  "speedup_mcp_vs_cli": 2.11,
+  "speedup_batch_vs_cli": 2.17,
+  "speedup_mcp_vs_cli": 2.13,
   "determinism_3x": {
     "tractor_photoreal.pipe": {
       "deterministic_3x": true,
       "parts": 17,
       "glb_nodes": 21,
       "glb_tris": 36312,
-      "glb_bytes": 1941900
+      "glb_bytes": 1942124
     },
     "tractor_game_realistic.pipe": {
       "deterministic_3x": true,
       "parts": 16,
       "glb_nodes": 16,
       "glb_tris": 8076,
-      "glb_bytes": 487176
+      "glb_bytes": 487284
     },
     "tractor_game_stylized.pipe": {
       "deterministic_3x": true,
       "parts": 6,
       "glb_nodes": 6,
       "glb_tris": 4608,
-      "glb_bytes": 216808
+      "glb_bytes": 216912
     },
     "desk_lamp.pipe": {
       "deterministic_3x": true,
       "parts": 8,
       "glb_nodes": 10,
       "glb_tris": 6642,
-      "glb_bytes": 254564
+      "glb_bytes": 254668
     },
     "robot_arm.pipe": {
       "deterministic_3x": true,
       "parts": 12,
       "glb_nodes": 15,
       "glb_tris": 4564,
-      "glb_bytes": 291100
+      "glb_bytes": 291208
     },
     "espresso_machine.pipe": {
       "deterministic_3x": true,
       "parts": 17,
       "glb_nodes": 20,
       "glb_tris": 11496,
-      "glb_bytes": 973768
+      "glb_bytes": 973876
     },
     "chronograph_watch.pipe": {
       "deterministic_3x": true,
@@ -91,21 +91,28 @@
       "parts": 10,
       "glb_nodes": 30,
       "glb_tris": 26136,
-      "glb_bytes": 1526548
+      "glb_bytes": 1526744
     },
     "expedition_rover.pipe": {
       "deterministic_3x": true,
       "parts": 36,
       "glb_nodes": 39,
       "glb_tris": 45728,
-      "glb_bytes": 3470848
+      "glb_bytes": 3471124
     },
     "grand_tourer.pipe": {
       "deterministic_3x": true,
       "parts": 25,
       "glb_nodes": 29,
       "glb_tris": 21060,
-      "glb_bytes": 1276288
+      "glb_bytes": 1276476
+    },
+    "vintage_camera.pipe": {
+      "deterministic_3x": true,
+      "parts": 15,
+      "glb_nodes": 19,
+      "glb_tris": 9916,
+      "glb_bytes": 986040
     }
   }
 }

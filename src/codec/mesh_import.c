@@ -176,6 +176,13 @@ static bool find_json_vec4(const char *s, const char *end, const char *key, floa
     return false;
 }
 
+static bool find_json_vec3(const char *s, const char *end, const char *key, float out[3]) {
+    float tmp[4] = { 0, 0, 0, 0 };
+    if (!find_json_vec4(s, end, key, tmp)) return false;
+    out[0] = tmp[0]; out[1] = tmp[1]; out[2] = tmp[2];
+    return true;
+}
+
 static const char *find_json_array_end(const char *arr_start, const char *jend) {
     const char *p = arr_start;
     while (p < jend && *p != '[') p++;
@@ -455,9 +462,13 @@ static bobc_status_t import_glb(bobc_ctx_t *ctx, const uint8_t *data, size_t len
                             double gz = wm[2][0]*f[0] + wm[2][1]*f[1] + wm[2][2]*f[2] + wm[2][3];
                             bobc_mesh_add_vert(m, gx, -gz, gy);
                         }
-                        if (uv_a < nacc && acc_bv[uv_a] < nbv && acc_ct[uv_a] == 5126 && acc_cnt[uv_a] == pcnt && m->uv_u) {
+                        if (uv_a < nacc && acc_bv[uv_a] < nbv && acc_ct[uv_a] == 5126 && acc_cnt[uv_a] == pcnt) {
+                            if (!m->uv_u && m->vert_cap > 0u) {
+                                m->uv_u = (float *)bobc_calloc(ctx, m->vert_cap, sizeof(float));
+                                m->uv_v = (float *)bobc_calloc(ctx, m->vert_cap, sizeof(float));
+                            }
                             uint64_t uoff = (uint64_t)bv_off[acc_bv[uv_a]] + (uint64_t)acc_off[uv_a];
-                            if (uoff + (uint64_t)pcnt * 8ULL <= blen) {
+                            if (m->uv_u && m->uv_v && uoff + (uint64_t)pcnt * 8ULL <= blen) {
                                 const uint8_t *up = bin + uoff;
                                 for (uint32_t i = 0; i < pcnt; ++i) {
                                     float uv[2];
@@ -535,7 +546,7 @@ static bobc_status_t import_glb(bobc_ctx_t *ctx, const uint8_t *data, size_t len
         }
     }
 
-    /* Import first PBR material (baseColorFactor, metallicFactor, roughnessFactor, baseColorTexture) */
+    /* Import first PBR material with gamma-exact sRGB conversion & full 7-KHR extension round-trip */
     uint32_t tex_idx = UINT32_MAX;
     const char *mats_s = strstr(jstr, "\"materials\"");
     if (mats_s && mats_s < jend) {
@@ -550,12 +561,41 @@ static bobc_status_t import_glb(bobc_ctx_t *ctx, const uint8_t *data, size_t len
             }
             float bc[4] = { 1, 1, 1, 1 };
             if (find_json_vec4(m0, m0_end, "baseColorFactor", bc)) {
-                m->mat.color[0] = bc[0]; m->mat.color[1] = bc[1];
-                m->mat.color[2] = bc[2]; m->mat.color[3] = bc[3];
+                for (int k = 0; k < 3; ++k) {
+                    double v = bobc_clamp((double)bc[k], 0.0, 1.0);
+                    double sv = (v <= 0.0031308) ? (12.92 * v) : (1.055 * pow(v, 1.0 / 2.4) - 0.055);
+                    m->mat.color[k] = (float)bobc_clamp(sv, 0.0, 1.0);
+                }
+                m->mat.color[3] = bc[3];
+                m->mat.is_set = true;
             }
-            float mf = 0.0f, rf = 0.5f;
-            if (find_json_f32(m0, m0_end, "metallicFactor", &mf)) m->mat.metallic = mf;
-            if (find_json_f32(m0, m0_end, "roughnessFactor", &rf)) m->mat.roughness = rf;
+            float mf = 0.0f, rf = 0.5f, cf = 0.0f, tf = 0.0f, iorf = 1.5f, af = 0.0f, ef = 1.0f;
+            if (find_json_f32(m0, m0_end, "metallicFactor", &mf)) { m->mat.metallic = mf; m->mat.is_set = true; }
+            if (find_json_f32(m0, m0_end, "roughnessFactor", &rf)) { m->mat.roughness = rf; m->mat.is_set = true; }
+            if (find_json_f32(m0, m0_end, "clearcoatFactor", &cf)) { m->mat.clearcoat = cf; m->mat.is_set = true; }
+            if (find_json_f32(m0, m0_end, "transmissionFactor", &tf)) { m->mat.transmission = tf; m->mat.is_set = true; }
+            if (find_json_f32(m0, m0_end, "ior", &iorf)) { m->mat.ior = iorf; m->mat.is_set = true; }
+            if (find_json_f32(m0, m0_end, "anisotropyStrength", &af)) { m->mat.aniso = af; m->mat.is_set = true; }
+            float sc[3] = { 0, 0, 0 };
+            if (find_json_vec3(m0, m0_end, "sheenColorFactor", sc)) {
+                float smax = sc[0] > sc[1] ? sc[0] : sc[1];
+                if (sc[2] > smax) smax = sc[2];
+                if (smax > 0.001f) { m->mat.sheen = smax; m->mat.is_set = true; }
+            }
+            float em[3] = { 0, 0, 0 };
+            if (find_json_vec3(m0, m0_end, "emissiveFactor", em)) {
+                float emax = em[0] > em[1] ? em[0] : em[1];
+                if (em[2] > emax) emax = em[2];
+                if (emax > 0.001f) {
+                    for (int k = 0; k < 3; ++k) {
+                        double v = bobc_clamp((double)em[k], 0.0, 1.0);
+                        double sv = (v <= 0.0031308) ? (12.92 * v) : (1.055 * pow(v, 1.0 / 2.4) - 0.055);
+                        m->mat.emissive[k] = (float)bobc_clamp(sv, 0.0, 1.0);
+                    }
+                    m->mat.emission = find_json_f32(m0, m0_end, "emissiveStrength", &ef) ? ef : 1.0f;
+                    m->mat.is_set = true;
+                }
+            }
             const char *bct = strstr(m0, "\"baseColorTexture\"");
             if (bct && bct < m0_end) {
                 find_json_u32(bct, m0_end, "index", &tex_idx);
@@ -609,7 +649,8 @@ static bobc_status_t import_glb(bobc_ctx_t *ctx, const uint8_t *data, size_t len
         }
     }
 
-    if (!has_uv) bobc_mesh_weld(m, 1e-6);
+    if (has_uv) m->has_uvs = true;
+    bobc_mesh_weld(m, 1e-6);
     bobc_mesh_update_bbox(m);
     *out = m;
     return BOBC_OK;

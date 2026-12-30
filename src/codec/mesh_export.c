@@ -581,7 +581,7 @@ static bobc_status_t export_glb(
     uint32_t tex_dedup_n = 0u;
     uint32_t emitted = 0;
     bool used_ext_clearcoat = false, used_ext_transmission = false, used_ext_ior = false;
-    bool used_ext_aniso = false, used_ext_sheen = false, used_ext_lights = false;
+    bool used_ext_aniso = false, used_ext_sheen = false, used_ext_emissive_strength = false, used_ext_lights = false;
     for (uint32_t ni = 0; ni < n_nodes; ++ni) {
         size_t i = nrecs[ni].part_idx;
         const bobc_mesh_t *m = scene->parts[i].mesh;
@@ -951,12 +951,14 @@ static bobc_status_t export_glb(
         bool has_ior = (has_tr && fabs((double)m->mat.ior - 1.5) > 0.005 && m->mat.ior >= 1.0f);
         bool has_aniso = (m->mat.aniso > 0.01f && a > 0.01f);
         bool has_sheen = (m->mat.sheen > 0.01f && a > 0.01f);
+        bool has_em_str = (m->mat.emission > 1.001f);
         bool is_blend = (a < 0.999f);
         if (has_cc) used_ext_clearcoat = true;
         if (has_tr) used_ext_transmission = true;
         if (has_ior) used_ext_ior = true;
         if (has_aniso) used_ext_aniso = true;
         if (has_sheen) used_ext_sheen = true;
+        if (has_em_str) used_ext_emissive_strength = true;
         int32_t mat_tex_idx = -1;
         int32_t norm_tex_idx = -1;
         int32_t orm_tex_idx = -1;
@@ -1040,9 +1042,10 @@ static bobc_status_t export_glb(
             ok = bobc_buf_append(&mats_json, tmp, strlen(tmp));
         }
         if (ok && m->mat.emission > 0.001f) {
-            float er = (float)bobc_clamp(srgb_to_lin(m->mat.emissive[0]) * m->mat.emission, 0.0, 1.0);
-            float eg = (float)bobc_clamp(srgb_to_lin(m->mat.emissive[1]) * m->mat.emission, 0.0, 1.0);
-            float eb = (float)bobc_clamp(srgb_to_lin(m->mat.emissive[2]) * m->mat.emission, 0.0, 1.0);
+            float em_scale = has_em_str ? 1.0f : m->mat.emission;
+            float er = (float)bobc_clamp(srgb_to_lin(m->mat.emissive[0]) * em_scale, 0.0, 1.0);
+            float eg = (float)bobc_clamp(srgb_to_lin(m->mat.emissive[1]) * em_scale, 0.0, 1.0);
+            float eb = (float)bobc_clamp(srgb_to_lin(m->mat.emissive[2]) * em_scale, 0.0, 1.0);
             if (mat_tex_idx >= 0 && !baked_albedo) {
                 snprintf(tmp, sizeof(tmp), ",\"emissiveFactor\":[1,1,1],\"emissiveTexture\":{\"index\":%d}", mat_tex_idx);
             } else {
@@ -1053,7 +1056,7 @@ static bobc_status_t export_glb(
         if (ok && is_blend) {
             ok = bobc_buf_append(&mats_json, ",\"alphaMode\":\"BLEND\"", 20);
         }
-        if (ok && (has_cc || has_tr || has_ior || has_aniso || has_sheen)) {
+        if (ok && (has_cc || has_tr || has_ior || has_aniso || has_sheen || has_em_str)) {
             bool ext_sep = false;
             ok = bobc_buf_append(&mats_json, ",\"extensions\":{", 15);
             if (ok && has_cc) {
@@ -1088,6 +1091,12 @@ static bobc_status_t export_glb(
                 double sb = bobc_clamp((0.55 + 0.45 * (double)b) * s, 0.0, 1.0);
                 snprintf(tmp, sizeof(tmp), "%s\"KHR_materials_sheen\":{\"sheenColorFactor\":[%.4g,%.4g,%.4g],\"sheenRoughnessFactor\":0.45}",
                          ext_sep ? "," : "", sr, sg, sb);
+                ok = bobc_buf_append(&mats_json, tmp, strlen(tmp));
+                ext_sep = true;
+            }
+            if (ok && has_em_str) {
+                snprintf(tmp, sizeof(tmp), "%s\"KHR_materials_emissive_strength\":{\"emissiveStrength\":%.4g}",
+                         ext_sep ? "," : "", (double)m->mat.emission);
                 ok = bobc_buf_append(&mats_json, tmp, strlen(tmp));
             }
             if (ok) ok = bobc_buf_append(&mats_json, "}", 1);
@@ -1620,7 +1629,7 @@ static bobc_status_t export_glb(
         }
     }
     if (used_ext_clearcoat || used_ext_transmission || used_ext_ior ||
-        used_ext_aniso || used_ext_sheen || used_ext_lights) {
+        used_ext_aniso || used_ext_sheen || used_ext_emissive_strength || used_ext_lights) {
         bool sep = false;
         if (!bobc_buf_append(&json, "],\"extensionsUsed\":[", 20)) { st = BOBC_ERR_OOM; goto cleanup; }
         if (used_ext_clearcoat) {
@@ -1645,6 +1654,11 @@ static bobc_status_t export_glb(
         if (used_ext_sheen) {
             if (sep && !bobc_buf_append(&json, ",", 1)) { st = BOBC_ERR_OOM; goto cleanup; }
             if (!bobc_buf_append(&json, "\"KHR_materials_sheen\"", 21)) { st = BOBC_ERR_OOM; goto cleanup; }
+            sep = true;
+        }
+        if (used_ext_emissive_strength) {
+            if (sep && !bobc_buf_append(&json, ",", 1)) { st = BOBC_ERR_OOM; goto cleanup; }
+            if (!bobc_buf_append(&json, "\"KHR_materials_emissive_strength\"", 33)) { st = BOBC_ERR_OOM; goto cleanup; }
             sep = true;
         }
         if (used_ext_lights) {

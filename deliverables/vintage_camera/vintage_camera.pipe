@@ -1,0 +1,176 @@
+# Bob-C Phase 10 Hero Asset #11: Precision Vintage Mechanical Rangefinder Camera (Leica M-Class)
+# Proves ALL 7 Khronos glTF 2.0 Extensions + Embedded Cameras[] + Packed ORM + PNG Dedup:
+#   - KHR_materials_clearcoat         (Gloss black anodized lens barrel & red signature badge)
+#   - KHR_materials_transmission + KHR_materials_ior (Multi-element ior=1.62 domed lens & viewfinder glass)
+#   - KHR_materials_anisotropy        (Brushed satin-chrome top deck, baseplate, knurled rings + TANGENT)
+#   - KHR_materials_sheen             (Pebble-grain Vulcanite black leatherette body wrap + Baked ORM)
+#   - KHR_materials_emissive_strength (HDR amber exposure meter & red self-timer LEDs, strength=6.5)
+#   - KHR_lights_punctual             (3-point tabletop product-photography studio lighting rig)
+#   - glTF 2.0 cameras[]              (Calibrated 32-deg hero product macro camera)
+#   - 4-Channel 'camera_shutter' clip (Film advance lever wind, shutter speed dial, focus ring & rewind knob)
+# Units: meters (4x tabletop macro scale: width 0.56m, height 0.31m, ground Z = 0.0000m, lens faces +Y).
+
+world(top=(0.68, 0.72, 0.80), horizon=(0.88, 0.89, 0.92), bottom=(0.18, 0.19, 0.21), sun=(1.8, 2.4, 3.2), sun_strength=1.35)
+ground(color=(0.74, 0.73, 0.71), roughness=0.38, metallic=0.04)
+light("area", at=(1.6, 1.8, 1.5), look=(0.0, 0.05, 0.16), color=(1.0, 0.96, 0.90), power=26, size=1.3)
+light("area", at=(-1.5, 1.2, 1.3), look=(0.0, 0.05, 0.16), color=(0.80, 0.88, 1.0), power=16, size=1.3)
+light("area", at=(0.2, -1.7, 1.2), look=(0.0, 0.05, 0.18), color=(1.0, 0.90, 0.78), power=14, size=1.1)
+camera(eye=(0.78, 0.86, 0.42), look=(0.0, 0.06, 0.155), fov=32)
+
+# ==================== 1. ROUNDED RANGEFINDER CHASSIS (VULCANITE LEATHERETTE + BAKED ORM + SHEEN) ====================
+# Classic stadium-section rangefinder body (rounded ends via end-cylinders + center slab, z = 0.032 .. 0.224)
+_body_mid   = box(0.390, 0.136, 0.192) | move(0, 0, 0.128)
+_body_end_l = cylinder(0.068, 0.192, 32) | move(-0.195, 0, 0.128)
+_body_end_r = cylinder(0.068, 0.192, 32) | move( 0.195, 0, 0.128)
+
+camera_body_wrap = join(_body_mid, _body_end_l, _body_end_r) \
+    | unwrap("cyl", axis="z", scale=3.2) | smooth(42) | pivot(0, 0, 0.14) \
+    | mat(color=(0.10, 0.10, 0.11), metallic=0.05, roughness=0.72, sheen=0.62, wear=0.28, dirt=0.22, grime=0.20, bump=0.034)
+
+# ==================== 2. BRUSHED SATIN-CHROME TOP DECK, BASEPLATE & STRAP LUGS ====================
+# Baseplate resting cleanly on Z = 0.0000m (z = 0.000 .. 0.034)
+_base_mid = box(0.392, 0.140, 0.034) | bevel("all", 0.004, 1) | move(0, 0, 0.017)
+_base_el  = cylinder(0.070, 0.034, 32) | move(-0.196, 0, 0.017)
+_base_er  = cylinder(0.070, 0.034, 32) | move( 0.196, 0, 0.017)
+
+# Machined satin-chrome top deck (z = 0.222 .. 0.296)
+_top_mid  = box(0.392, 0.140, 0.074) | bevel("all", 0.006, 2) | move(0, 0, 0.259)
+_top_el   = cylinder(0.070, 0.074, 32) | move(-0.196, 0, 0.259)
+_top_er   = cylinder(0.070, 0.074, 32) | move( 0.196, 0, 0.259)
+
+# Cold-shoe accessory mount rail on top center
+_hotshoe = join(
+    box(0.088, 0.082, 0.012) | bevel("all", 0.002, 1) | move(0.00, 0.00, 0.300),
+    box(0.014, 0.080, 0.014) | move(-0.037, 0.00, 0.308),
+    box(0.014, 0.080, 0.014) | move( 0.037, 0.00, 0.308)
+)
+
+# Left & right stainless strap eyelets + front bayonet flange ring + frame-preview lever
+_strap_lugs = join(
+    torus(0.018, 0.005, 20, 10) | rot(90, 0, 0) | move(-0.270, 0, 0.220),
+    torus(0.018, 0.005, 20, 10) | rot(90, 0, 0) | move( 0.270, 0, 0.220),
+    cylinder(0.118, 0.022, 40) | rot(90, 0, 0) | move(0, 0.074, 0.136),
+    box(0.016, 0.016, 0.056) | bevel("all", 0.004, 1) | rot(0, 12, 0) | move(-0.145, 0.078, 0.165),
+    cylinder(0.014, 0.014, 18) | rot(90, 0, 0) | move(-0.142, 0.084, 0.192)
+)
+
+# Recessed viewfinder & rangefinder window chrome bezels on front top deck
+_vf_bezels = join(
+    box(0.078, 0.014, 0.054) | bevel("all", 0.003, 1) | move( 0.155, 0.072, 0.260),
+    box(0.058, 0.014, 0.044) | bevel("all", 0.003, 1) | move( 0.025, 0.072, 0.260),
+    box(0.032, 0.014, 0.036) | bevel("all", 0.003, 1) | move(-0.070, 0.072, 0.260)
+)
+
+chrome_top_base = join(_base_mid, _base_el, _base_er, _top_mid, _top_el, _top_er, _hotshoe, _strap_lugs, _vf_bezels) \
+    | unwrap("box", scale=2.0) | smooth(40) | pivot(0, 0, 0.14) | parent("camera_body_wrap") \
+    | mat(color=(0.86, 0.87, 0.89), metallic=0.95, roughness=0.20, aniso=0.82, wear=0.30, dirt=0.14, bump=0.010)
+
+# Iconic glossy enamel red signature dot badge & lens alignment red dot
+red_badge = join(
+    cylinder(0.022, 0.010, 28) | rot(90, 0, 0) | move(-0.170, 0.072, 0.258),
+    sphere(0.0055, 14, 8) | move(0.0, 0.105, 0.244)
+) | smooth(42) | pivot(0, 0, 0.14) | parent("camera_body_wrap") \
+  | mat(color=(0.82, 0.07, 0.07), metallic=0.18, roughness=0.12, clearcoat=1.0)
+
+# Viewfinder & rangefinder dark optical cavities + clear refractive glass panes
+vf_cavities = join(
+    box(0.064, 0.010, 0.042) | move( 0.155, 0.075, 0.260),
+    box(0.046, 0.010, 0.032) | move( 0.025, 0.075, 0.260),
+    box(0.022, 0.010, 0.026) | move(-0.070, 0.075, 0.260)
+) | pivot(0, 0, 0.14) | parent("camera_body_wrap") \
+  | mat(color=(0.04, 0.06, 0.10), metallic=0.75, roughness=0.12)
+
+vf_glass = join(
+    box(0.068, 0.006, 0.044) | move( 0.155, 0.080, 0.260),
+    box(0.048, 0.006, 0.034) | move( 0.025, 0.080, 0.260),
+    box(0.024, 0.006, 0.028) | move(-0.070, 0.080, 0.260)
+) | pivot(0, 0, 0.14) | parent("camera_body_wrap") \
+  | mat(color=(0.88, 0.96, 1.0), transmission=0.92, ior=1.52, roughness=0.02, clearcoat=0.90)
+
+# HDR Glowing Exposure Meter Amber LED + Self-Timer Red LED (KHR_materials_emissive_strength = 6.5!)
+meter_leds = join(
+    cylinder(0.007, 0.008, 16) | rot(90, 0, 0) | move(-0.115, 0.074, 0.260),
+    cylinder(0.006, 0.008, 16) | rot(90, 0, 0) | move(-0.145, 0.074, 0.132)
+) | pivot(0, 0, 0.14) | parent("camera_body_wrap") \
+  | mat(color=(1.0, 0.62, 0.12), emission=6.5, roughness=0.12)
+
+# ==================== 3. 50mm f/1.4 PRIME LENS BARREL, KNURLED FOCUS RING & MULTI-COATED OPTICS ====================
+ly = 0.136   # Lens axis center Z = 0.136m
+
+# Fixed black-anodized inner lens barrel & aperture scale ring
+_barrel_rear = revolve([
+    (0.088, 0.078), (0.112, 0.078), (0.112, 0.112), (0.104, 0.118),
+    (0.104, 0.195), (0.108, 0.200), (0.108, 0.236), (0.094, 0.236),
+    (0.094, 0.214), (0.084, 0.214), (0.084, 0.175), (0.000, 0.175),
+    (0.000, 0.078)
+], segs=44) | rot(-90, 0, 0) | move(0, 0, ly)
+
+lens_barrel = _barrel_rear | unwrap("cyl", axis="y", scale=2.2) | smooth(44) | pivot(0, 0.15, ly) | parent("camera_body_wrap") \
+    | mat(color=(0.10, 0.11, 0.12), metallic=0.65, roughness=0.26, clearcoat=0.75, aniso=0.55)
+
+# Articulated knurled focus ring + ergonomic finger focusing tab (rotates in 'camera_shutter' clip!)
+_focus_collar = cylinder(0.110, 0.046, 40) | rot(90, 0, 0) | move(0, 0.156, ly)
+_focus_knurls = (box(0.006, 0.042, 0.012) | move(0, 0.156, 0.109)) | radial(36, axis="y") | move(0, 0, ly)
+_focus_tab    = box(0.042, 0.022, 0.028) | bevel("all", 0.005, 1) | move(0, 0.156, ly - 0.116)
+
+focus_ring = join(_focus_collar, _focus_knurls, _focus_tab) \
+    | unwrap("cyl", axis="y", scale=2.4) | smooth(38) | pivot(0, 0.156, ly) | parent("camera_body_wrap") \
+    | mat(color=(0.14, 0.15, 0.17), metallic=0.82, roughness=0.28, aniso=0.70, wear=0.36, dirt=0.15)
+
+# Slim machined brass front filter ring + recessed dark blued-steel octagonal diaphragm blades
+lens_iris_brass = torus(0.089, 0.0045, 40, 12) | rot(90, 0, 0) | move(0, 0.236, ly) \
+    | smooth(40) | pivot(0, 0.156, ly) | parent("camera_body_wrap") \
+    | mat(color=(0.84, 0.66, 0.28), metallic=0.95, roughness=0.18, aniso=0.65)
+
+lens_diaphragm = (box(0.026, 0.004, 0.044) | rot(0, 32, 0) | move(0.056, 0.182, 0.020)) | radial(8, axis="y") | move(0, 0, ly) \
+    | smooth(36) | pivot(0, 0.156, ly) | parent("camera_body_wrap") \
+    | mat(color=(0.13, 0.14, 0.17), metallic=0.88, roughness=0.22, aniso=0.55)
+
+# Deep multi-coated emerald-sapphire optical inner element recessed cleanly behind diaphragm
+lens_inner_coating = cylinder(0.080, 0.008, 36) | rot(90, 0, 0) | move(0, 0.172, ly) \
+    | smooth(44) | pivot(0, 0.156, ly) | parent("camera_body_wrap") \
+    | mat(color=(0.06, 0.18, 0.34), metallic=0.82, roughness=0.06, clearcoat=0.95)
+
+# Domed refractive flint-glass front optical element (ior=1.62, transmission=0.94, clearcoat=0.95) cleanly clear of diaphragm
+lens_front_glass = sphere(0.084, 40, 20) | scale(1.0, 0.24, 1.0) | move(0, 0.214, ly) \
+    | smooth(48) | pivot(0, 0.156, ly) | parent("camera_body_wrap") \
+    | mat(color=(0.90, 0.96, 1.0), transmission=0.94, ior=1.62, roughness=0.016, clearcoat=0.95)
+
+# ==================== 4. ARTICULATED TOP DECK CONTROLS (ADVANCE LEVER, SHUTTER DIAL, REWIND CRANK) ====================
+# Film advance lever + shutter release button (right side of top deck, x=-0.165)
+_adv_hub   = cylinder(0.026, 0.028, 24) | move(-0.165, 0.00, 0.308)
+_adv_btn   = cylinder(0.014, 0.024, 20) | move(-0.165, 0.00, 0.328)
+_adv_arm   = box(0.092, 0.018, 0.011) | bevel("all", 0.003, 1) | rot(0, 0, 14) | move(-0.212, -0.012, 0.312)
+_adv_tip   = box(0.036, 0.024, 0.014) | bevel("all", 0.004, 1) | rot(0, 0, 32) | move(-0.258, -0.030, 0.312)
+
+advance_lever = join(_adv_hub, _adv_btn, _adv_arm, _adv_tip) \
+    | unwrap("box", scale=2.0) | smooth(38) | pivot(-0.165, 0.00, 0.308) | parent("camera_body_wrap") \
+    | mat(color=(0.86, 0.87, 0.89), metallic=0.95, roughness=0.18, aniso=0.78)
+
+# Knurled shutter-speed dial (top deck, x=-0.088)
+_sh_core  = cylinder(0.034, 0.026, 28) | move(-0.088, 0.008, 0.308)
+_sh_knurl = (box(0.004, 0.006, 0.024) | move(0.034, 0, 0)) | radial(24, axis="z") | move(-0.088, 0.008, 0.308)
+
+shutter_dial = join(_sh_core, _sh_knurl) \
+    | smooth(36) | pivot(-0.088, 0.008, 0.308) | parent("camera_body_wrap") \
+    | mat(color=(0.14, 0.15, 0.17), metallic=0.84, roughness=0.26, aniso=0.68)
+
+# Angled film rewind crank (left side of top deck, x=+0.175)
+_rw_base  = cylinder(0.028, 0.032, 24) | move(0.175, 0.00, 0.310)
+_rw_knurl = (box(0.004, 0.005, 0.028) | move(0.028, 0, 0)) | radial(20, axis="z") | move(0.175, 0.00, 0.310)
+_rw_arm   = box(0.052, 0.012, 0.008) | bevel("all", 0.002, 1) | move(0.154, 0.00, 0.330)
+_rw_knob  = cylinder(0.008, 0.018, 14) | move(0.132, 0.00, 0.338)
+
+rewind_crank = join(_rw_base, _rw_knurl, _rw_arm, _rw_knob) \
+    | smooth(38) | pivot(0.175, 0.00, 0.310) | parent("camera_body_wrap") \
+    | mat(color=(0.86, 0.87, 0.89), metallic=0.95, roughness=0.18, aniso=0.80)
+
+# ==================== 5. EMBEDDED 4-CHANNEL GLTF 2.0 ANIMATION: 'camera_shutter' ====================
+# Film advance lever swings out +125 deg and snaps back
+anim_track("advance_lever", clip="camera_shutter", rot=[(0.0, (0, 0, 0)), (0.9, (0, 0, 125)), (1.5, (0, 0, 0)), (4.0, (0, 0, 0))])
+# Shutter speed dial clicks through speeds
+anim_track("shutter_dial",  clip="camera_shutter", rot=[(0.0, (0, 0, 0)), (1.2, (0, 0, 90)), (2.8, (0, 0, 180)), (4.0, (0, 0, 0))])
+# Knurled 50mm f/1.4 focus ring racks smoothly from infinity to close focus
+anim_track("focus_ring",    clip="camera_shutter", rot=[(0.0, (0, 0, 0)), (1.5, (0, 65, 0)), (3.0, (0, -35, 0)), (4.0, (0, 0, 0))])
+# Film rewind crank spins smoothly
+anim_track("rewind_crank",  clip="camera_shutter", rot=[(0.0, (0, 0, 0)), (4.0, (0, 0, -360))])

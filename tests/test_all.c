@@ -1065,6 +1065,53 @@ static void test_phase9_khr_aniso_sheen_lights_camera(void) {
     bobc_ctx_destroy(ctx);
 }
 
+static void test_phase10_emissive_strength_and_glb_roundtrip(void) {
+    printf("[test] Phase 10 KHR_materials_emissive_strength & lossless GLB PBR round-trip...\n");
+    bobc_ctx_t *ctx = bobc_ctx_create(NULL, NULL);
+    assert(ctx != NULL);
+
+    const char *src =
+        "p = sphere(0.25, 20, 12) | move(0, 0, 0.25) | mat(color=(0.74, 0.22, 0.10), metallic=0.45, roughness=0.22, clearcoat=0.80, aniso=0.65, emission=6.5)\n";
+    bobc_doc_t *doc = bobc_doc_create(ctx);
+    bobc_eval_opts_t ev = bobc_eval_opts_default();
+    assert(bobc_doc_set_source(doc, src, strlen(src)) == BOBC_OK);
+    assert(bobc_doc_eval(doc, &ev, NULL) == BOBC_OK);
+    const bobc_scene_t *scene = bobc_doc_scene(doc);
+    assert(scene != NULL && bobc_scene_part_count(scene) == 1);
+
+    mem_sink_t glb = {0};
+    bobc_writer_t gw = { &glb, mem_write_fn, 0, 0 };
+    bobc_export_opts_t eo = bobc_export_opts_default();
+    eo.format = BOBC_FMT_GLB;
+    eo.scene_all = true;
+    assert(bobc_scene_export(ctx, scene, &eo, &gw) == BOBC_OK);
+    uint32_t jlen = bobc_read_le32(glb.buf + 12);
+    char *jcopy = (char *)malloc((size_t)jlen + 1);
+    assert(jcopy != NULL);
+    memcpy(jcopy, glb.buf + 20, jlen);
+    jcopy[jlen] = '\0';
+    assert(strstr(jcopy, "\"KHR_materials_emissive_strength\"") != NULL);
+    assert(strstr(jcopy, "\"emissiveStrength\":6.5") != NULL);
+    free(jcopy);
+
+    /* Round-trip import_glb() must preserve sRGB color, metallic, roughness, clearcoat, aniso, HDR emission & UVs! */
+    bobc_mesh_t *imp = NULL;
+    assert(bobc_import_mesh_bytes(ctx, glb.buf, glb.len, BOBC_FMT_GLB, &imp) == BOBC_OK && imp != NULL);
+    assert(imp->has_uvs);
+    assert(fabsf(imp->mat.color[0] - 0.74f) < 0.01f);
+    assert(fabsf(imp->mat.color[1] - 0.22f) < 0.01f);
+    assert(fabsf(imp->mat.metallic - 0.45f) < 0.01f);
+    assert(fabsf(imp->mat.roughness - 0.22f) < 0.01f);
+    assert(fabsf(imp->mat.clearcoat - 0.80f) < 0.01f);
+    assert(fabsf(imp->mat.aniso - 0.65f) < 0.01f);
+    assert(fabsf(imp->mat.emission - 6.5f) < 0.05f);
+    bobc_mesh_release(imp);
+    free(glb.buf);
+
+    bobc_doc_destroy(doc);
+    bobc_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_first_milestone_and_error_recovery();
     test_kernel_closed_and_glb_bounds();
@@ -1081,6 +1128,7 @@ int main(void) {
     test_phase7_gltf_skinning_and_tangents();
     test_phase8_orm_weathering_and_autofix();
     test_phase9_khr_aniso_sheen_lights_camera();
+    test_phase10_emissive_strength_and_glb_roundtrip();
     printf("ALL UNIT TESTS PASSED!\n");
     return 0;
 }
