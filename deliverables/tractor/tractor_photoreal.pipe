@@ -1,0 +1,290 @@
+# Bob-C Hero Photorealistic Agricultural Tractor (v2 — Seamless Arched Fenders, Beveled R-1 Chevron Lugs, Studio Contrast)
+# Shared parametric envelope (meters, Z-up, +Y forward, ground z=0)
+# Wheelbase: 1.90m (front_y=+0.98, rear_y=-0.92), Rear R=0.72m, Front R=0.46m
+
+wb = 1.90
+front_y = 0.98
+rear_y = -0.92
+rr = 0.72
+rw = 0.44
+rx = 0.84
+fr = 0.46
+fw = 0.28
+fx = 0.74
+
+# ==================== STUDIO ENVIRONMENT & 3-POINT + FLOOR-BOUNCE LIGHTING ====================
+world(top=(0.78, 0.84, 0.92), horizon=(0.95, 0.96, 0.98), bottom=(0.36, 0.37, 0.39), sun=(2.6, 3.2, 3.4), sun_strength=1.45)
+ground(color=(0.86, 0.87, 0.89), roughness=0.42, metallic=0.0)
+light("area", at=(4.2, 3.6, 3.0), look=(0.0, 0.0, 1.0), color=(1.0, 0.97, 0.93), power=95, size=2.6)
+light("area", at=(-3.8, 2.2, 1.9), look=(0.0, 0.1, 0.85), color=(0.86, 0.92, 1.0), power=58, size=2.8)
+light("area", at=(0.5, 4.4, 0.95), look=(0.0, 0.6, 0.85), color=(0.98, 0.98, 1.0), power=36, size=2.4)
+light("area", at=(-1.4, -4.4, 2.4), look=(0.0, -0.3, 1.1), color=(1.0, 0.96, 0.90), power=42, size=2.2)
+
+# ==================== 1. SCULPTED R-1 LUGGED REAR TIRES & CONCAVE DISHED RIMS ====================
+# Smooth rounded-sidewall toroidal carcass (outer crown r=0.688, beveled lugs extend to exact r=0.720)
+_rear_carcass_z = revolve([
+    (0.365, -0.175), (0.390, -0.194), (0.460, -0.218), (0.555, -0.222),
+    (0.632, -0.208), (0.674, -0.178), (0.686, -0.125), (0.688,  0.000),
+    (0.686,  0.125), (0.674,  0.178), (0.632,  0.208), (0.555,  0.222),
+    (0.460,  0.218), (0.390,  0.194), (0.365,  0.175),
+    (0.365,  0.135), (0.405,  0.135), (0.405, -0.135), (0.365, -0.135),
+    (0.365, -0.175)
+], segs=44) | smooth()
+
+# Authentic broad, beveled trapezoidal R-1 agricultural chevron tread lugs (18 staggered pairs = 36 lugs)
+_rlug_a = box(0.058, 0.082, 0.215) | bevel("all", 0.011, 1) | rot(30, 0, 0) | move(0.688, 0.0, 0.102)
+_rlug_b = box(0.058, 0.082, 0.215) | bevel("all", 0.011, 1) | rot(-30, 0, 0) | move(0.688, 0.0, -0.102) | rot(0, 0, 10)
+_rear_tire_unit = join(_rear_carcass_z, _rlug_a | radial(18, axis="z"), _rlug_b | radial(18, axis="z"))
+
+# Concave dished steel wheel rim with rolled outer bead flange, deep center dish, and inner barrel
+_rear_rim_z = revolve([
+    (0.080, -0.135), (0.368, -0.135), (0.382, -0.178), (0.362, -0.185),
+    (0.340, -0.115), (0.340,  0.115), (0.362,  0.185), (0.382,  0.178),
+    (0.368,  0.135), (0.345,  0.135), (0.295,  0.042), (0.210,  0.042),
+    (0.185,  0.095), (0.080,  0.095), (0.080, -0.135)
+], segs=40) | smooth()
+
+# Machined planetary hub boss + 8 hex lug nuts + 6 rim clamp bolts seated cleanly on flat rim dish
+_rear_hub_boss = revolve([
+    (0.0, -0.06), (0.122, -0.06), (0.122, 0.135), (0.108, 0.155),
+    (0.072, 0.160), (0.066, 0.184), (0.0, 0.186)
+], segs=28) | smooth()
+_rear_bolts = (cylinder(0.020, 0.044, 6) | move(0.162, 0.0, 0.102)) | radial(8, axis="z")
+_rear_rim_bolts = (cylinder(0.017, 0.036, 6) | move(0.254, 0.0, 0.056)) | radial(6, axis="z")
+_rear_hub_unit = join(_rear_hub_boss, _rear_bolts, _rear_rim_bolts)
+
+# ==================== 2. SCULPTED R-1 LUGGED FRONT TIRES & RIMS ====================
+_front_carcass_z = revolve([
+    (0.235, -0.112), (0.255, -0.127), (0.310, -0.140), (0.375, -0.142),
+    (0.418, -0.128), (0.435, -0.098), (0.438,  0.000),
+    (0.435,  0.098), (0.418,  0.128), (0.375,  0.142),
+    (0.310,  0.140), (0.255,  0.127), (0.235,  0.112),
+    (0.235,  0.084), (0.265,  0.084), (0.265, -0.084), (0.235, -0.084),
+    (0.235, -0.112)
+], segs=36) | smooth()
+
+_flug_a = box(0.040, 0.056, 0.138) | bevel("all", 0.008, 1) | rot(28, 0, 0) | move(0.438, 0.0, 0.064)
+_flug_b = box(0.040, 0.056, 0.138) | bevel("all", 0.008, 1) | rot(-28, 0, 0) | move(0.438, 0.0, -0.064) | rot(0, 0, 12)
+_front_tire_unit = join(_front_carcass_z, _flug_a | radial(15, axis="z"), _flug_b | radial(15, axis="z"))
+
+_front_rim_z = revolve([
+    (0.055, -0.084), (0.238, -0.084), (0.248, -0.116), (0.232, -0.120),
+    (0.215, -0.072), (0.215,  0.072), (0.232,  0.120), (0.248,  0.116),
+    (0.238,  0.084), (0.222,  0.084), (0.185,  0.028), (0.135,  0.028),
+    (0.115,  0.068), (0.055,  0.068), (0.055, -0.084)
+], segs=32) | smooth()
+
+_front_hub_boss = revolve([
+    (0.0, -0.04), (0.090, -0.04), (0.090, 0.092), (0.078, 0.106),
+    (0.048, 0.110), (0.044, 0.126), (0.0, 0.128)
+], segs=24) | smooth()
+_front_bolts = (cylinder(0.015, 0.032, 6) | move(0.104, 0.0, 0.068)) | radial(6, axis="z")
+_front_hub_unit = join(_front_hub_boss, _front_bolts)
+
+# Assemble all 4 tires, dished rims, and hubs/bolts with exact ground contact z=0
+tires = join(
+    _rear_tire_unit  | rot(0,  90, 0) | move( rx, rear_y,  rr),
+    _rear_tire_unit  | rot(0, -90, 0) | move(-rx, rear_y,  rr),
+    _front_tire_unit | rot(0,  90, 0) | move( fx, front_y, fr),
+    _front_tire_unit | rot(0, -90, 0) | move(-fx, front_y, fr)
+) | mat(color=(0.135, 0.140, 0.146), metallic=0.0, roughness=0.84, bump=0.032)
+
+wheel_rims = join(
+    _rear_rim_z  | rot(0,  90, 0) | move( rx, rear_y,  rr),
+    _rear_rim_z  | rot(0, -90, 0) | move(-rx, rear_y,  rr),
+    _front_rim_z | rot(0,  90, 0) | move( fx, front_y, fr),
+    _front_rim_z | rot(0, -90, 0) | move(-fx, front_y, fr)
+) | mat(color=(0.88, 0.68, 0.06), metallic=0.14, roughness=0.26, clearcoat=0.68)
+
+wheel_hubs_bolts = join(
+    _rear_hub_unit  | rot(0,  90, 0) | move( rx, rear_y,  rr),
+    _rear_hub_unit  | rot(0, -90, 0) | move(-rx, rear_y,  rr),
+    _front_hub_unit | rot(0,  90, 0) | move( fx, front_y, fr),
+    _front_hub_unit | rot(0, -90, 0) | move(-fx, front_y, fr)
+) | mat(color=(0.72, 0.74, 0.77), metallic=0.90, roughness=0.24)
+
+# ==================== 3. STRUCTURAL CHASSIS, AXLES, WEIGHTS, HITCH & STEPS ====================
+_rail_r = box(0.09, 2.52, 0.18) | move( 0.28, 0.06, 0.66)
+_rail_l = box(0.09, 2.52, 0.18) | move(-0.28, 0.06, 0.66)
+_cross_f = box(0.72, 0.18, 0.18) | move(0, 1.24, 0.66)
+_cross_m = box(0.64, 0.22, 0.16) | move(0, 0.15, 0.64)
+_cross_r = box(0.74, 0.24, 0.22) | move(0, -1.08, 0.70)
+
+_engine_block = box(0.56, 1.24, 0.42) | move(0, 0.62, 0.92)
+_trans_case = box(0.46, 0.92, 0.34) | move(0, -0.34, 0.76)
+
+_rear_diff = sphere(0.24, 20) | move(0, rear_y, rr) | smooth()
+_rear_axle_tube = cylinder(0.085, 1.56, 20) | rot(0, 90, 0) | move(0, rear_y, rr) | smooth()
+_rear_flange_r = cylinder(0.16, 0.06, 20) | rot(0, 90, 0) | move( 0.68, rear_y, rr)
+_rear_flange_l = cylinder(0.16, 0.06, 20) | rot(0, 90, 0) | move(-0.68, rear_y, rr)
+
+_front_axle_beam = box(1.24, 0.13, 0.13) | move(0, front_y, fr)
+_front_diff = sphere(0.14, 16) | move(0, front_y, fr) | smooth()
+_kingpin_r = cylinder(0.055, 0.24, 16) | move( 0.56, front_y, fr + 0.05)
+_kingpin_l = cylinder(0.055, 0.24, 16) | move(-0.56, front_y, fr + 0.05)
+_front_spindle_r = cylinder(0.048, 0.22, 16) | rot(0, 90, 0) | move( 0.63, front_y, fr)
+_front_spindle_l = cylinder(0.048, 0.22, 16) | rot(0, 90, 0) | move(-0.63, front_y, fr)
+_tie_rod = cylinder(0.022, 1.12, 12) | rot(0, 90, 0) | move(0, front_y - 0.11, fr - 0.02)
+_bolster = box(0.42, 0.28, 0.22) | move(0, front_y, 0.60)
+
+_front_bumper = box(0.76, 0.14, 0.20) | bevel("all", 0.015, 1) | move(0, 1.40, 0.72)
+_weight_slab = box(0.068, 0.22, 0.34) | bevel("all", 0.010, 1) | move(-0.225, 1.54, 0.74)
+_ballast_weights = _weight_slab | array(6, (0.09, 0, 0))
+
+_hitch_l = box(0.055, 0.66, 0.075) | move(-0.34, -1.42, 0.54)
+_hitch_r = box(0.055, 0.66, 0.075) | move( 0.34, -1.42, 0.54)
+_hitch_top = cylinder(0.028, 0.58, 12) | rot(90, 0, 0) | move(0, -1.36, 0.96)
+_drawbar = box(0.11, 0.54, 0.055) | move(0, -1.36, 0.44)
+_pto_guard = cylinder(0.07, 0.14, 16) | rot(90, 0, 0) | move(0, -1.20, 0.68)
+
+_step_hanger_f = box(0.035, 0.05, 0.56) | move(-0.56, 0.08, 0.66)
+_step_hanger_r = box(0.035, 0.05, 0.56) | move(-0.56, -0.24, 0.66)
+_step_rung_1 = box(0.24, 0.38, 0.032) | move(-0.62, -0.08, 0.44)
+_step_rung_2 = box(0.24, 0.38, 0.032) | move(-0.58, -0.08, 0.72)
+_fuel_tank = box(0.28, 0.52, 0.36) | bevel("all", 0.025, 2) | move(0.49, -0.06, 0.72)
+_cab_floor = box(1.12, 1.18, 0.08) | move(0, -0.62, 1.02)
+
+chassis_and_axles = join(
+    _rail_r, _rail_l, _cross_f, _cross_m, _cross_r,
+    _engine_block, _trans_case,
+    _rear_diff, _rear_axle_tube, _rear_flange_r, _rear_flange_l,
+    _front_axle_beam, _front_diff, _kingpin_r, _kingpin_l, _front_spindle_r, _front_spindle_l, _tie_rod, _bolster,
+    _front_bumper, _ballast_weights,
+    _hitch_l, _hitch_r, _hitch_top, _drawbar, _pto_guard,
+    _step_hanger_f, _step_hanger_r, _step_rung_1, _step_rung_2, _fuel_tank, _cab_floor
+) | mat(color=(0.20, 0.21, 0.23), metallic=0.68, roughness=0.40)
+
+# ==================== 4. SCULPTED HOOD, PANEL SEAMS & SEAMLESS CONCENTRIC ARCHED FENDERS ====================
+_hood_main = box(0.76, 1.28, 0.52) | bevel("all", 0.048, 2) | move(0, 0.66, 1.28)
+_hood_nose = box(0.74, 0.24, 0.46) | bevel("all", 0.042, 2) | move(0, 1.26, 1.24)
+_hood_crown = box(0.48, 1.22, 0.08) | bevel("all", 0.024, 2) | move(0, 0.66, 1.54)
+
+# Concentric 5-segment tangent circular-arc mudguard fenders (R=0.815 around rear axle, exact tangent sign theta=-a)
+_f_arch_unit = join(
+    box(0.50, 0.42, 0.062) | bevel("all", 0.014, 1) | move(0,  0.000, 0.815),
+    box(0.50, 0.42, 0.062) | bevel("all", 0.014, 1) | rot(-26, 0, 0) | move(0,  0.357, 0.733),
+    box(0.50, 0.36, 0.062) | bevel("all", 0.012, 1) | rot(-52, 0, 0) | move(0,  0.642, 0.502),
+    box(0.50, 0.42, 0.062) | bevel("all", 0.014, 1) | rot( 26, 0, 0) | move(0, -0.357, 0.733),
+    box(0.50, 0.38, 0.062) | bevel("all", 0.012, 1) | rot( 54, 0, 0) | move(0, -0.659, 0.479)
+)
+_fender_l = _f_arch_unit | move(-0.81, rear_y, rr)
+_fender_r = _f_arch_unit | move( 0.81, rear_y, rr)
+_fender_skirt_l = box(0.06, 1.02, 0.42) | move(-0.56, rear_y, 1.28)
+_fender_skirt_r = box(0.06, 1.02, 0.42) | move( 0.56, rear_y, 1.28)
+
+_cab_cowl = box(1.06, 0.34, 0.46) | bevel("all", 0.025, 1) | move(0, -0.06, 1.28)
+_cab_rear_base = box(1.08, 0.24, 0.44) | bevel("all", 0.02, 1) | move(0, -1.12, 1.28)
+_cab_roof = box(1.36, 1.34, 0.14) | bevel("all", 0.032, 2) | move(0, -0.60, 2.41)
+_cab_roof_cap = box(1.08, 1.04, 0.05) | bevel("all", 0.015, 1) | move(0, -0.60, 2.49)
+
+body_paint = join(
+    _hood_main, _hood_nose, _hood_crown,
+    _fender_l, _fender_r, _fender_skirt_l, _fender_skirt_r,
+    _cab_cowl, _cab_rear_base, _cab_roof, _cab_roof_cap
+) | mat(color=(0.075, 0.36, 0.115), metallic=0.18, roughness=0.22, clearcoat=0.88)
+
+# Signature harvest yellow hood stripe & nose emblem
+_stripe_r = box(0.024, 1.24, 0.072) | move( 0.382, 0.66, 1.28)
+_stripe_l = box(0.024, 1.24, 0.072) | move(-0.382, 0.66, 1.28)
+_nose_badge = box(0.14, 0.024, 0.065) | bevel("all", 0.006, 1) | move(0, 1.394, 1.43)
+hood_accent_stripe = join(_stripe_r, _stripe_l, _nose_badge) | mat(color=(0.90, 0.70, 0.06), metallic=0.14, roughness=0.26, clearcoat=0.72)
+
+# Front radiator grille surround + dark recessed core + hood panel seams + headlight bezels
+_hood_seam_top = box(0.772, 0.014, 0.505) | move(0, 0.04, 1.28)
+_hood_seam_mid = box(0.772, 0.010, 0.505) | move(0, 0.68, 1.28)
+_grille_surround = box(0.56, 0.07, 0.40) | bevel("all", 0.014, 2) | move(0, 1.368, 1.22)
+_side_louver_r = (box(0.028, 0.48, 0.016) | move( 0.386, 0.72, 1.06)) | array(5, (0, 0, 0.036))
+_side_louver_l = (box(0.028, 0.48, 0.016) | move(-0.386, 0.72, 1.06)) | array(5, (0, 0, 0.036))
+_hl_bezel_r = box(0.165, 0.12, 0.125) | bevel("all", 0.018, 2) | move( 0.32, 1.345, 1.15)
+_hl_bezel_l = box(0.165, 0.12, 0.125) | bevel("all", 0.018, 2) | move(-0.32, 1.345, 1.15)
+_wl_housing_r = box(0.13, 0.09, 0.08) | bevel("all", 0.012, 1) | move( 0.46, 0.06, 2.38)
+_wl_housing_l = box(0.13, 0.09, 0.08) | bevel("all", 0.012, 1) | move(-0.46, 0.06, 2.38)
+
+grille_and_bezels = join(
+    _grille_surround, _side_louver_r, _side_louver_l,
+    _hood_seam_top, _hood_seam_mid, _hl_bezel_r, _hl_bezel_l, _wl_housing_r, _wl_housing_l
+) | mat(color=(0.045, 0.048, 0.052), metallic=0.25, roughness=0.65)
+
+# Brushed gunmetal-steel radiator grille slats + vertical center bar for crisp macro contrast
+_grille_slat = box(0.47, 0.026, 0.014) | bevel("all", 0.003, 1) | move(0, 1.404, 1.07)
+_grille_slats = _grille_slat | array(9, (0, 0, 0.038))
+_grille_vbar = box(0.018, 0.030, 0.34) | move(0, 1.404, 1.22)
+radiator_slats = join(_grille_slats, _grille_vbar) | mat(color=(0.42, 0.44, 0.47), metallic=0.86, roughness=0.28)
+
+# ==================== 5. FRAMED HEADLIGHTS (CONCAVE CHROME REFLECTOR + BULB + CLEAR GLASS LENS) ====================
+_hl_reflector_r = cylinder(0.050, 0.045, 24) | rot(90, 0, 0) | move( 0.32, 1.390, 1.15) | smooth()
+_hl_reflector_l = cylinder(0.050, 0.045, 24) | rot(90, 0, 0) | move(-0.32, 1.390, 1.15) | smooth()
+_hl_ring_r = torus(0.052, 0.008, 24, 12) | rot(90, 0, 0) | move( 0.32, 1.412, 1.15) | smooth()
+_hl_ring_l = torus(0.052, 0.008, 24, 12) | rot(90, 0, 0) | move(-0.32, 1.412, 1.15) | smooth()
+headlight_reflectors = join(_hl_reflector_r, _hl_reflector_l, _hl_ring_r, _hl_ring_l) | mat(color=(0.90, 0.92, 0.94), metallic=0.96, roughness=0.10)
+
+_hl_bulb_r = sphere(0.024, 14) | move( 0.32, 1.400, 1.15) | smooth()
+_hl_bulb_l = sphere(0.024, 14) | move(-0.32, 1.400, 1.15) | smooth()
+_wl_bulb_r = box(0.095, 0.022, 0.052) | move( 0.46, 0.105, 2.38)
+_wl_bulb_l = box(0.095, 0.022, 0.052) | move(-0.46, 0.105, 2.38)
+headlight_bulbs = join(_hl_bulb_r, _hl_bulb_l, _wl_bulb_r, _wl_bulb_l) | mat(color=(1.0, 0.95, 0.82), emissive=(3.2, 2.7, 1.8), roughness=0.15)
+
+_hl_lens_r = cylinder(0.050, 0.016, 24) | rot(90, 0, 0) | move( 0.32, 1.414, 1.15) | smooth()
+_hl_lens_l = cylinder(0.050, 0.016, 24) | rot(90, 0, 0) | move(-0.32, 1.414, 1.15) | smooth()
+headlight_glass = join(_hl_lens_r, _hl_lens_l) | mat(color=(0.96, 0.98, 1.0), transmission=0.88, ior=1.52, roughness=0.05)
+
+# Rear fender ruby taillights & roof amber rotating beacon
+_tail_r = box(0.14, 0.05, 0.075) | bevel("all", 0.01, 1) | move( 0.81, -1.54, 1.32)
+_tail_l = box(0.14, 0.05, 0.075) | bevel("all", 0.01, 1) | move(-0.81, -1.54, 1.32)
+taillights = join(_tail_r, _tail_l) | mat(color=(0.82, 0.05, 0.04), roughness=0.14, clearcoat=0.80, emissive=(0.45, 0.03, 0.02))
+
+_beacon_stalk = cylinder(0.018, 0.08, 12) | move(0.42, -0.96, 2.52)
+_beacon_dome = join(cylinder(0.055, 0.095, 20) | move(0.42, -0.96, 2.60), sphere(0.055, 16) | move(0.42, -0.96, 2.65))
+roof_beacon = join(_beacon_stalk, _beacon_dome) | smooth() | mat(color=(0.95, 0.52, 0.04), roughness=0.16, clearcoat=0.75, emissive=(0.85, 0.36, 0.02))
+
+# ==================== 6. FLARED EXHAUST STACK & CHROME TRIM ====================
+_exhaust_muffler = cylinder(0.072, 0.62, 24) | move(0.45, 0.38, 1.36) | smooth()
+_exhaust_pipe = tube([
+    (0.34, 0.38, 1.00), (0.45, 0.38, 1.06), (0.45, 0.38, 1.72),
+    (0.47, 0.34, 2.28), (0.54, 0.24, 2.56)
+], r=0.040) | smooth()
+_exhaust_flare = cone(0.056, 0.040, 0.09, 20) | rot(26, 18, 0) | move(0.555, 0.22, 2.59) | smooth()
+exhaust_stack = join(_exhaust_muffler, _exhaust_pipe, _exhaust_flare) | mat(color=(0.20, 0.21, 0.23), metallic=0.82, roughness=0.32)
+
+_mirror_arm_r = tube([(0.54, -0.06, 1.98), (0.78, 0.02, 2.02), (0.82, 0.04, 1.92)], r=0.014) | smooth()
+_mirror_arm_l = tube([(-0.54, -0.06, 1.98), (-0.78, 0.02, 2.02), (-0.82, 0.04, 1.92)], r=0.014) | smooth()
+_grab_rail_l = tube([(-0.54, -0.06, 1.18), (-0.60, -0.06, 1.24), (-0.60, -0.06, 1.82), (-0.54, -0.06, 1.88)], r=0.015) | smooth()
+chrome_trim = join(_mirror_arm_r, _mirror_arm_l, _grab_rail_l) | mat(color=(0.88, 0.90, 0.92), metallic=0.96, roughness=0.12)
+
+# ==================== 7. ROPS CAB FRAME, OPERATOR SEAT, STEERING WHEEL & GLAZING ====================
+_mirror_head_r = box(0.045, 0.12, 0.24) | bevel("all", 0.008, 1) | move( 0.83, 0.05, 1.90)
+_mirror_head_l = box(0.045, 0.12, 0.24) | bevel("all", 0.008, 1) | move(-0.83, 0.05, 1.90)
+_post_fl = tube([(-0.52, -0.02, 1.06), (-0.56, -0.04, 2.36)], r=0.036) | smooth()
+_post_fr = tube([( 0.52, -0.02, 1.06), ( 0.56, -0.04, 2.36)], r=0.036) | smooth()
+_post_rl = tube([(-0.54, -1.16, 1.06), (-0.56, -1.16, 2.36)], r=0.036) | smooth()
+_post_rr = tube([( 0.54, -1.16, 1.06), ( 0.56, -1.16, 2.36)], r=0.036) | smooth()
+_rops_beam_l = box(0.06, 1.16, 0.06) | move(-0.56, -0.60, 2.34)
+_rops_beam_r = box(0.06, 1.16, 0.06) | move( 0.56, -0.60, 2.34)
+_rops_beam_f = box(1.16, 0.06, 0.06) | move(0, -0.04, 2.34)
+_rops_beam_b = box(1.16, 0.06, 0.06) | move(0, -1.16, 2.34)
+
+_seat_base = box(0.32, 0.34, 0.26) | move(0, -0.78, 1.19)
+_seat_cushion = box(0.48, 0.44, 0.11) | bevel("all", 0.025, 2) | move(0, -0.76, 1.38)
+_seat_back = box(0.46, 0.10, 0.54) | bevel("all", 0.022, 2) | rot(-10, 0, 0) | move(0, -0.96, 1.66)
+_armrest_l = box(0.08, 0.34, 0.05) | bevel("all", 0.01, 1) | move(-0.27, -0.78, 1.56)
+_armrest_r = box(0.08, 0.34, 0.05) | bevel("all", 0.01, 1) | move( 0.27, -0.78, 1.56)
+
+_dash_pod = box(0.68, 0.26, 0.28) | bevel("all", 0.02, 1) | move(0, -0.18, 1.48)
+_steer_col = cylinder(0.032, 0.46, 16) | rot(-32, 0, 0) | move(0, -0.32, 1.66) | smooth()
+_steer_rim = torus(0.19, 0.020, 28, 14) | rot(-32, 0, 0) | move(0, -0.44, 1.84) | smooth()
+_steer_hub = cylinder(0.042, 0.05, 16) | rot(-32, 0, 0) | move(0, -0.44, 1.84) | smooth()
+_spoke_1 = box(0.36, 0.022, 0.020) | rot(-32, 0, 0) | move(0, -0.44, 1.84)
+_spoke_2 = box(0.022, 0.18, 0.020) | rot(-32, 0, 0) | move(0, -0.40, 1.77)
+_gear_lever = join(cylinder(0.012, 0.34, 10) | rot(14, -8, 0) | move(0.28, -0.48, 1.38), sphere(0.026, 12) | move(0.26, -0.44, 1.55))
+
+cab_frame_and_interior = join(
+    _post_fl, _post_fr, _post_rl, _post_rr,
+    _rops_beam_l, _rops_beam_r, _rops_beam_f, _rops_beam_b,
+    _mirror_head_r, _mirror_head_l,
+    _seat_base, _seat_cushion, _seat_back, _armrest_l, _armrest_r,
+    _dash_pod, _steer_col, _steer_rim, _steer_hub, _spoke_1, _spoke_2, _gear_lever
+) | mat(color=(0.14, 0.145, 0.155), metallic=0.22, roughness=0.62)
+
+_windshield = box(1.04, 0.024, 0.80) | move(0, -0.04, 1.92)
+_rear_glass = box(1.04, 0.024, 0.80) | move(0, -1.16, 1.92)
+cab_glazing = join(_windshield, _rear_glass) | mat(color=(0.76, 0.86, 0.85), transmission=0.72, ior=1.52, roughness=0.06)

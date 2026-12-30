@@ -1,0 +1,86 @@
+# Bob-C Stylized Strategy Game Tractor (v2 — 100% Watertight, < 4,200 tris, 5 Bold Materials)
+# Designed for instant silhouette & color-block readability at 64px and 128px screen height!
+# Shared parametric envelope (meters, Z-up, +Y forward, ground z=0): wb=1.90m, rr=0.72m, fr=0.46m
+
+wb = 1.90
+front_y = 0.98
+rear_y = -0.92
+rr = 0.72
+rx = 0.88
+fr = 0.46
+fx = 0.76
+
+world(top=(0.68, 0.82, 0.96), horizon=(0.90, 0.94, 0.98), bottom=(0.30, 0.34, 0.30), sun=(2.8, 3.2, 4.2), sun_strength=1.55)
+ground(color=(0.76, 0.80, 0.72), roughness=0.55, metallic=0.0)
+
+# ==================== 1. CHUNKY READABLE WHEELS (BOLD 10-LUG SILHOUETTE) ====================
+_r_body = revolve([
+    (0.39, -0.22), (0.52, -0.26), (0.65, -0.24), (0.675, 0.0),
+    (0.65,  0.24), (0.52,  0.26), (0.39,  0.22), (0.39, -0.22)
+], segs=14) | smooth()
+_r_lug = box(0.088, 0.100, 0.48) | move(0.678, 0, 0)
+_r_tire = join(_r_body, _r_lug | radial(10, axis="z"))
+
+_f_body = revolve([
+    (0.26, -0.14), (0.34, -0.17), (0.425, -0.15), (0.432, 0.0),
+    (0.425, 0.15), (0.34,  0.17), (0.26,  0.14), (0.26, -0.14)
+], segs=12) | smooth()
+_f_lug = box(0.058, 0.074, 0.31) | move(0.432, 0, 0)
+_f_tire = join(_f_body, _f_lug | radial(8, axis="z"))
+
+stylized_tires = join(
+    _r_tire | rot(0,  90, 0) | move( rx, rear_y,  rr),
+    _r_tire | rot(0, -90, 0) | move(-rx, rear_y,  rr),
+    _f_tire | rot(0,  90, 0) | move( fx, front_y, fr),
+    _f_tire | rot(0, -90, 0) | move(-fx, front_y, fr)
+) | mat(color=(0.13, 0.14, 0.16), metallic=0.0, roughness=0.82)
+
+# ==================== 2. BOLD HARVEST-YELLOW RIMS, STRIPE & BEACON ====================
+_r_rim = join(cylinder(0.41, 0.36, 14) | smooth(), cylinder(0.18, 0.46, 10) | smooth())
+_f_rim = join(cylinder(0.27, 0.25, 12) | smooth(), cylinder(0.12, 0.31, 10) | smooth())
+_stripe = box(0.92, 1.38, 0.14) | move(0, 0.64, 1.24)
+_beacon = join(cylinder(0.10, 0.18, 10) | move(0.44, -0.82, 2.74), sphere(0.10, 8) | move(0.44, -0.82, 2.83))
+
+stylized_yellow = join(
+    _r_rim | rot(0,  90, 0) | move( rx, rear_y,  rr),
+    _r_rim | rot(0, -90, 0) | move(-rx, rear_y,  rr),
+    _f_rim | rot(0,  90, 0) | move( fx, front_y, fr),
+    _f_rim | rot(0, -90, 0) | move(-fx, front_y, fr),
+    _stripe, _beacon
+) | mat(color=(0.98, 0.78, 0.08), metallic=0.08, roughness=0.34, clearcoat=0.45)
+
+# ==================== 3. EXAGGERATED EMERALD BODY, ARCHED FENDERS & ICONIC CAB ROOF ====================
+_hood = box(0.88, 1.42, 0.62) | bevel("all", 0.075, 1) | move(0, 0.66, 1.30)
+_f_arch = join(
+    box(0.56, 0.50, 0.11) | bevel("all", 0.025, 1) | move(0,  0.00, 0.84),
+    box(0.56, 0.46, 0.11) | bevel("all", 0.022, 1) | rot(-32, 0, 0) | move(0,  0.44, 0.71),
+    box(0.56, 0.46, 0.11) | bevel("all", 0.022, 1) | rot( 32, 0, 0) | move(0, -0.44, 0.71)
+)
+_fender_l = _f_arch | move(-0.86, rear_y, rr)
+_fender_r = _f_arch | move( 0.86, rear_y, rr)
+_cab_lower = box(1.26, 1.38, 0.56) | bevel("all", 0.045, 1) | move(0, -0.66, 1.34)
+_cab_roof = box(1.56, 1.56, 0.22) | bevel("all", 0.055, 1) | move(0, -0.66, 2.58)
+
+stylized_green = join(_hood, _fender_l, _fender_r, _cab_lower, _cab_roof) | mat(color=(0.10, 0.52, 0.16), metallic=0.10, roughness=0.30, clearcoat=0.60)
+
+# ==================== 4. DARK CHASSIS, CHUNKY GRILLE, CAB POSTS & EXHAUST ====================
+_under = box(0.76, 2.46, 0.42) | move(0, 0.02, 0.78)
+_axles = join(cylinder(0.11, 1.66, 10) | rot(0, 90, 0) | move(0, rear_y, rr), cylinder(0.08, 1.42, 10) | rot(0, 90, 0) | move(0, front_y, fr))
+_bumper = box(0.92, 0.26, 0.30) | bevel("all", 0.03, 1) | move(0, 1.44, 0.82)
+_grille = box(0.68, 0.12, 0.48) | bevel("all", 0.025, 1) | move(0, 1.37, 1.28)
+_posts = join(
+    box(0.11, 0.11, 1.02) | move(-0.58, -0.04, 2.02),
+    box(0.11, 0.11, 1.02) | move( 0.58, -0.04, 2.02),
+    box(0.11, 0.11, 1.02) | move(-0.58, -1.28, 2.02),
+    box(0.11, 0.11, 1.02) | move( 0.58, -1.28, 2.02)
+)
+_exhaust = join(cylinder(0.085, 1.26, 10) | move(0.52, 0.46, 2.02), cone(0.12, 0.085, 0.16, 10) | rot(22, 16, 0) | move(0.54, 0.42, 2.68))
+
+stylized_dark = join(_under, _axles, _bumper, _grille, _posts, _exhaust) | mat(color=(0.15, 0.16, 0.18), metallic=0.45, roughness=0.52)
+
+# ==================== 5. ICONIC SKY-TINTED CAB WINDOWS & PROMINENT GLOWING HEADLIGHTS ====================
+stylized_glass = box(1.14, 1.22, 0.86) | move(0, -0.66, 2.04) | mat(color=(0.36, 0.74, 0.94), metallic=0.15, roughness=0.12, clearcoat=0.90)
+
+_hl_r = cylinder(0.11, 0.10, 12) | rot(90, 0, 0) | move( 0.36, 1.40, 1.22) | smooth()
+_hl_l = cylinder(0.11, 0.10, 12) | rot(90, 0, 0) | move(-0.36, 1.40, 1.22) | smooth()
+stylized_headlights = join(_hl_r, _hl_l) | mat(color=(1.0, 0.96, 0.76), emissive=(3.8, 3.3, 2.1), roughness=0.12)

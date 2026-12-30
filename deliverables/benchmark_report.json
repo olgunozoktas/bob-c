@@ -1,0 +1,69 @@
+{
+  "benchmark_20_variations": [
+    {
+      "channel": "cold_cli",
+      "warmup": 5,
+      "runs": 30,
+      "median_ms": 5.601,
+      "p95_ms": 6.313,
+      "peak_rss_mb": 14.11,
+      "calls": 30,
+      "bytes_transferred": 174240,
+      "valid_rate_pct": 100.0
+    },
+    {
+      "channel": "warm_batch_ndjson",
+      "warmup": 5,
+      "runs": 30,
+      "median_ms": 2.469,
+      "p95_ms": 2.761,
+      "peak_rss_mb": 3.93,
+      "calls": 30,
+      "bytes_transferred": 167666,
+      "valid_rate_pct": 100.0
+    },
+    {
+      "channel": "persistent_mcp",
+      "warmup": 5,
+      "runs": 30,
+      "median_ms": 2.493,
+      "p95_ms": 2.732,
+      "peak_rss_mb": 3.89,
+      "calls": 30,
+      "bytes_transferred": 171108,
+      "valid_rate_pct": 100.0
+    }
+  ],
+  "speedup_batch_vs_cli": 2.27,
+  "speedup_mcp_vs_cli": 2.25,
+  "determinism_3x": {
+    "tractor_photoreal.pipe": {
+      "deterministic_3x": true,
+      "parts": 17,
+      "glb_nodes": 17,
+      "glb_tris": 36600,
+      "glb_bytes": 2447364
+    },
+    "tractor_game_realistic.pipe": {
+      "deterministic_3x": true,
+      "parts": 16,
+      "glb_nodes": 16,
+      "glb_tris": 8092,
+      "glb_bytes": 553016
+    },
+    "tractor_game_stylized.pipe": {
+      "deterministic_3x": true,
+      "parts": 6,
+      "glb_nodes": 6,
+      "glb_tris": 4608,
+      "glb_bytes": 304020
+    },
+    "desk_lamp.pipe": {
+      "deterministic_3x": true,
+      "parts": 8,
+      "glb_nodes": 8,
+      "glb_tris": 6642,
+      "glb_bytes": 323856
+    }
+  }
+}

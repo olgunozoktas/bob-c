@@ -1867,6 +1867,29 @@ int main(int argc, char **argv) {
             else if (strcmp(v, "depth") == 0) ropts.mode = BOBC_RENDER_DEPTH;
             else if (strcmp(v, "pathtrace") == 0 || strcmp(v, "pbr") == 0) ropts.mode = BOBC_RENDER_PATHTRACE;
             else ropts.mode = BOBC_RENDER_DRAFT;
+        } else if (strcmp(a, "--eye") == 0 && i + 1 < argc) {
+            double x = 0, y = 0, z = 0;
+            if (sscanf(argv[++i], "%lf,%lf,%lf", &x, &y, &z) == 3) {
+                ropts.camera_override.eye[0] = x;
+                ropts.camera_override.eye[1] = y;
+                ropts.camera_override.eye[2] = z;
+                ropts.camera_override.up[0] = 0.0; ropts.camera_override.up[1] = 0.0; ropts.camera_override.up[2] = 1.0;
+                if (ropts.camera_override.fov_deg <= 0.0) ropts.camera_override.fov_deg = 38.0;
+                ropts.camera_override.valid = true;
+            }
+        } else if (strcmp(a, "--look") == 0 && i + 1 < argc) {
+            double x = 0, y = 0, z = 0;
+            if (sscanf(argv[++i], "%lf,%lf,%lf", &x, &y, &z) == 3) {
+                ropts.camera_override.look[0] = x;
+                ropts.camera_override.look[1] = y;
+                ropts.camera_override.look[2] = z;
+                ropts.camera_override.up[0] = 0.0; ropts.camera_override.up[1] = 0.0; ropts.camera_override.up[2] = 1.0;
+                if (ropts.camera_override.fov_deg <= 0.0) ropts.camera_override.fov_deg = 38.0;
+            }
+        } else if (strcmp(a, "--fov") == 0 && i + 1 < argc) {
+            ropts.camera_override.fov_deg = atof(argv[++i]);
+        } else if (strcmp(a, "--ortho") == 0) {
+            ropts.camera_override.ortho = true;
         } else if ((strcmp(a, "--unit") == 0 || strcmp(a, "-u") == 0) && i + 1 < argc) {
             eopts.default_unit = parse_unit_str(argv[++i]);
         } else if (strcmp(a, "--set") == 0 && i + 1 < argc) {

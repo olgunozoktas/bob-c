@@ -140,7 +140,8 @@ static bool pt_accel_build(pt_accel_t *a, bobc_ctx_t *ctx, const bobc_scene_t *s
     }
     uint64_t total64 = 0;
     for (size_t i = 0; i < scene->part_count; ++i) {
-        if (scene->parts[i].mesh) total64 += scene->parts[i].mesh->tri_count;
+        const bobc_mesh_t *m = scene->parts[i].mesh;
+        if (m && m->mat.color[3] > 0.001f) total64 += m->tri_count;
     }
     if (total64 > (uint64_t)(UINT32_MAX / 4u)) return false;
     uint32_t total = (uint32_t)total64;
@@ -160,7 +161,7 @@ static bool pt_accel_build(pt_accel_t *a, bobc_ctx_t *ctx, const bobc_scene_t *s
     uint32_t dst = 0;
     for (size_t pi = 0; pi < scene->part_count; ++pi) {
         const bobc_mesh_t *m = scene->parts[pi].mesh;
-        if (!m) continue;
+        if (!m || m->mat.color[3] <= 0.001f) continue;
         bobc_v3 *vnorm = NULL;
         if (m->smooth_shading && m->vert_count > 0) {
             vnorm = (bobc_v3 *)bobc_calloc(ctx, m->vert_count, sizeof(bobc_v3));

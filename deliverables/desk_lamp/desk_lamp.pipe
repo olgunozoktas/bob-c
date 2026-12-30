@@ -1,0 +1,78 @@
+# Bob-C Non-Tractor Generalization Proof: Articulated Architectural Metal Desk Lamp
+# Proves the SAME engine features (revolve shells, bevels, tube cords, PBR metals/emissives,
+# glTF 2.0 node hierarchy, anchor hinges, local pivots, LOD preservation) on a completely
+# different mechanical/industrial design object!
+# Hierarchy:
+#   lamp_base (root, z=0)
+#     └── swivel_joint (anchor at 0,0,0.036)
+#           └── lower_arm (pivot 0,0,0.036)
+#                 └── elbow_hinge (anchor at 0,-0.14,0.30)
+#                       └── upper_arm (pivot 0,-0.14,0.30)
+#                             └── head_pivot (anchor at 0,0.14,0.52)
+#                                   ├── lamp_shade (pivot 0,0.14,0.52)
+#                                   └── bulb_emitter (pivot 0,0.14,0.52)
+
+world(top=(0.76, 0.80, 0.86), horizon=(0.93, 0.93, 0.94), bottom=(0.22, 0.22, 0.24), sun=(2.2, 2.6, 3.4), sun_strength=1.35)
+ground(color=(0.78, 0.75, 0.70), roughness=0.45, metallic=0.0)
+light("area", at=(1.6, 1.4, 1.5), look=(0.0, 0.05, 0.30), color=(1.0, 0.97, 0.92), power=32, size=1.1)
+light("area", at=(-1.5, 0.6, 1.0), look=(0.0, 0.0, 0.28), color=(0.84, 0.90, 1.0), power=18, size=1.2)
+
+# ==================== 1. WEIGHTED CAST-METAL BASE (GROUND Z=0) ====================
+_base_body = revolve([
+    (0.0, 0.000), (0.112, 0.000), (0.115, 0.006), (0.112, 0.018),
+    (0.098, 0.026), (0.048, 0.030), (0.032, 0.036), (0.0, 0.036)
+], segs=40) | smooth()
+_switch_bezel = box(0.018, 0.028, 0.010) | bevel("all", 0.002, 1) | move(0.0, 0.068, 0.028)
+_cord = tube([(0.0, -0.108, 0.009), (0.0, -0.17, 0.009), (-0.06, -0.24, 0.009), (-0.14, -0.28, 0.009)], r=0.0045) | smooth()
+
+lamp_base = (_base_body + _switch_bezel + _cord) | pivot(0, 0, 0) | mat(color=(0.14, 0.16, 0.17), metallic=0.72, roughness=0.34, clearcoat=0.35)
+
+# ==================== 2. SWIVEL ANCHOR & LOWER TWIN-STRUT ARM ====================
+swivel_joint = anchor(at=(0.0, 0.0, 0.036), parent="lamp_base")
+
+_swivel_collar = cylinder(0.022, 0.038, 24) | move(0, 0, 0.052) | smooth()
+_lower_clevis = box(0.034, 0.026, 0.032) | bevel("all", 0.004, 1) | move(0, 0, 0.072)
+_l_strut_l = tube([(-0.014, 0.0, 0.068), (-0.014, -0.14, 0.30)], r=0.0075) | smooth()
+_l_strut_r = tube([( 0.014, 0.0, 0.068), ( 0.014, -0.14, 0.30)], r=0.0075) | smooth()
+_l_brace = cylinder(0.006, 0.034, 14) | rot(0, 90, 0) | move(0, -0.07, 0.184) | smooth()
+_spring_l = cylinder(0.007, 0.145, 16) | rot(31, 0, 0) | move(-0.022, -0.052, 0.165) | smooth()
+_spring_r = cylinder(0.007, 0.145, 16) | rot(31, 0, 0) | move( 0.022, -0.052, 0.165) | smooth()
+_base_knob = cylinder(0.012, 0.052, 16) | rot(0, 90, 0) | move(0, 0.0, 0.070) | smooth()
+
+lower_arm = (
+    _swivel_collar + _lower_clevis + _l_strut_l + _l_strut_r + _l_brace + _spring_l + _spring_r + _base_knob
+) | pivot(0.0, 0.0, 0.036) | parent("swivel_joint") | mat(color=(0.76, 0.77, 0.79), metallic=0.90, roughness=0.24)
+
+# ==================== 3. ELBOW HINGE ANCHOR & UPPER ARM ====================
+elbow_hinge = anchor(at=(0.0, -0.14, 0.30), parent="lower_arm")
+
+_elbow_drum = cylinder(0.020, 0.044, 24) | rot(0, 90, 0) | move(0, -0.14, 0.30) | smooth()
+_elbow_knob = cylinder(0.015, 0.064, 18) | rot(0, 90, 0) | move(0, -0.14, 0.30) | smooth()
+_u_strut_l = tube([(-0.012, -0.14, 0.30), (-0.012, 0.14, 0.52)], r=0.0068) | smooth()
+_u_strut_r = tube([( 0.012, -0.14, 0.30), ( 0.012, 0.14, 0.52)], r=0.0068) | smooth()
+_u_brace = cylinder(0.0055, 0.030, 14) | rot(0, 90, 0) | move(0, 0.0, 0.41) | smooth()
+
+upper_arm = (
+    _elbow_drum + _elbow_knob + _u_strut_l + _u_strut_r + _u_brace
+) | pivot(0.0, -0.14, 0.30) | parent("elbow_hinge") | mat(color=(0.82, 0.68, 0.32), metallic=0.92, roughness=0.22)
+
+# ==================== 4. HEAD PIVOT ANCHOR, SPUN METAL SHADE & EMISSIVE BULB ====================
+head_pivot = anchor(at=(0.0, 0.14, 0.52), parent="upper_arm")
+
+# Spun thin-walled metal conical shade built around Z then tilted forward-downward around head_pivot
+_shade_profile = revolve([
+    (0.028,  0.075), (0.036,  0.070), (0.042,  0.035), (0.064,  0.005),
+    (0.095, -0.055), (0.112, -0.112), (0.116, -0.118), (0.109, -0.120),
+    (0.104, -0.110), (0.088, -0.055), (0.058,  0.002), (0.034,  0.032),
+    (0.024,  0.068), (0.028,  0.075)
+], segs=40) | smooth()
+_shade_yoke = cylinder(0.015, 0.038, 18) | rot(0, 90, 0) | move(0, 0.14, 0.52) | smooth()
+_shade_neck = cylinder(0.026, 0.052, 24) | rot(26, 0, 0) | move(0, 0.175, 0.505) | smooth()
+_shade_tilted = _shade_profile | rot(26, 0, 0) | move(0, 0.21, 0.44)
+
+lamp_shade = (_shade_yoke + _shade_neck + _shade_tilted) | pivot(0.0, 0.14, 0.52) | parent("head_pivot") | mat(color=(0.14, 0.22, 0.20), metallic=0.45, roughness=0.28, clearcoat=0.68)
+
+# Warm frosted incandescent globe bulb recessed inside the spun shade
+_bulb_globe = sphere(0.036, 20) | move(0, 0.20, 0.415) | smooth()
+_bulb_neck = cylinder(0.016, 0.032, 16) | rot(26, 0, 0) | move(0, 0.19, 0.455) | smooth()
+bulb_emitter = (_bulb_globe + _bulb_neck) | pivot(0.0, 0.14, 0.52) | parent("head_pivot") | mat(color=(1.0, 0.94, 0.80), emissive=(5.5, 4.2, 2.4), roughness=0.20)

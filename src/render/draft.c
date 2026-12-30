@@ -133,7 +133,7 @@ static void render_viewport(
 
     for (size_t pi = 0; pi < scene->part_count; ++pi) {
         const bobc_mesh_t *m = scene->parts[pi].mesh;
-        if (!m || m->tri_count == 0) continue;
+        if (!m || m->tri_count == 0 || m->mat.color[3] <= 0.001f) continue;
         if (m->mat.tex && !m->bbox_valid) bobc_mesh_update_bbox((bobc_mesh_t *)m);
 
         float base_r = m->mat.color[0], base_g = m->mat.color[1], base_b = m->mat.color[2];

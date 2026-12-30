@@ -1276,6 +1276,7 @@ static bobc_mesh_t *decimate_single_component(bobc_ctx_t *ctx, const bobc_mesh_t
     if (!best) return NULL;
     bobc_mesh_update_bbox(best);
 
+    double orig_min[3] = { best->bbox_min[0], best->bbox_min[1], best->bbox_min[2] };
     double orig_ext[3] = {
         best->bbox_max[0] - best->bbox_min[0],
         best->bbox_max[1] - best->bbox_min[1],
@@ -1329,6 +1330,21 @@ static bobc_mesh_t *decimate_single_component(bobc_ctx_t *ctx, const bobc_mesh_t
         tol *= 1.28;
     }
     bobc_mesh_update_bbox(best);
+    /* Preserve exact outer silhouette & ground contact (prevent vertex-weld radial shrinkage) */
+    if (best->tri_count < comp->tri_count && best->vert_count > 0u) {
+        for (int k = 0; k < 3; ++k) {
+            double ce = best->bbox_max[k] - best->bbox_min[k];
+            if (orig_ext[k] > 1e-5 && ce > 1e-5 && ce < orig_ext[k] * 0.9999) {
+                double scale = orig_ext[k] / ce;
+                double dmin = best->bbox_min[k];
+                double *arr = (k == 0) ? best->vx : ((k == 1) ? best->vy : best->vz);
+                for (uint32_t v = 0; v < best->vert_count; ++v) {
+                    arr[v] = orig_min[k] + (arr[v] - dmin) * scale;
+                }
+            }
+        }
+        bobc_mesh_update_bbox(best);
+    }
     return best;
 }
 

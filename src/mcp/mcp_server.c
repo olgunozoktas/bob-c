@@ -767,9 +767,10 @@ static bool mcp_exec_tool(
                         }
                     }
                 }
+                bool want_critique = j_bool(j_get(args, "critique"), false);
                 if (st == BOBC_OK) {
                     bobc_eval_opts_t eo = bobc_eval_opts_default();
-                    eo.critique = true;
+                    eo.critique = want_critique;
                     st = bobc_doc_eval(doc, &eo, NULL);
                 }
                 if (st != BOBC_OK) {
@@ -782,9 +783,9 @@ static bool mcp_exec_tool(
                     const bobc_scene_t *sc = bobc_doc_scene(doc);
                     bobc_writer_t w = { &out, sink_write, 0, 0 };
                     if (want_json) {
-                        bobc_scene_format_report(sc, true, true, true, &w);
+                        bobc_scene_format_report(sc, true, true, want_critique, &w);
                     } else {
-                        bobc_scene_format_report(sc, false, false, true, &w);
+                        bobc_scene_format_report(sc, false, false, want_critique, &w);
                         if (prev_snap.valid && sc) {
                             double cur_vol = 0.0;
                             uint32_t cur_tris = 0;

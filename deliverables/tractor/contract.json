@@ -1,0 +1,47 @@
+{
+  "asset_family": "bobc_parametric_tractor_v1",
+  "units": "meters",
+  "coordinate_system": {
+    "bob_dsl": "right-handed Z-up (+X right, +Y forward, +Z up, ground z=0)",
+    "gltf_export": "right-handed Y-up (+X right, +Y up, -Z forward, ground y=0)"
+  },
+  "shared_parameters": {
+    "wheelbase_m": 1.90,
+    "front_axle_y_m": 0.98,
+    "rear_axle_y_m": -0.92,
+    "rear_tire_radius_m": 0.72,
+    "rear_tire_width_m": 0.44,
+    "rear_track_half_m": 0.84,
+    "front_tire_radius_m": 0.46,
+    "front_tire_width_m": 0.28,
+    "front_track_half_m": 0.74,
+    "chassis_clearance_m": 0.46,
+    "cab_roof_z_m": 2.48
+  },
+  "variants": {
+    "photoreal": {
+      "script": "deliverables/tractor/tractor_photoreal.pipe",
+      "goal": "Hero photorealistic studio & macro product model with sculpted lugged tires, dished rims, lug bolts, chassis rails, axles, steps, seat, steering wheel, radiator grille, framed glass headlights, hood seam, flared exhaust, and arched fenders.",
+      "material_classes": ["clearcoat_paint", "matte_vulcanized_rubber", "cast_steel", "polished_chrome", "brushed_steel", "optical_glass", "tinted_cab_glass", "halogen_emissive", "matte_vinyl", "ruby_tail", "amber_beacon"],
+      "required_renders": ["studio_pbr", "oblique_key_pbr", "quad_draft", "mask", "normal", "depth", "macro_tire_rim", "macro_headlight_grille"]
+    },
+    "game_realistic": {
+      "script": "deliverables/tractor/tractor_game_realistic.pipe",
+      "goal": "Drivable game-engine vehicle with true glTF 2.0 hierarchy (chassis -> steer_fl/steer_fr -> wheel_fl/wheel_fr; chassis -> wheel_rl/wheel_rr), local axle pivots, collision proxy, ground contact z_min=0, and 3 verified LODs (LOD0/LOD1/LOD2).",
+      "tri_budget_lod0_max": 25000,
+      "lod_ratios": [0.5, 0.25],
+      "articulation_tests": [
+        "rotate wheel_fl 90 deg around local X -> center drift < 1e-6 m, other 3 wheels untouched",
+        "steer steer_fl 25 deg around local Y -> wheel_fl orbits kingpin cleanly, chassis & rear wheels untouched",
+        "wheelbase == 1.90 +/- 0.01 m, ground_min_y == 0.0 +/- 0.005 m across LOD0/LOD1/LOD2"
+      ]
+    },
+    "game_stylized": {
+      "script": "deliverables/tractor/tractor_game_stylized.pipe",
+      "goal": "Readable strategy-game tractor with exaggerated cab silhouette, chunky lugged wheels, bold color blocks, prominent warm headlights, zero invisible micro-bolts, and instant readability at 64px and 128px screen height.",
+      "tri_budget_max": 4500,
+      "max_materials": 5,
+      "readability_heights_px": [64, 128]
+    }
+  }
+}

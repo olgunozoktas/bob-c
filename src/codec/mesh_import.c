@@ -338,7 +338,7 @@ static bobc_status_t import_glb(bobc_ctx_t *ctx, const uint8_t *data, size_t len
                             while (sp < aend && (*sp == ' ' || *sp == ',' || *sp == '\t' || *sp == '\n' || *sp == '\r')) sp++;
                             if (sp >= aend) break;
                             char *ep = NULL;
-                            long ci = strtol(sp, &ep, 10);
+                            long ci = (long)strtod(sp, &ep);
                             if (!ep || ep == sp) break;
                             if (ci >= 0 && (uint32_t)ci < nnode) gnodes[ci].parent_idx = (int32_t)ni;
                             sp = ep;
