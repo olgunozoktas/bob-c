@@ -2,39 +2,42 @@
 
 - **Updated:** 2026-12-30 UTC
 - **Branch:** `main` (pushed cleanly to `origin/main` under continuous autonomous directive)
-- **Active Milestone:** Phase 10 Completed, Verified & Pushed (7th Khronos glTF 2.0 Extension `KHR_materials_emissive_strength`, Lossless 5-Significant-Digit 7-KHR + `lin_to_srgb` + `has_uvs` GLB Round-Trip in `import_glb()`, Hero Asset #11 Vintage Mechanical Rangefinder Camera proving ALL 7 Khronos Extensions + `cameras[]` + `camera_shutter` 4ch Clip + Watertight QEM LOD0/1/2)
+- **Active Milestone:** Phase 11 Completed, Verified & Pushed (BVH-Accelerated Deterministic Hemispheric Crevice AO Baker `bake_ao()` + Composable Linear Vertex Gradient `vcol_grad()` -> glTF 2.0 `COLOR_0` Export, Lossless Round-Trip Import, QEM LOD Transfer & Path-Tracer/Draft Shading + Hero Asset #12 Ornate Brass Equatorial Refractor Telescope proving `COLOR_0` AO across QEM LOD0/1/2 + ALL 7 Khronos Extensions + `cameras[]` + 4ch `telescope_slew`)
 - **Untouched Baseline Files Verified:** `examples/farm_game_pack.pipe` (0 diff)
 
 ---
 
 ## 1. Engine Improvements Implemented & Proven in C23
 
-### Phases 1–9 (`2f8c1c8..7450884`)
+### Phases 1–10 (`2f8c1c8..29c805f`)
 1. Safe per-component LOD + Garland-Heckbert **watertight QEM edge-collapse** (`WT=ok` + UV & skinning weight transfer across LOD0/1/2).
 2. Diagnostic render passes (`--mode mask|normal|depth`), deterministic camera override CLI (`--eye`/`--look`/`--fov`/`--ortho`), zero-alpha hidden collider proxies.
 3. True glTF 2.0 node hierarchy, local pivots, quaternions & anchors (`pivot`, `parent`, `node_rot`, `anchor`) + hierarchical `import_glb()`.
-4. 6.7× Agent-loop latency optimization in `bobc batch` & `bobc mcp` (`2.42–2.46 ms` median, `3.8 MB` peak RSS) + 13-tool MCP & NDJSON `audit --fix`.
+4. 6.7× Agent-loop latency optimization in `bobc batch` & `bobc mcp` (`2.46 ms` median, `4.0 MB` peak RSS) + 13-tool MCP & NDJSON `audit --fix`.
 5. General concave 2D `polygon(pts, h=, plane=)` extrusion, O(V+T) CSR crease-angle split corner normals (`smooth(deg)`), procedural PBR albedo & normal-map PNG baking into GLB.
 6. Spec-compliant glTF 2.0 `animations[]` export (`anim_track`) with automatic `> 120°` rotation subdivision + multi-mode `unwrap("box"|"cyl"|"sphere")`.
 7. Dual-lobe clearcoat + Burley/GGX anisotropic brushed-metal BRDF (`aniso`) + deterministic Fresnel clear-glass refraction + aliasing-free procedural 3D fBm bump + weathering (`wear`/`dirt`/`grime`/`sheen`).
 8. Spec-compliant glTF 2.0 **Skeletal Skinning (`skins[]`, `JOINTS_0`, `WEIGHTS_0`, `inverseBindMatrices`)** + 4-bone smooth LBS + rigid single-bone bindings + `rig_clip()` one-line skeletal animation cycle exporter + orthogonal `TANGENT` `VEC4` export.
 9. **Packed glTF 2.0 ORM Weathering Baking** (`metallicRoughnessTexture` + `occlusionTexture` + weathered albedo PNG) + **FNV-1a/memcmp Content-Hash GLB PNG Deduplication** (40–50% smaller multi-part GLBs) + **`bobc audit --fix` / `bobc_scene_autofix()`**.
-10. **Khronos glTF 2.0 PBR/Lighting/Camera Suite:** `KHR_materials_{clearcoat,transmission,ior,anisotropy,sheen}` + `KHR_lights_punctual` + embedded `cameras[]` (`dot = 1.000000` Y-up look quaternion) preserved across LOD0/1/2.
+10. **Complete 7-Extension Khronos glTF 2.0 PBR/Lighting/Camera Suite:** `KHR_materials_{clearcoat,transmission,ior,anisotropy,sheen,emissive_strength}` + `KHR_lights_punctual` + embedded `cameras[]` (`dot = 1.000000` Y-up look quaternion) + **Lossless 5-Significant-Digit 7-KHR + `lin_to_srgb` + `has_uvs` GLB Round-Trip in `import_glb()`**.
 
-### Phase 10 (Current Commit)
-11. **7th Khronos glTF 2.0 Extension: `KHR_materials_emissive_strength`** (`src/codec/mesh_export.c`):
-    - Exports HDR emissive intensities (`emission > 1.001`) with normalized linear `emissiveFactor` + `KHR_materials_emissive_strength.emissiveStrength` so glowing LEDs, lasers, headlights, and exposure meters bloom accurately in Three.js, Blender 4+, Unreal Engine, and Godot 4.
-12. **Lossless 7-KHR + `lin_to_srgb` + `has_uvs` GLB Round-Trip in `import_glb()`** (`src/codec/mesh_import.c`):
-    - Upgraded `import_glb()` with gamma-exact `lin_to_srgb` conversion, `m->has_uvs = true`, and full parsing of `clearcoatFactor`, `transmissionFactor`, `ior`, `anisotropyStrength`, `sheenColorFactor`, `emissiveFactor`, and `emissiveStrength` — verified **bit-for-bit to 5 significant digits** across `export -> import -> re-export`!
-13. **Hero Asset #11: Precision Vintage Mechanical Rangefinder Camera** (`deliverables/vintage_camera/vintage_camera.pipe`, `.glb` 963 KB + QEM `_LOD1` 815 KB + `_LOD2` 729 KB):
-    - **100/100 `bobc audit`**, 19 glTF nodes (15 watertight meshes + 3 punctual studio lights + 1 embedded hero camera), **ALL 7 Khronos glTF 2.0 extensions**, brushed satin-chrome top deck & baseplate (`aniso=0.82`), pebble-grain Vulcanite black leatherette (`sheen=0.62` + baked ORM + `TANGENT`), HDR amber exposure meter (`emissiveStrength=6.5`), domed `ior=1.62` flint-glass 50mm f/1.4 front lens revealing recessed blued-steel 8-blade optical iris, slim brass filter ring, articulated film advance lever (`+125°`), rotating shutter dial, knurled focus ring, and rewind crank (`camera_shutter` 4ch clip).
+### Phase 11 (Current Commit)
+11. **BVH-Accelerated Deterministic Hemispheric Crevice AO Baker (`bake_ao`) & Composable Linear Vertex-Color Gradient (`vcol_grad`)** (`src/core/internal.h`, `src/geom/mesh.c`, `src/geom/modifiers.c`, `src/lang/eval.c`, `src/lang/spec.c`):
+    - Added SoA linear per-vertex RGB arrays (`vc_r/g/b`, `has_vcol`) propagated cleanly through clone, reserve, rehash, weld, join, split_components, and Garland-Heckbert QEM edge-collapse decimation (`alpha` interpolation).
+    - Implemented compact flat-BVH raytraced cosine-weighted golden-angle Fibonacci hemisphere AO (`bobc_op_bake_ao`) with distance-weighted cavity falloff and 1-ring topological smoothing, plus composable `bobc_op_vcol_gradient`.
+12. **Full glTF 2.0 `COLOR_0` Export, Round-Trip Import & CPU PBR/Draft Shading** (`src/codec/mesh_export.c`, `src/codec/mesh_import.c`, `src/render/pathtrace.c`, `src/render/draft.c`):
+    - Exports glTF 2.0 `COLOR_0` (`VEC4` float32 linear RGBA) and losslessly imports `COLOR_0` (`VEC4`/`VEC3` float32, normalized `u16`, `u8`) in `import_glb()`.
+    - Barycentric linear `COLOR_0` multiplication onto `albedo` inside Bob-C's CPU path tracer (`pathtrace.c`) and draft rasterizer (`draft.c`), matching Three.js, Blender, Unity, Unreal Engine, and Godot 4.
+13. **Hero Asset #12: Ornate 19th-Century Brass Equatorial Refractor Telescope** (`deliverables/brass_telescope/brass_telescope.pipe`, `.glb` 2.2 MB + QEM `_LOD1` 1.8 MB + `_LOD2` 1.5 MB):
+    - **100/100 `bobc audit`**, 26 glTF nodes (22 watertight meshes + 3 punctual studio lights + 1 embedded hero camera), **12 `COLOR_0` meshes with verified BVH crevice AO (`0.08..0.99`) preserved across QEM LOD0 (19,280t) -> LOD1 (9,958t) -> LOD2 (4,740t)**, **ALL 7 Khronos glTF 2.0 extensions**, 12-flute cast-iron Doric pier, mahogany eyepiece tray + spare brass eyepieces, 41° N equatorial mount, turned anisotropic brass OTA, crown glass `ior=1.52` doublet objective, velvet baffles (`sheen=0.90`), HDR `emissiveStrength=6.5` red night-vision finder reticle, and 4-channel `telescope_slew` clip.
 
 ---
 
-## 2. Deliverables Produced, Audited (`100/100`) & Visually Verified (11 Models)
+## 2. Deliverables Produced, Audited (`100/100`) & Visually Verified (12 Models)
 
 | Deliverable | Recipe & Exports | Audit / Geometry / Animations / KHR / QEM LOD | Verified Visual Renders |
 |---|---|---|---|
+| **Brass Equatorial Telescope** | `deliverables/brass_telescope/brass_telescope.pipe`, `.glb` (2.2 MB) + QEM `_LOD1/2` | **100/100**, 26 nodes, **`COLOR_0` AO (`0.08..0.99` on 12m) + ALL 7 KHR + `cameras[]`**, **`telescope_slew` (4ch)**, QEM **19,280 -> 9,958 -> 4,740** | `telescope_studio_pbr.png`, `telescope_macro_mount.png` |
 | **Vintage Rangefinder Camera** | `deliverables/vintage_camera/vintage_camera.pipe`, `.glb` (963 KB) + QEM `_LOD1/2` | **100/100**, 19 nodes, **ALL 7 KHR + `cameras[]` + ORM**, **`camera_shutter` (4ch)** advance lever/dial/focus/rewind, `ground_z=0.0000m`, QEM LOD0/1/2 | `camera_studio_pbr.png`, `camera_macro_lens.png` |
 | **Grand Tourer Supercar** | `deliverables/grand_tourer/grand_tourer.pipe`, `.glb` (1.3 MB) + QEM `_LOD1/2` | **100/100**, 29 nodes, **6 KHR + `cameras[]` + ORM**, **`tourer_showcase` (8ch)** scissor doors + steer + 4-wheel spin, `ground_z=0.0000m` | `tourer_studio_pbr.png`, `tourer_macro_wheel.png` |
 | **6×6 Mars Expedition Rover** | `deliverables/expedition_rover/expedition_rover.pipe`, `.glb` (3.1 MB) + QEM `_LOD1/2` | **100/100**, 36 nodes (5 anchors), **`rover_traverse` (12ch)**, **20 ORM + PNG dedup + 14 `TANGENT`**, `ground_z=0.0000m` | `rover_studio_pbr.png`, `rover_macro_mastcam.png`, `rover_quad.png` |
@@ -52,13 +55,13 @@
 ## 3. Verified Commands & Exact Results
 
 ```bash
-ctest --preset release --output-on-failure         # 2/2 Passed (incl. Phase 10 HDR emissive + GLB round-trip test)
+ctest --preset release --output-on-failure         # 2/2 Passed (incl. Phase 11 BVH bake_ao + COLOR_0 QEM/GLB round-trip test)
 ctest --preset release-static --output-on-failure  # 2/2 Passed
 ctest --preset sanitizer --output-on-failure       # 2/2 Passed (ASan+LSan+UBSan clean)
-bash tools/build_wasm.sh                           # docs/bobc_scalar.wasm (0 v128 verified!), bobc_simd128.wasm
+bash tools/build_wasm.sh                           # docs/bobc_scalar.wasm (514K, 0 v128 verified!), bobc_simd128.wasm (510K)
 python3 tests/test_lod_regression.py               # 100% PASS
-python3 tests/test_articulation.py ...             # 27/27 GLBs PASS (tractor, lamp, robot, espresso, watch, astronaut, rover, tourer, camera LOD0/1/2)
-python3 tools/bench_agent_workflow.py ./build/release/bobc # 11/11 deliverables 3x byte-identical
+python3 tests/test_articulation.py ...             # 30/30 GLBs PASS (tractor, lamp, robot, espresso, watch, astronaut, rover, tourer, camera, telescope LOD0/1/2)
+python3 tools/bench_agent_workflow.py ./build/release/bobc # 12/12 deliverables 3x byte-identical (batch 2.46ms / 4.0MB RSS)
 ```
 
 ---

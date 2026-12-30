@@ -590,6 +590,7 @@ static bobc_status_t export_glb(
         double px0 = nrecs[ni].piv[0], py0 = nrecs[ni].piv[1], pz0 = nrecs[ni].piv[2];
 
         bool has_skin = (nrecs[ni].skin_idx >= 0 && m->has_skin && m->bone_idx && m->bone_weight);
+        bool has_vcol = (m->has_vcol && m->vc_r && m->vc_g && m->vc_b);
         bool need_tangent = (m->mat.bump > 0.005f || m->mat.bump_tex != NULL || m->mat.aniso > 0.01f);
 
         uint32_t max_vc = 0, ic = 0, max_pos_len = 0, max_uv_len = 0, max_idx_len = 0;
@@ -609,17 +610,19 @@ static bobc_status_t export_glb(
         float *nrm = (float *)bobc_alloc(ctx, (size_t)max_pos_len);
         float *uvs = (float *)bobc_alloc(ctx, (size_t)max_uv_len);
         uint32_t *idx32 = (uint32_t *)bobc_alloc(ctx, (size_t)max_idx_len);
+        float *vcol = has_vcol ? (float *)bobc_alloc(ctx, (size_t)max_vc * 4u * sizeof(float)) : NULL;
         uint16_t *jnt = has_skin ? (uint16_t *)bobc_alloc(ctx, (size_t)max_vc * 4u * sizeof(uint16_t)) : NULL;
         float *wgt = has_skin ? (float *)bobc_alloc(ctx, (size_t)max_vc * 4u * sizeof(float)) : NULL;
         uint32_t hcap = 64u;
         while (hcap < max_vc * 2u && hcap < (1u << 26)) hcap <<= 1u;
         uint32_t *htab = (uint32_t *)bobc_alloc(ctx, (size_t)hcap * sizeof(uint32_t));
-        if (!pos || !nrm || !uvs || !idx32 || !htab || (has_skin && (!jnt || !wgt))) {
+        if (!pos || !nrm || !uvs || !idx32 || !htab || (has_vcol && !vcol) || (has_skin && (!jnt || !wgt))) {
             if (cnorm) bobc_free(ctx, cnorm, (size_t)m->tri_count * 3u * sizeof(bobc_v3));
             if (pos) bobc_free(ctx, pos, (size_t)max_pos_len);
             if (nrm) bobc_free(ctx, nrm, (size_t)max_pos_len);
             if (uvs) bobc_free(ctx, uvs, (size_t)max_uv_len);
             if (idx32) bobc_free(ctx, idx32, (size_t)max_idx_len);
+            if (vcol) bobc_free(ctx, vcol, (size_t)max_vc * 4u * sizeof(float));
             if (jnt) bobc_free(ctx, jnt, (size_t)max_vc * 4u * sizeof(uint16_t));
             if (wgt) bobc_free(ctx, wgt, (size_t)max_vc * 4u * sizeof(float));
             if (htab) bobc_free(ctx, htab, (size_t)hcap * sizeof(uint32_t));
@@ -678,6 +681,13 @@ static bobc_status_t export_glb(
                     tu = glb_norm_zero(px); tv = glb_norm_zero(py);
                 }
 
+                float vcr = 1.0f, vcg = 1.0f, vcb = 1.0f;
+                if (has_vcol) {
+                    vcr = glb_norm_zero(m->vc_r[vid]);
+                    vcg = glb_norm_zero(m->vc_g[vid]);
+                    vcb = glb_norm_zero(m->vc_b[vid]);
+                }
+
                 uint16_t vj[4] = {0, 0, 0, 0};
                 float vw[4] = {1.0f, 0.0f, 0.0f, 0.0f};
                 if (has_skin) {
@@ -687,12 +697,16 @@ static bobc_status_t export_glb(
                     }
                 }
 
-                /* Deduplicate exact (pos, normal, uv[, skin]) vertices for optimal GPU vertex cache & size */
+                /* Deduplicate exact (pos, normal, uv[, color][, skin]) vertices for optimal GPU vertex cache & size */
                 uint64_t hk = bobc_hash_mix64(
                     bobc_hash_mix64(((uint64_t)glb_f32_bits(px) << 32) | glb_f32_bits(py),
                                     ((uint64_t)glb_f32_bits(pz) << 32) | glb_f32_bits(nx)),
                     bobc_hash_mix64(((uint64_t)glb_f32_bits(ny) << 32) | glb_f32_bits(nz),
                                     ((uint64_t)glb_f32_bits(tu) << 32) | glb_f32_bits(tv)));
+                if (has_vcol) {
+                    hk = bobc_hash_mix64(hk, ((uint64_t)glb_f32_bits(vcr) << 32) | glb_f32_bits(vcg));
+                    hk = bobc_hash_mix64(hk, (uint64_t)glb_f32_bits(vcb));
+                }
                 if (has_skin) {
                     hk = bobc_hash_mix64(hk, ((uint64_t)vj[0] << 16) | (uint64_t)vj[1]);
                 }
@@ -704,6 +718,9 @@ static bobc_status_t export_glb(
                     bool match = (pos[e*3+0] == px && pos[e*3+1] == py && pos[e*3+2] == pz &&
                                   nrm[e*3+0] == nx && nrm[e*3+1] == ny && nrm[e*3+2] == nz &&
                                   uvs[e*2+0] == tu && uvs[e*2+1] == tv);
+                    if (match && has_vcol) {
+                        match = (vcol[e*4+0] == vcr && vcol[e*4+1] == vcg && vcol[e*4+2] == vcb);
+                    }
                     if (match && has_skin) {
                         for (int s = 0; s < 4; ++s) {
                             if (jnt[e*4+s] != vj[s] || wgt[e*4+s] != vw[s]) { match = false; break; }
@@ -718,6 +735,9 @@ static bobc_status_t export_glb(
                     pos[found*3+0] = px; pos[found*3+1] = py; pos[found*3+2] = pz;
                     nrm[found*3+0] = nx; nrm[found*3+1] = ny; nrm[found*3+2] = nz;
                     uvs[found*2+0] = tu; uvs[found*2+1] = tv;
+                    if (has_vcol) {
+                        vcol[found*4+0] = vcr; vcol[found*4+1] = vcg; vcol[found*4+2] = vcb; vcol[found*4+3] = 1.0f;
+                    }
                     if (has_skin) {
                         for (int s = 0; s < 4; ++s) {
                             jnt[found*4+s] = vj[s];
@@ -800,6 +820,7 @@ static bobc_status_t export_glb(
         uint32_t pos_len = vc * 12u;
         uint32_t nrm_len = vc * 12u;
         uint32_t uv_len  = vc * 8u;
+        uint32_t vcol_len = has_vcol ? (vc * 16u) : 0u;
         uint32_t jnt_len = has_skin ? (vc * 8u) : 0u;
         uint32_t wgt_len = has_skin ? (vc * 16u) : 0u;
         bool use_u16 = (vc <= 65534u); /* Avoid 0xFFFF WebGL primitive-restart sentinel */
@@ -815,13 +836,14 @@ static bobc_status_t export_glb(
             }
         }
 
-        /* Append POS, NORMAL, TEXCOORD_0[, TANGENT][, JOINTS_0, WEIGHTS_0], INDICES to BIN with 4-byte alignment */
+        /* Append POS, NORMAL, TEXCOORD_0[, COLOR_0][, TANGENT][, JOINTS_0, WEIGHTS_0], INDICES to BIN with 4-byte alignment */
         bool ok = true;
         while (ok && (bin.len & 3u)) { uint8_t z = 0; ok = bobc_buf_append(&bin, &z, 1); }
-        size_t part_bin_need = (size_t)pos_len + (size_t)nrm_len + (size_t)uv_len + (size_t)tan_len + (size_t)jnt_len + (size_t)wgt_len + (size_t)idx_len + 16u;
+        size_t part_bin_need = (size_t)pos_len + (size_t)nrm_len + (size_t)uv_len + (size_t)vcol_len + (size_t)tan_len + (size_t)jnt_len + (size_t)wgt_len + (size_t)idx_len + 16u;
         if (ok && (bin.len > 4000000000u || part_bin_need > 4000000000u - bin.len)) {
             if (idx16) bobc_free(ctx, idx16, (size_t)ic * 2u);
             if (tangents) bobc_free(ctx, tangents, (size_t)vc * 4u * sizeof(float));
+            if (vcol) bobc_free(ctx, vcol, (size_t)max_vc * 4u * sizeof(float));
             if (jnt) bobc_free(ctx, jnt, (size_t)max_vc * 4u * sizeof(uint16_t));
             if (wgt) bobc_free(ctx, wgt, (size_t)max_vc * 4u * sizeof(float));
             bobc_free(ctx, pos, (size_t)max_pos_len);
@@ -839,6 +861,12 @@ static bobc_status_t export_glb(
 
         uint32_t uv_off = (uint32_t)bin.len;
         if (ok) ok = bobc_buf_append(&bin, uvs, uv_len);
+
+        uint32_t vcol_off = 0u;
+        if (has_vcol && ok) {
+            vcol_off = (uint32_t)bin.len;
+            ok = bobc_buf_append(&bin, vcol, vcol_len);
+        }
 
         uint32_t tan_off = 0u;
         if (need_tangent && ok) {
@@ -860,6 +888,7 @@ static bobc_status_t export_glb(
 
         if (idx16) bobc_free(ctx, idx16, (size_t)ic * 2u);
         if (tangents) bobc_free(ctx, tangents, (size_t)vc * 4u * sizeof(float));
+        if (vcol) bobc_free(ctx, vcol, (size_t)max_vc * 4u * sizeof(float));
         if (jnt) bobc_free(ctx, jnt, (size_t)max_vc * 4u * sizeof(uint16_t));
         if (wgt) bobc_free(ctx, wgt, (size_t)max_vc * 4u * sizeof(float));
         bobc_free(ctx, pos, (size_t)max_pos_len);
@@ -894,6 +923,15 @@ static bobc_status_t export_glb(
             nrm_bv, vc, uv_bv, vc);
         if (!bobc_buf_append(&accs_json, tmp, strlen(tmp))) { st = BOBC_ERR_OOM; goto cleanup; }
 
+        uint32_t vcol_acc = UINT32_MAX;
+        if (has_vcol) {
+            uint32_t vcol_bv = bv_idx++;
+            vcol_acc = acc_idx++;
+            snprintf(tmp, sizeof(tmp), ",{\"buffer\":0,\"byteOffset\":%u,\"byteLength\":%u,\"target\":34962}", vcol_off, vcol_len);
+            if (!bobc_buf_append(&bvs_json, tmp, strlen(tmp))) { st = BOBC_ERR_OOM; goto cleanup; }
+            snprintf(tmp, sizeof(tmp), ",{\"bufferView\":%u,\"componentType\":5126,\"count\":%u,\"type\":\"VEC4\"}", vcol_bv, vc);
+            if (!bobc_buf_append(&accs_json, tmp, strlen(tmp))) { st = BOBC_ERR_OOM; goto cleanup; }
+        }
         uint32_t tan_acc = UINT32_MAX;
         if (need_tangent) {
             uint32_t tan_bv = bv_idx++;
@@ -931,6 +969,10 @@ static bobc_status_t export_glb(
             ",\"primitives\":[{\"attributes\":{\"POSITION\":%u,\"NORMAL\":%u,\"TEXCOORD_0\":%u",
             pos_acc, nrm_acc, uv_acc);
         ok = ok && bobc_buf_append(&meshes_json, tmp, strlen(tmp));
+        if (ok && has_vcol) {
+            snprintf(tmp, sizeof(tmp), ",\"COLOR_0\":%u", vcol_acc);
+            ok = bobc_buf_append(&meshes_json, tmp, strlen(tmp));
+        }
         if (ok && need_tangent) {
             snprintf(tmp, sizeof(tmp), ",\"TANGENT\":%u", tan_acc);
             ok = bobc_buf_append(&meshes_json, tmp, strlen(tmp));

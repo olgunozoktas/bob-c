@@ -220,6 +220,9 @@ void bobc_mesh_release(bobc_mesh_t *m) {
     if (m->vz) bobc_free(ctx, m->vz, (size_t)m->vert_cap * sizeof(double));
     if (m->uv_u) bobc_free(ctx, m->uv_u, (size_t)m->vert_cap * sizeof(float));
     if (m->uv_v) bobc_free(ctx, m->uv_v, (size_t)m->vert_cap * sizeof(float));
+    if (m->vc_r) bobc_free(ctx, m->vc_r, (size_t)m->vert_cap * sizeof(float));
+    if (m->vc_g) bobc_free(ctx, m->vc_g, (size_t)m->vert_cap * sizeof(float));
+    if (m->vc_b) bobc_free(ctx, m->vc_b, (size_t)m->vert_cap * sizeof(float));
     if (m->i0) bobc_free(ctx, m->i0, (size_t)m->tri_cap * sizeof(uint32_t));
     if (m->i1) bobc_free(ctx, m->i1, (size_t)m->tri_cap * sizeof(uint32_t));
     if (m->i2) bobc_free(ctx, m->i2, (size_t)m->tri_cap * sizeof(uint32_t));
@@ -245,6 +248,17 @@ bobc_mesh_t *bobc_mesh_clone(const bobc_mesh_t *m) {
                 memcpy(c->uv_u, m->uv_u, (size_t)m->vert_count * sizeof(float));
                 memcpy(c->uv_v, m->uv_v, (size_t)m->vert_count * sizeof(float));
                 c->has_uvs = true;
+            }
+        }
+        if (m->has_vcol && m->vc_r && m->vc_g && m->vc_b) {
+            c->vc_r = (float *)bobc_alloc(c->ctx, (size_t)c->vert_cap * sizeof(float));
+            c->vc_g = (float *)bobc_alloc(c->ctx, (size_t)c->vert_cap * sizeof(float));
+            c->vc_b = (float *)bobc_alloc(c->ctx, (size_t)c->vert_cap * sizeof(float));
+            if (c->vc_r && c->vc_g && c->vc_b) {
+                memcpy(c->vc_r, m->vc_r, (size_t)m->vert_count * sizeof(float));
+                memcpy(c->vc_g, m->vc_g, (size_t)m->vert_count * sizeof(float));
+                memcpy(c->vc_b, m->vc_b, (size_t)m->vert_count * sizeof(float));
+                c->has_vcol = true;
             }
         }
         c->vert_count = m->vert_count;
@@ -297,19 +311,29 @@ bool bobc_mesh_reserve_verts(bobc_mesh_t *m, uint32_t need) {
     double *ny = nx ? (double *)bobc_alloc(m->ctx, new_d) : NULL;
     double *nz = ny ? (double *)bobc_alloc(m->ctx, new_d) : NULL;
     float *nu = NULL, *nv = NULL;
+    float *ncr = NULL, *ncg = NULL, *ncb = NULL;
     bool has_uv = (m->uv_u && m->uv_v);
+    bool has_vc = (m->vc_r && m->vc_g && m->vc_b);
     size_t old_f = (size_t)m->vert_cap * sizeof(float);
     size_t new_f = (size_t)ncap * sizeof(float);
     if (nz && has_uv) {
         nu = (float *)bobc_alloc(m->ctx, new_f);
         nv = nu ? (float *)bobc_alloc(m->ctx, new_f) : NULL;
     }
-    if (!nx || !ny || !nz || (has_uv && (!nu || !nv))) {
+    if (nz && has_vc) {
+        ncr = (float *)bobc_alloc(m->ctx, new_f);
+        ncg = ncr ? (float *)bobc_alloc(m->ctx, new_f) : NULL;
+        ncb = ncg ? (float *)bobc_alloc(m->ctx, new_f) : NULL;
+    }
+    if (!nx || !ny || !nz || (has_uv && (!nu || !nv)) || (has_vc && (!ncr || !ncg || !ncb))) {
         if (nx) bobc_free(m->ctx, nx, new_d);
         if (ny) bobc_free(m->ctx, ny, new_d);
         if (nz) bobc_free(m->ctx, nz, new_d);
         if (nu) bobc_free(m->ctx, nu, new_f);
         if (nv) bobc_free(m->ctx, nv, new_f);
+        if (ncr) bobc_free(m->ctx, ncr, new_f);
+        if (ncg) bobc_free(m->ctx, ncg, new_f);
+        if (ncb) bobc_free(m->ctx, ncb, new_f);
         return false;
     }
     if (m->vert_count > 0) {
@@ -317,10 +341,15 @@ bool bobc_mesh_reserve_verts(bobc_mesh_t *m, uint32_t need) {
         memcpy(nx, m->vx, cp_d);
         memcpy(ny, m->vy, cp_d);
         memcpy(nz, m->vz, cp_d);
+        size_t cp_f = (size_t)m->vert_count * sizeof(float);
         if (has_uv) {
-            size_t cp_f = (size_t)m->vert_count * sizeof(float);
             memcpy(nu, m->uv_u, cp_f);
             memcpy(nv, m->uv_v, cp_f);
+        }
+        if (has_vc) {
+            memcpy(ncr, m->vc_r, cp_f);
+            memcpy(ncg, m->vc_g, cp_f);
+            memcpy(ncb, m->vc_b, cp_f);
         }
     }
     if (m->vx) bobc_free(m->ctx, m->vx, old_d);
@@ -330,6 +359,12 @@ bool bobc_mesh_reserve_verts(bobc_mesh_t *m, uint32_t need) {
         bobc_free(m->ctx, m->uv_u, old_f);
         bobc_free(m->ctx, m->uv_v, old_f);
         m->uv_u = nu; m->uv_v = nv;
+    }
+    if (has_vc) {
+        bobc_free(m->ctx, m->vc_r, old_f);
+        bobc_free(m->ctx, m->vc_g, old_f);
+        bobc_free(m->ctx, m->vc_b, old_f);
+        m->vc_r = ncr; m->vc_g = ncg; m->vc_b = ncb;
     }
     m->vx = nx; m->vy = ny; m->vz = nz;
     m->vert_cap = ncap;
@@ -383,6 +418,8 @@ uint32_t bobc_mesh_add_vert(bobc_mesh_t *m, double x, double y, double z) {
     m->vx[idx] = x;
     m->vy[idx] = y;
     m->vz[idx] = z;
+    if (m->uv_u && m->uv_v) { m->uv_u[idx] = 0.0f; m->uv_v[idx] = 0.0f; }
+    if (m->vc_r && m->vc_g && m->vc_b) { m->vc_r[idx] = 1.0f; m->vc_g[idx] = 1.0f; m->vc_b[idx] = 1.0f; }
     m->bbox_valid = false;
     m->content_hash = 0;
     return idx;
@@ -423,6 +460,11 @@ void bobc_mesh_rehash(bobc_mesh_t *m) {
         h = bobc_hash_mix64(h, bobc_fnv1a64(m->vx, m->vert_count * sizeof(double)));
         h = bobc_hash_mix64(h, bobc_fnv1a64(m->vy, m->vert_count * sizeof(double)));
         h = bobc_hash_mix64(h, bobc_fnv1a64(m->vz, m->vert_count * sizeof(double)));
+        if (m->has_vcol && m->vc_r && m->vc_g && m->vc_b) {
+            h = bobc_hash_mix64(h, bobc_fnv1a64(m->vc_r, m->vert_count * sizeof(float)));
+            h = bobc_hash_mix64(h, bobc_fnv1a64(m->vc_g, m->vert_count * sizeof(float)));
+            h = bobc_hash_mix64(h, bobc_fnv1a64(m->vc_b, m->vert_count * sizeof(float)));
+        }
     }
     if (m->tri_count > 0) {
         h = bobc_hash_mix64(h, bobc_fnv1a64(m->i0, m->tri_count * sizeof(uint32_t)));
@@ -535,6 +577,9 @@ void bobc_mesh_weld(bobc_mesh_t *m, double tol) {
             uint32_t nid = new_vc++;
             m->vx[nid] = x; m->vy[nid] = y; m->vz[nid] = z;
             if (m->uv_u && m->uv_v) { m->uv_u[nid] = m->uv_u[i]; m->uv_v[nid] = m->uv_v[i]; }
+            if (m->vc_r && m->vc_g && m->vc_b) {
+                m->vc_r[nid] = m->vc_r[i]; m->vc_g[nid] = m->vc_g[i]; m->vc_b[nid] = m->vc_b[i];
+            }
             remap[i] = nid;
             uint32_t slot = (uint32_t)(hash_i64_3(gx, gy, gz) & mask);
             while (table[slot].used) slot = (slot + 1u) & mask;

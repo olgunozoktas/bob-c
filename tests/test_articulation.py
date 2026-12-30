@@ -900,10 +900,84 @@ def check_camera_glb(glb_path: Path):
           f"ground_y={b_base[1]:.4f}m KHR={len(exts)} lights={len(lights)} cams={len(cams)} lever={lever_sweep:.3f}m focus={focus_sweep:.3f}m anim=camera_shutter({n_ch}ch)")
 
 
+def check_telescope_glb(glb_path: Path):
+    gltf, bin_data = parse_glb(glb_path)
+    nodes = gltf.get("nodes", [])
+    name_to_idx = {nd.get("name"): i for i, nd in enumerate(nodes)}
+    for req in [
+        "pier_base", "mahogany_tray", "spare_eyepieces", "polar_head", "latitude_hardware",
+        "vernier_lamp_glow", "ra_axis_hub", "counterweight_rod", "counterweights",
+        "dec_cradle", "ota_brass_tube", "dew_velvet_baffle", "objective_cell",
+        "objective_lens", "focuser_housing", "focus_knobs", "focuser_drawtube",
+        "eyepiece_lens", "diagonal_velvet_trim", "finder_scope", "finder_lens", "reticle_illuminator",
+    ]:
+        assert req in name_to_idx, f"{glb_path}: missing telescope node '{req}'"
+
+    # Verify ALL 7 Khronos glTF 2.0 extensions + embedded perspective camera
+    exts = set(gltf.get("extensionsUsed", []))
+    for need in (
+        "KHR_materials_clearcoat", "KHR_materials_transmission", "KHR_materials_ior",
+        "KHR_materials_anisotropy", "KHR_materials_sheen", "KHR_materials_emissive_strength",
+        "KHR_lights_punctual",
+    ):
+        assert need in exts, f"{glb_path}: missing {need} in extensionsUsed={exts}"
+    lights = gltf.get("extensions", {}).get("KHR_lights_punctual", {}).get("lights", [])
+    assert len(lights) >= 3, f"{glb_path}: expected >= 3 KHR_lights_punctual lights"
+    cams = gltf.get("cameras", [])
+    assert len(cams) == 1 and cams[0]["type"] == "perspective"
+
+    # Verify Phase 11 COLOR_0 (VEC4 float32) crevice AO contrast on >= 10 meshes, preserved across LOD0/1/2!
+    vcol_meshes = 0
+    pier_mn, pier_mx = 2.0, -1.0
+    for mesh in gltf.get("meshes", []):
+        for prim in mesh.get("primitives", []):
+            attrs = prim.get("attributes", {})
+            if "COLOR_0" in attrs:
+                acc, cols = unpack_accessor_raw(gltf, bin_data, attrs["COLOR_0"])
+                assert acc["type"] == "VEC4" and acc["componentType"] == 5126, f"{glb_path}: bad COLOR_0 accessor"
+                assert len(cols) > 0
+                vcol_meshes += 1
+                if mesh.get("name") == "pier_base":
+                    for c in cols:
+                        assert 0.0 <= c[0] <= 1.001 and 0.99 <= c[3] <= 1.001
+                        if c[0] < pier_mn: pier_mn = c[0]
+                        if c[0] > pier_mx: pier_mx = c[0]
+    assert vcol_meshes >= 10, f"{glb_path}: expected >= 10 meshes with COLOR_0, got {vcol_meshes}"
+    assert pier_mn < 0.72 and pier_mx > 0.90 and (pier_mx - pier_mn) > 0.22, (
+        f"{glb_path}: pier_base COLOR_0 crevice AO contrast too weak ({pier_mn:.3f}..{pier_mx:.3f})"
+    )
+
+    # Verify exact ground seating on fluted pier feet
+    rest_x = compute_world_transforms(gltf)
+    rest_v = {nm: get_node_world_verts(gltf, bin_data, rest_x[nm][0], rest_x[nm][2])
+              for nm in ["pier_base", "ra_axis_hub", "dec_cradle", "ota_brass_tube", "focuser_drawtube", "focus_knobs"]}
+    b_pier, _, _ = bbox_and_center(rest_v["pier_base"])
+    tol = 0.005 if "_LOD" in glb_path.name else 0.002
+    assert abs(b_pier[1]) < tol, f"{glb_path}: pier_base ground Y={b_pier[1]:.5f}m"
+
+    # Verify 4-channel 'telescope_slew' at t=1.5s (RA slew, Dec slew, drawtube focus slide, focus knobs spin!)
+    posed_t, n_ch = verify_and_sample_animation(
+        gltf, bin_data, "telescope_slew", 1.5,
+        ["ra_axis_hub", "dec_cradle", "focuser_drawtube", "focus_knobs"],
+    )
+    assert n_ch == 4, f"{glb_path}: expected 4 animation channels, got {n_ch}"
+    assert max_vert_delta(rest_v["pier_base"], get_node_world_verts(gltf, bin_data, posed_t["pier_base"][0], posed_t["pier_base"][2])) == 0.0
+    ota_sweep = max_vert_delta(rest_v["ota_brass_tube"], get_node_world_verts(gltf, bin_data, posed_t["ota_brass_tube"][0], posed_t["ota_brass_tube"][2]))
+    assert ota_sweep > 0.15, f"{glb_path}: ota_brass_tube equatorial slew too small ({ota_sweep:.4f}m)"
+
+    total_tris = sum(
+        gltf["accessors"][p["indices"]]["count"] // 3
+        for m in gltf.get("meshes", [])
+        for p in m.get("primitives", [])
+    )
+    print(f"  [PASS] {glb_path.name:34s} nodes={len(nodes):2d} tris={total_tris:5d} "
+          f"ground_y={b_pier[1]:.4f}m KHR={len(exts)} COLOR_0={vcol_meshes}m(AO={pier_mn:.2f}..{pier_mx:.2f}) ota_slew={ota_sweep:.3f}m anim=telescope_slew({n_ch}ch)")
+
+
 def main():
     args = sys.argv[1:]
     if not args:
-        print("usage: test_articulation.py [--tractor <glb...>] [--lamp <glb...>] [--robot <glb...>] [--espresso <glb...>] [--watch <glb...>] [--skinned <glb...>] [--rover <glb...>] [--tourer <glb...>] [--camera <glb...>]")
+        print("usage: test_articulation.py [--tractor <glb...>] [--lamp <glb...>] [--robot <glb...>] [--espresso <glb...>] [--watch <glb...>] [--skinned <glb...>] [--rover <glb...>] [--tourer <glb...>] [--camera <glb...>] [--telescope <glb...>]")
         sys.exit(2)
     i = 0
     while i < len(args):
@@ -953,6 +1027,11 @@ def main():
             i += 1
             while i < len(args) and not args[i].startswith("--"):
                 check_camera_glb(Path(args[i]))
+                i += 1
+        elif args[i] == "--telescope":
+            i += 1
+            while i < len(args) and not args[i].startswith("--"):
+                check_telescope_glb(Path(args[i]))
                 i += 1
         else:
             check_tractor_glb(Path(args[i]))

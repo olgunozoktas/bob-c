@@ -75,6 +75,7 @@ bobc_mesh_t *bobc_op_join(bobc_ctx_t *ctx, bobc_mesh_t *const *meshes, uint32_t 
         out->smooth_shading = meshes[0]->smooth_shading;
         out->smooth_angle_deg = meshes[0]->smooth_angle_deg;
     }
+    bool any_uv = false, any_vc = false;
     for (uint32_t i = 0; i < count; ++i) {
         if (meshes[i] && meshes[i]->smooth_shading) {
             out->smooth_shading = true;
@@ -82,6 +83,19 @@ bobc_mesh_t *bobc_op_join(bobc_ctx_t *ctx, bobc_mesh_t *const *meshes, uint32_t 
                 out->smooth_angle_deg = meshes[i]->smooth_angle_deg;
             }
         }
+        if (meshes[i] && meshes[i]->has_uvs && meshes[i]->uv_u && meshes[i]->uv_v) any_uv = true;
+        if (meshes[i] && meshes[i]->has_vcol && meshes[i]->vc_r && meshes[i]->vc_g && meshes[i]->vc_b) any_vc = true;
+    }
+    if (any_uv && out->vert_cap > 0u) {
+        out->uv_u = (float *)bobc_calloc(ctx, out->vert_cap, sizeof(float));
+        out->uv_v = (float *)bobc_calloc(ctx, out->vert_cap, sizeof(float));
+        if (out->uv_u && out->uv_v) out->has_uvs = true;
+    }
+    if (any_vc && out->vert_cap > 0u) {
+        out->vc_r = (float *)bobc_alloc(ctx, (size_t)out->vert_cap * sizeof(float));
+        out->vc_g = (float *)bobc_alloc(ctx, (size_t)out->vert_cap * sizeof(float));
+        out->vc_b = (float *)bobc_alloc(ctx, (size_t)out->vert_cap * sizeof(float));
+        if (out->vc_r && out->vc_g && out->vc_b) out->has_vcol = true;
     }
 
     for (uint32_t i = 0; i < count; ++i) {
@@ -89,7 +103,21 @@ bobc_mesh_t *bobc_op_join(bobc_ctx_t *ctx, bobc_mesh_t *const *meshes, uint32_t 
         if (!m || m->vert_count == 0) continue;
         uint32_t vbase = out->vert_count;
         for (uint32_t v = 0; v < m->vert_count; ++v) {
-            bobc_mesh_add_vert(out, m->vx[v], m->vy[v], m->vz[v]);
+            uint32_t nv = bobc_mesh_add_vert(out, m->vx[v], m->vy[v], m->vz[v]);
+            if (nv == UINT32_MAX) continue;
+            if (out->has_uvs && out->uv_u && out->uv_v) {
+                out->uv_u[nv] = (m->has_uvs && m->uv_u) ? m->uv_u[v] : 0.0f;
+                out->uv_v[nv] = (m->has_uvs && m->uv_v) ? m->uv_v[v] : 0.0f;
+            }
+            if (out->has_vcol && out->vc_r && out->vc_g && out->vc_b) {
+                if (m->has_vcol && m->vc_r && m->vc_g && m->vc_b) {
+                    out->vc_r[nv] = m->vc_r[v];
+                    out->vc_g[nv] = m->vc_g[v];
+                    out->vc_b[nv] = m->vc_b[v];
+                } else {
+                    out->vc_r[nv] = 1.0f; out->vc_g[nv] = 1.0f; out->vc_b[nv] = 1.0f;
+                }
+            }
         }
         for (uint32_t t = 0; t < m->tri_count; ++t) {
             bobc_mesh_add_tri(out, vbase + m->i0[t], vbase + m->i1[t], vbase + m->i2[t], m->face_tag[t]);
@@ -1628,14 +1656,21 @@ static bobc_mesh_t *decimate_qem_component(bobc_ctx_t *ctx, const bobc_mesh_t *c
         if (flip) continue;
 
         /* Commit edge collapse: v -> u at optimal position e.pos */
-        if (work->has_uvs && work->uv_u && work->uv_v) {
+        if ((work->has_uvs && work->uv_u && work->uv_v) || (work->has_vcol && work->vc_r && work->vc_g && work->vc_b)) {
             bobc_v3 pu0 = v3(work->vx[u], work->vy[u], work->vz[u]);
             bobc_v3 pv0 = v3(work->vx[v], work->vy[v], work->vz[v]);
             bobc_v3 d = v3_sub(pv0, pu0);
             double l2 = v3_len2(d);
             double alpha = (l2 > 1e-18) ? bobc_clamp(v3_dot(v3_sub(e.pos, pu0), d) / l2, 0.0, 1.0) : 0.5;
-            work->uv_u[u] = (float)((1.0 - alpha) * (double)work->uv_u[u] + alpha * (double)work->uv_u[v]);
-            work->uv_v[u] = (float)((1.0 - alpha) * (double)work->uv_v[u] + alpha * (double)work->uv_v[v]);
+            if (work->has_uvs && work->uv_u && work->uv_v) {
+                work->uv_u[u] = (float)((1.0 - alpha) * (double)work->uv_u[u] + alpha * (double)work->uv_u[v]);
+                work->uv_v[u] = (float)((1.0 - alpha) * (double)work->uv_v[u] + alpha * (double)work->uv_v[v]);
+            }
+            if (work->has_vcol && work->vc_r && work->vc_g && work->vc_b) {
+                work->vc_r[u] = (float)((1.0 - alpha) * (double)work->vc_r[u] + alpha * (double)work->vc_r[v]);
+                work->vc_g[u] = (float)((1.0 - alpha) * (double)work->vc_g[u] + alpha * (double)work->vc_g[v]);
+                work->vc_b[u] = (float)((1.0 - alpha) * (double)work->vc_b[u] + alpha * (double)work->vc_b[v]);
+            }
         }
         work->vx[u] = e.pos.x;
         work->vy[u] = e.pos.y;
@@ -1724,6 +1759,14 @@ static bobc_mesh_t *decimate_qem_component(bobc_ctx_t *ctx, const bobc_mesh_t *c
             if (out->uv_u && out->uv_v) out->has_uvs = true;
             else copy_uv = false;
         }
+        bool copy_vc = (work->has_vcol && work->vc_r && work->vc_g && work->vc_b);
+        if (copy_vc) {
+            out->vc_r = (float *)bobc_alloc(ctx, (size_t)out->vert_cap * sizeof(float));
+            out->vc_g = (float *)bobc_alloc(ctx, (size_t)out->vert_cap * sizeof(float));
+            out->vc_b = (float *)bobc_alloc(ctx, (size_t)out->vert_cap * sizeof(float));
+            if (out->vc_r && out->vc_g && out->vc_b) out->has_vcol = true;
+            else copy_vc = false;
+        }
 
         for (uint32_t v = 0; v < vc; ++v) vmap[v] = UINT32_MAX;
         for (uint32_t t = 0; t < tc; ++t) {
@@ -1738,6 +1781,11 @@ static bobc_mesh_t *decimate_qem_component(bobc_ctx_t *ctx, const bobc_mesh_t *c
                     if (copy_uv && vmap[ov] < out->vert_cap) {
                         out->uv_u[vmap[ov]] = work->uv_u[ov];
                         out->uv_v[vmap[ov]] = work->uv_v[ov];
+                    }
+                    if (copy_vc && vmap[ov] < out->vert_cap) {
+                        out->vc_r[vmap[ov]] = work->vc_r[ov];
+                        out->vc_g[vmap[ov]] = work->vc_g[ov];
+                        out->vc_b[vmap[ov]] = work->vc_b[ov];
                     }
                 }
                 nv_ids[k] = vmap[ov];
@@ -2021,6 +2069,357 @@ bobc_mesh_t *bobc_op_unwrap(bobc_ctx_t *ctx, const bobc_mesh_t *m, double angle_
     return bobc_op_unwrap_ex(ctx, m, "box", 2, 1.0);
 }
 
+/* =========================================================================
+ * Phase 11: Deterministic BVH-Accelerated Hemispheric Crevice AO Baker
+ *           & Composable Linear Vertex-Color Gradient (glTF 2.0 COLOR_0)
+ * ========================================================================= */
+
+typedef struct {
+    float v0[3], e1[3], e2[3];
+    float cen[3];
+    float lo[3], hi[3];
+} ao_tri_t;
+
+typedef struct {
+    float lo[3], hi[3];
+    uint32_t left, right, count;
+} ao_bvh_node_t;
+
+typedef struct {
+    ao_tri_t *tris;
+    uint32_t *order;
+    ao_bvh_node_t *nodes;
+    uint32_t node_count;
+} ao_bvh_t;
+
+static uint32_t ao_bvh_build(ao_bvh_t *b, uint32_t start, uint32_t count) {
+    uint32_t nid = b->node_count++;
+    ao_bvh_node_t *nd = &b->nodes[nid];
+    float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
+    for (uint32_t i = 0; i < count; ++i) {
+        const ao_tri_t *t = &b->tris[b->order[start + i]];
+        for (int k = 0; k < 3; ++k) {
+            if (t->lo[k] < lo[k]) lo[k] = t->lo[k];
+            if (t->hi[k] > hi[k]) hi[k] = t->hi[k];
+        }
+    }
+    for (int k = 0; k < 3; ++k) { nd->lo[k] = lo[k] - 1e-5f; nd->hi[k] = hi[k] + 1e-5f; }
+    if (count <= 8u) {
+        nd->left = start; nd->right = count; nd->count = count;
+        return nid;
+    }
+    int ax = 0;
+    float ex = hi[0] - lo[0], ey = hi[1] - lo[1], ez = hi[2] - lo[2];
+    if (ey > ex && ey >= ez) ax = 1;
+    else if (ez > ex && ez > ey) ax = 2;
+    float mid = 0.5f * (lo[ax] + hi[ax]);
+    uint32_t i = start, j = start + count;
+    while (i < j) {
+        if (b->tris[b->order[i]].cen[ax] < mid) {
+            ++i;
+        } else {
+            --j;
+            uint32_t tmp = b->order[i]; b->order[i] = b->order[j]; b->order[j] = tmp;
+        }
+    }
+    uint32_t lc = i - start;
+    if (lc == 0u || lc == count) lc = count / 2u;
+    nd->count = 0u;
+    uint32_t l = ao_bvh_build(b, start, lc);
+    uint32_t r = ao_bvh_build(b, start + lc, count - lc);
+    b->nodes[nid].left = l;
+    b->nodes[nid].right = r;
+    return nid;
+}
+
+static inline bool ao_aabb_hit(const ao_bvh_node_t *nd, const float ro[3], const float invd[3], float tmax, float *out_tmin) {
+    float tx1 = (nd->lo[0] - ro[0]) * invd[0], tx2 = (nd->hi[0] - ro[0]) * invd[0];
+    float tmin = tx1 < tx2 ? tx1 : tx2, tmx = tx1 > tx2 ? tx1 : tx2;
+    float ty1 = (nd->lo[1] - ro[1]) * invd[1], ty2 = (nd->hi[1] - ro[1]) * invd[1];
+    float tyn = ty1 < ty2 ? ty1 : ty2, tyx = ty1 > ty2 ? ty1 : ty2;
+    if (tyn > tmin) tmin = tyn;
+    if (tyx < tmx)  tmx  = tyx;
+    float tz1 = (nd->lo[2] - ro[2]) * invd[2], tz2 = (nd->hi[2] - ro[2]) * invd[2];
+    float tzn = tz1 < tz2 ? tz1 : tz2, tzx = tz1 > tz2 ? tz1 : tz2;
+    if (tzn > tmin) tmin = tzn;
+    if (tzx < tmx)  tmx  = tzx;
+    if (tmx >= 1e-6f && tmin <= tmax && tmin <= tmx) {
+        *out_tmin = tmin;
+        return true;
+    }
+    return false;
+}
+
+/* Returns closest hit distance in (eps, max_t), or -1.0f if unoccluded */
+static float ao_bvh_trace(const ao_bvh_t *b, const float ro[3], const float rd[3], float eps, float max_t) {
+    if (b->node_count == 0u) return -1.0f;
+    float invd[3] = {
+        fabsf(rd[0]) > 1e-12f ? 1.0f / rd[0] : 1e12f,
+        fabsf(rd[1]) > 1e-12f ? 1.0f / rd[1] : 1e12f,
+        fabsf(rd[2]) > 1e-12f ? 1.0f / rd[2] : 1e12f
+    };
+    float best = max_t;
+    float rt = 0.0f;
+    if (!ao_aabb_hit(&b->nodes[0], ro, invd, best, &rt)) return -1.0f;
+
+    uint32_t stack[96];
+    float st_t[96];
+    int sp = 0;
+    stack[sp] = 0u; st_t[sp] = rt; sp++;
+    bool hit = false;
+
+    while (sp > 0) {
+        --sp;
+        if (st_t[sp] > best) continue;
+        const ao_bvh_node_t *nd = &b->nodes[stack[sp]];
+        if (nd->count > 0u) {
+            for (uint32_t k = 0; k < nd->count; ++k) {
+                const ao_tri_t *tr = &b->tris[b->order[nd->left + k]];
+                float px = rd[1] * tr->e2[2] - rd[2] * tr->e2[1];
+                float py = rd[2] * tr->e2[0] - rd[0] * tr->e2[2];
+                float pz = rd[0] * tr->e2[1] - rd[1] * tr->e2[0];
+                float det = tr->e1[0] * px + tr->e1[1] * py + tr->e1[2] * pz;
+                if (fabsf(det) < 1e-10f) continue;
+                float inv_det = 1.0f / det;
+                float tx = ro[0] - tr->v0[0], ty = ro[1] - tr->v0[1], tz = ro[2] - tr->v0[2];
+                float u = (tx * px + ty * py + tz * pz) * inv_det;
+                if (u < -1e-5f || u > 1.00001f) continue;
+                float qx = ty * tr->e1[2] - tz * tr->e1[1];
+                float qy = tz * tr->e1[0] - tx * tr->e1[2];
+                float qz = tx * tr->e1[1] - ty * tr->e1[0];
+                float v = (rd[0] * qx + rd[1] * qy + rd[2] * qz) * inv_det;
+                if (v < -1e-5f || u + v > 1.00001f) continue;
+                float t = (tr->e2[0] * qx + tr->e2[1] * qy + tr->e2[2] * qz) * inv_det;
+                if (t > eps && t < best) {
+                    best = t;
+                    hit = true;
+                }
+            }
+        } else {
+            float tl = 0.0f, tr_t = 0.0f;
+            bool hl = ao_aabb_hit(&b->nodes[nd->left], ro, invd, best, &tl);
+            bool hr = ao_aabb_hit(&b->nodes[nd->right], ro, invd, best, &tr_t);
+            if (hl && hr) {
+                if (tl < tr_t) {
+                    if (sp + 2 <= 96) {
+                        stack[sp] = nd->right; st_t[sp] = tr_t; sp++;
+                        stack[sp] = nd->left;  st_t[sp] = tl;   sp++;
+                    }
+                } else {
+                    if (sp + 2 <= 96) {
+                        stack[sp] = nd->left;  st_t[sp] = tl;   sp++;
+                        stack[sp] = nd->right; st_t[sp] = tr_t; sp++;
+                    }
+                }
+            } else if (hl && sp < 96) {
+                stack[sp] = nd->left; st_t[sp] = tl; sp++;
+            } else if (hr && sp < 96) {
+                stack[sp] = nd->right; st_t[sp] = tr_t; sp++;
+            }
+        }
+    }
+    return hit ? best : -1.0f;
+}
+
+bobc_mesh_t *bobc_op_bake_ao(
+    bobc_ctx_t *ctx, const bobc_mesh_t *m, uint32_t samples, double radius, double strength, double bias)
+{
+    bobc_mesh_t *c = bobc_mesh_clone(m);
+    if (!c || c->vert_count == 0u || c->tri_count == 0u) return c;
+    bobc_mesh_update_bbox(c);
+
+    uint32_t vc = c->vert_count, tc = c->tri_count;
+    if (samples < 8u) samples = 32u;
+    if (samples > 128u) samples = 128u;
+    strength = bobc_clamp(strength > 0.0 ? strength : 0.72, 0.0, 1.0);
+
+    double dx = c->bbox_max[0] - c->bbox_min[0];
+    double dy = c->bbox_max[1] - c->bbox_min[1];
+    double dz = c->bbox_max[2] - c->bbox_min[2];
+    double diag = sqrt(dx * dx + dy * dy + dz * dz);
+    if (diag < 1e-9) return c;
+    double rad = (radius > 1e-7) ? radius : (diag * 0.22);
+    double eps = (bias > 1e-9) ? bias : (diag * 0.0015);
+    if (eps < 1e-5) eps = 1e-5;
+    if (eps > rad * 0.1) eps = rad * 0.1;
+
+    /* 1. Area-weighted smooth vertex normals */
+    bobc_v3 *vn = (bobc_v3 *)bobc_calloc(ctx, vc, sizeof(bobc_v3));
+    float *ao_raw = (float *)bobc_alloc(ctx, (size_t)vc * sizeof(float));
+    float *ao_smooth = (float *)bobc_alloc(ctx, (size_t)vc * sizeof(float));
+    uint32_t *deg = (uint32_t *)bobc_calloc(ctx, vc, sizeof(uint32_t));
+    ao_tri_t *tris = (ao_tri_t *)bobc_alloc(ctx, (size_t)tc * sizeof(ao_tri_t));
+    uint32_t *order = (uint32_t *)bobc_alloc(ctx, (size_t)tc * sizeof(uint32_t));
+    uint32_t node_cap = tc * 2u + 4u;
+    ao_bvh_node_t *nodes = (ao_bvh_node_t *)bobc_alloc(ctx, (size_t)node_cap * sizeof(ao_bvh_node_t));
+    if (!vn || !ao_raw || !ao_smooth || !deg || !tris || !order || !nodes) {
+        if (vn) bobc_free(ctx, vn, (size_t)vc * sizeof(bobc_v3));
+        if (ao_raw) bobc_free(ctx, ao_raw, (size_t)vc * sizeof(float));
+        if (ao_smooth) bobc_free(ctx, ao_smooth, (size_t)vc * sizeof(float));
+        if (deg) bobc_free(ctx, deg, (size_t)vc * sizeof(uint32_t));
+        if (tris) bobc_free(ctx, tris, (size_t)tc * sizeof(ao_tri_t));
+        if (order) bobc_free(ctx, order, (size_t)tc * sizeof(uint32_t));
+        if (nodes) bobc_free(ctx, nodes, (size_t)node_cap * sizeof(ao_bvh_node_t));
+        return c;
+    }
+
+    for (uint32_t t = 0; t < tc; ++t) {
+        uint32_t ia = c->i0[t], ib = c->i1[t], ic = c->i2[t];
+        bobc_v3 p0 = v3(c->vx[ia], c->vy[ia], c->vz[ia]);
+        bobc_v3 p1 = v3(c->vx[ib], c->vy[ib], c->vz[ib]);
+        bobc_v3 p2 = v3(c->vx[ic], c->vy[ic], c->vz[ic]);
+        bobc_v3 e1 = v3_sub(p1, p0), e2 = v3_sub(p2, p0);
+        bobc_v3 fn = v3_cross(e1, e2); /* area-weighted */
+        vn[ia] = v3_add(vn[ia], fn);
+        vn[ib] = v3_add(vn[ib], fn);
+        vn[ic] = v3_add(vn[ic], fn);
+
+        ao_tri_t *tr = &tris[t];
+        tr->v0[0] = (float)p0.x; tr->v0[1] = (float)p0.y; tr->v0[2] = (float)p0.z;
+        tr->e1[0] = (float)e1.x; tr->e1[1] = (float)e1.y; tr->e1[2] = (float)e1.z;
+        tr->e2[0] = (float)e2.x; tr->e2[1] = (float)e2.y; tr->e2[2] = (float)e2.z;
+        tr->cen[0] = (float)((p0.x + p1.x + p2.x) / 3.0);
+        tr->cen[1] = (float)((p0.y + p1.y + p2.y) / 3.0);
+        tr->cen[2] = (float)((p0.z + p1.z + p2.z) / 3.0);
+        bobc_v3 lo = v3_min(p0, v3_min(p1, p2));
+        bobc_v3 hi = v3_max(p0, v3_max(p1, p2));
+        tr->lo[0] = (float)lo.x; tr->lo[1] = (float)lo.y; tr->lo[2] = (float)lo.z;
+        tr->hi[0] = (float)hi.x; tr->hi[1] = (float)hi.y; tr->hi[2] = (float)hi.z;
+        order[t] = t;
+    }
+
+    ao_bvh_t bvh = { tris, order, nodes, 0u };
+    ao_bvh_build(&bvh, 0u, tc);
+
+    /* Precompute cosine-weighted golden-angle Fibonacci hemisphere directions in local tangent space */
+    float local_x[128], local_y[128], local_z[128];
+    const double golden = 2.39996322972865332; /* pi * (3 - sqrt(5)) */
+    for (uint32_t s = 0; s < samples; ++s) {
+        double u = ((double)s + 0.5) / (double)samples;
+        double z = sqrt(bobc_clamp(1.0 - u * 0.94, 0.04, 1.0)); /* keep >11 deg above grazing tangent plane */
+        double r = sqrt(1.0 - z * z);
+        double phi = (double)s * golden;
+        local_x[s] = (float)(r * cos(phi));
+        local_y[s] = (float)(r * sin(phi));
+        local_z[s] = (float)z;
+    }
+
+    /* 2. Trace per-vertex deterministic cosine-weighted hemisphere occlusion */
+    float f_eps = (float)(eps * 0.25);
+    float f_rad = (float)rad;
+    for (uint32_t v = 0; v < vc; ++v) {
+        double nlen = v3_len(vn[v]);
+        bobc_v3 N = (nlen > 1e-12) ? v3_mul(vn[v], 1.0 / nlen) : v3(0.0, 0.0, 1.0);
+        bobc_v3 up = (fabs(N.z) < 0.9) ? v3(0.0, 0.0, 1.0) : v3(1.0, 0.0, 0.0);
+        bobc_v3 T = v3_norm(v3_cross(up, N));
+        bobc_v3 B = v3_cross(N, T);
+
+        /* Deterministic per-vertex azimuth twist eliminates sample banding across curved meshes */
+        uint64_t vh = bobc_hash_mix64(0x9E3779B97F4A7C15ULL, (uint64_t)v);
+        double ang = (double)(vh & 0xFFFFu) * (6.283185307179586 / 65536.0);
+        double ca = cos(ang), sa = sin(ang);
+        bobc_v3 Tr = v3_add(v3_mul(T, ca), v3_mul(B, sa));
+        bobc_v3 Br = v3_sub(v3_mul(B, ca), v3_mul(T, sa));
+
+        float ro[3] = {
+            (float)(c->vx[v] + N.x * eps),
+            (float)(c->vy[v] + N.y * eps),
+            (float)(c->vz[v] + N.z * eps)
+        };
+        double occ = 0.0;
+        for (uint32_t s = 0; s < samples; ++s) {
+            float lx = local_x[s], ly = local_y[s], lz = local_z[s];
+            float rd[3] = {
+                (float)(Tr.x * lx + Br.x * ly + N.x * lz),
+                (float)(Tr.y * lx + Br.y * ly + N.y * lz),
+                (float)(Tr.z * lx + Br.z * ly + N.z * lz)
+            };
+            float th = ao_bvh_trace(&bvh, ro, rd, f_eps, f_rad);
+            if (th > 0.0f) {
+                double f = 1.0 - (double)th / rad;
+                occ += f * sqrt(f); /* smooth distance-weighted cavity darkening */
+            }
+        }
+        double ao = 1.0 - strength * (occ / (double)samples);
+        ao_raw[v] = (float)bobc_clamp(ao, 0.08, 1.0);
+    }
+
+    /* 3. Gentle 1-ring topological smoothing (0.75*self + 0.25*neighbors) removes grazing spikes */
+    for (uint32_t v = 0; v < vc; ++v) ao_smooth[v] = 0.0f;
+    for (uint32_t t = 0; t < tc; ++t) {
+        uint32_t a = c->i0[t], b = c->i1[t], d = c->i2[t];
+        ao_smooth[a] += ao_raw[b] + ao_raw[d]; deg[a] += 2u;
+        ao_smooth[b] += ao_raw[a] + ao_raw[d]; deg[b] += 2u;
+        ao_smooth[d] += ao_raw[a] + ao_raw[b]; deg[d] += 2u;
+    }
+
+    if (!c->has_vcol || !c->vc_r || !c->vc_g || !c->vc_b) {
+        if (!c->vc_r) c->vc_r = (float *)bobc_alloc(ctx, (size_t)c->vert_cap * sizeof(float));
+        if (!c->vc_g) c->vc_g = (float *)bobc_alloc(ctx, (size_t)c->vert_cap * sizeof(float));
+        if (!c->vc_b) c->vc_b = (float *)bobc_alloc(ctx, (size_t)c->vert_cap * sizeof(float));
+        if (c->vc_r && c->vc_g && c->vc_b) {
+            for (uint32_t v = 0; v < vc; ++v) { c->vc_r[v] = 1.0f; c->vc_g[v] = 1.0f; c->vc_b[v] = 1.0f; }
+            c->has_vcol = true;
+        }
+    }
+    if (c->has_vcol && c->vc_r && c->vc_g && c->vc_b) {
+        for (uint32_t v = 0; v < vc; ++v) {
+            float nbr = (deg[v] > 0u) ? (ao_smooth[v] / (float)deg[v]) : ao_raw[v];
+            float ao = 0.75f * ao_raw[v] + 0.25f * nbr;
+            c->vc_r[v] *= ao;
+            c->vc_g[v] *= ao;
+            c->vc_b[v] *= ao;
+        }
+        c->content_hash = 0;
+    }
+
+    bobc_free(ctx, vn, (size_t)vc * sizeof(bobc_v3));
+    bobc_free(ctx, ao_raw, (size_t)vc * sizeof(float));
+    bobc_free(ctx, ao_smooth, (size_t)vc * sizeof(float));
+    bobc_free(ctx, deg, (size_t)vc * sizeof(uint32_t));
+    bobc_free(ctx, tris, (size_t)tc * sizeof(ao_tri_t));
+    bobc_free(ctx, order, (size_t)tc * sizeof(uint32_t));
+    bobc_free(ctx, nodes, (size_t)node_cap * sizeof(ao_bvh_node_t));
+    return c;
+}
+
+bobc_mesh_t *bobc_op_vcol_gradient(
+    bobc_ctx_t *ctx, const bobc_mesh_t *m, int axis, const float c_low[3], const float c_high[3], double contrast)
+{
+    bobc_mesh_t *c = bobc_mesh_clone(m);
+    if (!c || c->vert_count == 0u) return c;
+    bobc_mesh_update_bbox(c);
+    if (axis < 0 || axis > 2) axis = 2;
+    if (contrast <= 1e-4) contrast = 1.0;
+
+    bool had_vc = (c->has_vcol && c->vc_r && c->vc_g && c->vc_b);
+    if (!had_vc) {
+        if (!c->vc_r) c->vc_r = (float *)bobc_alloc(ctx, (size_t)c->vert_cap * sizeof(float));
+        if (!c->vc_g) c->vc_g = (float *)bobc_alloc(ctx, (size_t)c->vert_cap * sizeof(float));
+        if (!c->vc_b) c->vc_b = (float *)bobc_alloc(ctx, (size_t)c->vert_cap * sizeof(float));
+        if (!c->vc_r || !c->vc_g || !c->vc_b) return c;
+        c->has_vcol = true;
+    }
+    double lo = c->bbox_min[axis], hi = c->bbox_max[axis];
+    double span = hi - lo;
+    if (span < 1e-9) span = 1.0;
+    const double *arr = (axis == 0) ? c->vx : ((axis == 1) ? c->vy : c->vz);
+    for (uint32_t v = 0; v < c->vert_count; ++v) {
+        double t = bobc_clamp((arr[v] - lo) / span, 0.0, 1.0);
+        if (fabs(contrast - 1.0) > 1e-4) t = pow(t, contrast);
+        float gr = (float)((double)c_low[0] + ((double)c_high[0] - (double)c_low[0]) * t);
+        float gg = (float)((double)c_low[1] + ((double)c_high[1] - (double)c_low[1]) * t);
+        float gb = (float)((double)c_low[2] + ((double)c_high[2] - (double)c_low[2]) * t);
+        if (had_vc) {
+            c->vc_r[v] *= gr; c->vc_g[v] *= gg; c->vc_b[v] *= gb;
+        } else {
+            c->vc_r[v] = gr;  c->vc_g[v] = gg;  c->vc_b[v] = gb;
+        }
+    }
+    c->content_hash = 0;
+    return c;
+}
+
 bobc_mesh_t *bobc_op_repair(bobc_ctx_t *ctx, const bobc_mesh_t *m, double weld_tol) {
     (void)ctx;
     bobc_mesh_t *c = bobc_mesh_clone(m);
@@ -2253,12 +2652,25 @@ bool bobc_op_split_components(bobc_ctx_t *ctx, const bobc_mesh_t *m, bobc_mesh_t
         return false;
     }
     for (uint32_t i = 0; i < vc; ++i) vmap[i] = UINT32_MAX;
+    bool copy_uv = (m->has_uvs && m->uv_u && m->uv_v);
+    bool copy_vc = (m->has_vcol && m->vc_r && m->vc_g && m->vc_b);
     for (uint32_t c = 0; c < ncomp; ++c) {
         parts[c] = bobc_mesh_new(ctx, 32, 32);
         if (parts[c]) {
             parts[c]->mat = m->mat;
             parts[c]->smooth_shading = m->smooth_shading;
             parts[c]->smooth_angle_deg = m->smooth_angle_deg;
+            if (copy_uv) {
+                parts[c]->uv_u = (float *)bobc_calloc(ctx, parts[c]->vert_cap, sizeof(float));
+                parts[c]->uv_v = (float *)bobc_calloc(ctx, parts[c]->vert_cap, sizeof(float));
+                if (parts[c]->uv_u && parts[c]->uv_v) parts[c]->has_uvs = true;
+            }
+            if (copy_vc) {
+                parts[c]->vc_r = (float *)bobc_alloc(ctx, (size_t)parts[c]->vert_cap * sizeof(float));
+                parts[c]->vc_g = (float *)bobc_alloc(ctx, (size_t)parts[c]->vert_cap * sizeof(float));
+                parts[c]->vc_b = (float *)bobc_alloc(ctx, (size_t)parts[c]->vert_cap * sizeof(float));
+                if (parts[c]->vc_r && parts[c]->vc_g && parts[c]->vc_b) parts[c]->has_vcol = true;
+            }
         }
     }
     for (uint32_t t = 0; t < tc; ++t) {
@@ -2270,6 +2682,17 @@ bool bobc_op_split_components(bobc_ctx_t *ctx, const bobc_mesh_t *m, bobc_mesh_t
             uint32_t ov = tri[k];
             if (vmap[ov] == UINT32_MAX) {
                 vmap[ov] = bobc_mesh_add_vert(parts[comp], m->vx[ov], m->vy[ov], m->vz[ov]);
+                if (vmap[ov] != UINT32_MAX && vmap[ov] < parts[comp]->vert_cap) {
+                    if (copy_uv && parts[comp]->has_uvs) {
+                        parts[comp]->uv_u[vmap[ov]] = m->uv_u[ov];
+                        parts[comp]->uv_v[vmap[ov]] = m->uv_v[ov];
+                    }
+                    if (copy_vc && parts[comp]->has_vcol) {
+                        parts[comp]->vc_r[vmap[ov]] = m->vc_r[ov];
+                        parts[comp]->vc_g[vmap[ov]] = m->vc_g[ov];
+                        parts[comp]->vc_b[vmap[ov]] = m->vc_b[ov];
+                    }
+                }
             }
             nv[k] = vmap[ov];
         }

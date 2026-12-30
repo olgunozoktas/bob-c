@@ -2363,6 +2363,30 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
         double sc = val_as_num(arg_kw(&eff, "scale", NULL), 1.0);
         return val_mesh(bobc_op_unwrap_ex(ev->ctx, mv->u.mesh, mode, ax, sc));
     }
+    if (strcmp(name, "bake_ao") == 0) {
+        const val_t *mv = arg_get(&eff, 0, NULL, NULL);
+        if (!mv || mv->kind != VAL_MESH || !mv->u.mesh) return val_none();
+        uint32_t samples = (uint32_t)val_as_num(arg_get(&eff, 1, "samples", "n"), 32.0);
+        double radius   = val_as_num(arg_get(&eff, 2, "radius", "r"), 0.0);
+        double strength = val_as_num(arg_get(&eff, 3, "strength", "amount"), 0.72);
+        double bias     = val_as_num(arg_kw(&eff, "bias", NULL), 0.0);
+        return val_mesh(bobc_op_bake_ao(ev->ctx, mv->u.mesh, samples, radius, strength, bias));
+    }
+    if (strcmp(name, "vcol_grad") == 0 || strcmp(name, "vertex_gradient") == 0) {
+        const val_t *mv = arg_get(&eff, 0, NULL, NULL);
+        if (!mv || mv->kind != VAL_MESH || !mv->u.mesh) return val_none();
+        int ax = parse_axis_val(arg_get(&eff, 1, "axis", NULL), 2);
+        float c_lo[4] = { 0.45f, 0.45f, 0.45f, 1.0f };
+        float c_hi[4] = { 1.00f, 1.00f, 1.00f, 1.0f };
+        if (parse_color_val(arg_kw(&eff, "low", "from"), c_lo)) {
+            for (int k = 0; k < 3; ++k) c_lo[k] = (float)pow(c_lo[k] > 0.0f ? (double)c_lo[k] : 0.0, 2.2);
+        }
+        if (parse_color_val(arg_kw(&eff, "high", "to"), c_hi)) {
+            for (int k = 0; k < 3; ++k) c_hi[k] = (float)pow(c_hi[k] > 0.0f ? (double)c_hi[k] : 0.0, 2.2);
+        }
+        double contrast = val_as_num(arg_kw(&eff, "contrast", "gamma"), 1.0);
+        return val_mesh(bobc_op_vcol_gradient(ev->ctx, mv->u.mesh, ax, c_lo, c_hi, contrast));
+    }
     if (strcmp(name, "repair") == 0) {
         const val_t *mv = arg_get(&eff, 0, NULL, NULL);
         if (!mv || mv->kind != VAL_MESH) return val_none();

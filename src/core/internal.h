@@ -283,6 +283,9 @@ struct bobc_mesh {
     double *vz;
     float *uv_u;
     float *uv_v;
+    float *vc_r;         /* optional linear vertex color R (glTF COLOR_0) */
+    float *vc_g;         /* optional linear vertex color G */
+    float *vc_b;         /* optional linear vertex color B */
     uint32_t vert_count;
     uint32_t vert_cap;
 
@@ -318,6 +321,7 @@ struct bobc_mesh {
     bool has_custom_pivot;
     bool is_anchor;
     bool has_uvs;
+    bool has_vcol;
 };
 
 /* Mesh lifecycle */
@@ -471,6 +475,8 @@ bobc_mesh_t *bobc_op_decimate(bobc_ctx_t *ctx, const bobc_mesh_t *m, double rati
 bobc_mesh_t *bobc_op_remesh(bobc_ctx_t *ctx, const bobc_mesh_t *m, double voxel_size);
 bobc_mesh_t *bobc_op_unwrap(bobc_ctx_t *ctx, const bobc_mesh_t *m, double angle_deg, double margin);
 bobc_mesh_t *bobc_op_unwrap_ex(bobc_ctx_t *ctx, const bobc_mesh_t *m, const char *mode, int axis, double scale);
+bobc_mesh_t *bobc_op_bake_ao(bobc_ctx_t *ctx, const bobc_mesh_t *m, uint32_t samples, double radius, double strength, double bias);
+bobc_mesh_t *bobc_op_vcol_gradient(bobc_ctx_t *ctx, const bobc_mesh_t *m, int axis, const float c_low[3], const float c_high[3], double contrast);
 bobc_mesh_t *bobc_op_repair(bobc_ctx_t *ctx, const bobc_mesh_t *m, double weld_tol);
 bobc_mesh_t *bobc_op_deform(bobc_ctx_t *ctx, const bobc_mesh_t *m, const char *kind, int axis, double angle_deg, double factor, double amount, double scale, uint32_t seed);
 bobc_mesh_t *bobc_op_displace(bobc_ctx_t *ctx, const bobc_mesh_t *m, double amp, double freq, uint32_t seed);

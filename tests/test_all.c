@@ -1112,6 +1112,98 @@ static void test_phase10_emissive_strength_and_glb_roundtrip(void) {
     bobc_ctx_destroy(ctx);
 }
 
+static void test_phase11_vertex_ao_color0(void) {
+    printf("[test] Phase 11 BVH hemispheric bake_ao(), vcol_grad(), QEM COLOR_0 transfer & GLB round-trip...\n");
+    bobc_ctx_t *ctx = bobc_ctx_create(NULL, NULL);
+    assert(ctx != NULL);
+
+    /* Concave grooved block: deep inner channel MUST darken relative to outer walls */
+    const char *src =
+        "_groove = box(0.24, 0.80, 0.42) | move(0, 0, 0.34)\n"
+        "part = (box(0.80, 0.80, 0.50) | move(0, 0, 0.25)) - _groove | subsurf(1) | bake_ao(32, radius=0.45, strength=0.85) | mat(\"brass\")\n";
+    bobc_doc_t *doc = bobc_doc_create(ctx);
+    bobc_eval_opts_t ev = bobc_eval_opts_default();
+    assert(bobc_doc_set_source(doc, src, strlen(src)) == BOBC_OK);
+    assert(bobc_doc_eval(doc, &ev, NULL) == BOBC_OK);
+    const bobc_scene_t *scene = bobc_doc_scene(doc);
+    assert(scene != NULL && bobc_scene_part_count(scene) == 1);
+
+    const bobc_mesh_t *m = scene->parts[0].mesh;
+    assert(m != NULL && m->has_vcol && m->vc_r && m->vc_g && m->vc_b);
+    float mn = 2.0f, mx = -1.0f;
+    for (uint32_t v = 0; v < m->vert_count; ++v) {
+        assert(m->vc_r[v] >= 0.05f && m->vc_r[v] <= 1.001f);
+        if (m->vc_r[v] < mn) mn = m->vc_r[v];
+        if (m->vc_r[v] > mx) mx = m->vc_r[v];
+    }
+    assert(mn < 0.72f);          /* inner groove vertices genuinely darkened by BVH rays */
+    assert(mx > 0.92f);          /* outer vertices stay bright */
+    assert((mx - mn) > 0.22f);   /* real crevice contrast */
+
+    /* QEM decimation must preserve has_vcol and crevice contrast */
+    bobc_mesh_t *lod = bobc_op_decimate(ctx, m, 0.5, 0);
+    assert(lod != NULL && lod->has_vcol && lod->vc_r && lod->vc_g && lod->vc_b);
+    float lmn = 2.0f, lmx = -1.0f;
+    for (uint32_t v = 0; v < lod->vert_count; ++v) {
+        if (lod->vc_r[v] < lmn) lmn = lod->vc_r[v];
+        if (lod->vc_r[v] > lmx) lmx = lod->vc_r[v];
+    }
+    assert(lmn < 0.80f && lmx > 0.90f && (lmx - lmn) > 0.12f);
+    bobc_mesh_release(lod);
+
+    /* Composable vcol_grad multiplies onto existing AO */
+    float clo[3] = { 0.5f, 0.4f, 0.3f }, chi[3] = { 1.0f, 1.0f, 1.0f };
+    bobc_mesh_t *gr = bobc_op_vcol_gradient(ctx, m, 2, clo, chi, 1.0);
+    assert(gr != NULL && gr->has_vcol && gr->vc_r && gr->vc_b);
+    bool saw_tint = false;
+    for (uint32_t v = 0; v < gr->vert_count; ++v) {
+        if (gr->vc_r[v] > gr->vc_b[v] + 0.05f) { saw_tint = true; break; }
+    }
+    assert(saw_tint);
+    bobc_mesh_release(gr);
+
+    /* GLB export emits COLOR_0 (VEC4) and import_glb round-trips it losslessly */
+    mem_sink_t glb = {0};
+    bobc_writer_t gw = { &glb, mem_write_fn, 0, 0 };
+    bobc_export_opts_t eo = bobc_export_opts_default();
+    eo.format = BOBC_FMT_GLB;
+    eo.scene_all = true;
+    assert(bobc_scene_export(ctx, scene, &eo, &gw) == BOBC_OK);
+    uint32_t jlen = bobc_read_le32(glb.buf + 12);
+    char *jcopy = (char *)malloc((size_t)jlen + 1);
+    assert(jcopy != NULL);
+    memcpy(jcopy, glb.buf + 20, jlen);
+    jcopy[jlen] = '\0';
+    assert(strstr(jcopy, "\"COLOR_0\":") != NULL);
+    free(jcopy);
+
+    bobc_mesh_t *imp = NULL;
+    assert(bobc_import_mesh_bytes(ctx, glb.buf, glb.len, BOBC_FMT_GLB, &imp) == BOBC_OK && imp != NULL);
+    assert(imp->has_vcol && imp->vc_r && imp->vc_g && imp->vc_b);
+    float imn = 2.0f, imx = -1.0f;
+    for (uint32_t v = 0; v < imp->vert_count; ++v) {
+        if (imp->vc_r[v] < imn) imn = imp->vc_r[v];
+        if (imp->vc_r[v] > imx) imx = imp->vc_r[v];
+    }
+    assert(fabsf(imn - mn) < 0.01f && fabsf(imx - mx) < 0.01f);
+    bobc_mesh_release(imp);
+    free(glb.buf);
+
+    /* Render via both Draft & Path Tracer to verify zero leaks and clean shading */
+    uint8_t *rgba = (uint8_t *)calloc(64u * 64u * 4u, 1);
+    assert(rgba != NULL);
+    bobc_render_opts_t ro = bobc_render_opts_default();
+    ro.width = 64; ro.height = 64; ro.spp = 2; ro.denoise = false;
+    ro.mode = BOBC_RENDER_DRAFT;
+    assert(bobc_render_rgba8(ctx, scene, &ro, NULL, rgba) == BOBC_OK);
+    ro.mode = BOBC_RENDER_PATHTRACE;
+    assert(bobc_render_rgba8(ctx, scene, &ro, NULL, rgba) == BOBC_OK);
+    free(rgba);
+
+    bobc_doc_destroy(doc);
+    bobc_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_first_milestone_and_error_recovery();
     test_kernel_closed_and_glb_bounds();
@@ -1129,6 +1221,7 @@ int main(void) {
     test_phase8_orm_weathering_and_autofix();
     test_phase9_khr_aniso_sheen_lights_camera();
     test_phase10_emissive_strength_and_glb_roundtrip();
+    test_phase11_vertex_ao_color0();
     printf("ALL UNIT TESTS PASSED!\n");
     return 0;
 }

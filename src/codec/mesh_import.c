@@ -265,7 +265,8 @@ static bobc_status_t import_glb(bobc_ctx_t *ctx, const uint8_t *data, size_t len
             find_json_u32(p, q, "componentType", &ct);
             find_json_u32(p, q, "byteOffset", &bo);
             acc_bv[nacc] = bv; acc_cnt[nacc] = cnt; acc_ct[nacc] = ct; acc_off[nacc] = bo;
-            if (strstr(p, "VEC3") && strstr(p, "VEC3") < q) acc_type[nacc] = 3;
+            if (strstr(p, "VEC4") && strstr(p, "VEC4") < q) acc_type[nacc] = 4;
+            else if (strstr(p, "VEC3") && strstr(p, "VEC3") < q) acc_type[nacc] = 3;
             else if (strstr(p, "VEC2") && strstr(p, "VEC2") < q) acc_type[nacc] = 2;
             else if (strstr(p, "SCALAR") && strstr(p, "SCALAR") < q) acc_type[nacc] = 1;
             nacc++;
@@ -361,6 +362,7 @@ static bobc_status_t import_glb(bobc_ctx_t *ctx, const uint8_t *data, size_t len
     /* Import geometry primitives from "meshes" applying glTF node hierarchy world transforms */
     bool imported_any = false;
     bool has_uv = false;
+    bool has_vcol = false;
     const char *meshes_s = strstr(jstr, "\"meshes\"");
     if (meshes_s && meshes_s < jend && nbv > 0 && nacc > 0) {
         const char *m_end = find_json_array_end(meshes_s, jend);
@@ -442,9 +444,10 @@ static bobc_status_t import_glb(bobc_ctx_t *ctx, const uint8_t *data, size_t len
                     }
                 }
 
-                uint32_t pos_a = UINT32_MAX, uv_a = UINT32_MAX, idx_a = UINT32_MAX;
+                uint32_t pos_a = UINT32_MAX, uv_a = UINT32_MAX, col_a = UINT32_MAX, idx_a = UINT32_MAX;
                 find_json_u32(outer, prim_end, "POSITION", &pos_a);
                 find_json_u32(outer, prim_end, "TEXCOORD_0", &uv_a);
+                find_json_u32(outer, prim_end, "COLOR_0", &col_a);
                 find_json_u32(outer, prim_end, "indices", &idx_a);
 
                 if (pos_a < nacc && acc_bv[pos_a] < nbv && acc_ct[pos_a] == 5126) {
@@ -477,6 +480,47 @@ static bobc_status_t import_glb(bobc_ctx_t *ctx, const uint8_t *data, size_t len
                                     m->uv_v[vbase + i] = uv[1];
                                 }
                                 has_uv = true;
+                            }
+                        }
+                        if (col_a < nacc && acc_bv[col_a] < nbv && acc_cnt[col_a] == pcnt &&
+                            (acc_type[col_a] == 3 || acc_type[col_a] == 4)) {
+                            uint32_t comps = (uint32_t)acc_type[col_a];
+                            uint32_t cbytes = (acc_ct[col_a] == 5126) ? 4u : ((acc_ct[col_a] == 5123) ? 2u : ((acc_ct[col_a] == 5121) ? 1u : 0u));
+                            uint64_t coff = (uint64_t)bv_off[acc_bv[col_a]] + (uint64_t)acc_off[col_a];
+                            if (cbytes > 0u && coff + (uint64_t)pcnt * (uint64_t)comps * (uint64_t)cbytes <= blen) {
+                                if (!m->vc_r && m->vert_cap > 0u) {
+                                    m->vc_r = (float *)bobc_alloc(ctx, (size_t)m->vert_cap * sizeof(float));
+                                    m->vc_g = (float *)bobc_alloc(ctx, (size_t)m->vert_cap * sizeof(float));
+                                    m->vc_b = (float *)bobc_alloc(ctx, (size_t)m->vert_cap * sizeof(float));
+                                    if (m->vc_r && m->vc_g && m->vc_b) {
+                                        for (uint32_t k = 0; k < m->vert_cap; ++k) {
+                                            m->vc_r[k] = 1.0f; m->vc_g[k] = 1.0f; m->vc_b[k] = 1.0f;
+                                        }
+                                    }
+                                }
+                                if (m->vc_r && m->vc_g && m->vc_b) {
+                                    const uint8_t *cp = bin + coff;
+                                    size_t stride = (size_t)comps * (size_t)cbytes;
+                                    for (uint32_t i = 0; i < pcnt; ++i) {
+                                        const uint8_t *el = cp + (size_t)i * stride;
+                                        float cr = 1.0f, cg = 1.0f, cb = 1.0f;
+                                        if (cbytes == 4u) {
+                                            memcpy(&cr, el + 0, 4); memcpy(&cg, el + 4, 4); memcpy(&cb, el + 8, 4);
+                                        } else if (cbytes == 2u) {
+                                            cr = (float)bobc_read_le16(el + 0) / 65535.0f;
+                                            cg = (float)bobc_read_le16(el + 2) / 65535.0f;
+                                            cb = (float)bobc_read_le16(el + 4) / 65535.0f;
+                                        } else {
+                                            cr = (float)el[0] / 255.0f;
+                                            cg = (float)el[1] / 255.0f;
+                                            cb = (float)el[2] / 255.0f;
+                                        }
+                                        m->vc_r[vbase + i] = cr;
+                                        m->vc_g[vbase + i] = cg;
+                                        m->vc_b[vbase + i] = cb;
+                                    }
+                                    has_vcol = true;
+                                }
                             }
                         }
                         if (idx_a < nacc && acc_bv[idx_a] < nbv) {
@@ -650,6 +694,7 @@ static bobc_status_t import_glb(bobc_ctx_t *ctx, const uint8_t *data, size_t len
     }
 
     if (has_uv) m->has_uvs = true;
+    if (has_vcol) m->has_vcol = true;
     bobc_mesh_weld(m, 1e-6);
     bobc_mesh_update_bbox(m);
     *out = m;

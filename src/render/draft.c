@@ -201,9 +201,19 @@ static void render_viewport(
             float spec = (float)pow(ndh, (double)spec_pow) * (0.25f + 0.75f * metal);
 
             float diff_l = (float)(0.22 * hemi + 0.10 + 0.72 * ndl1 + 0.28 * ndl2 + 0.18 * ndl3);
-            float fr = base_r * diff_l * (1.0f - 0.35f * metal) + spec * (metal * base_r + (1.0f - metal));
-            float fg = base_g * diff_l * (1.0f - 0.35f * metal) + spec * (metal * base_g + (1.0f - metal));
-            float fb = base_b * diff_l * (1.0f - 0.35f * metal) + spec * (metal * base_b + (1.0f - metal));
+            float vmr = 1.0f, vmg = 1.0f, vmb = 1.0f;
+            if (m->has_vcol && m->vc_r && m->vc_g && m->vc_b) {
+                double ar = ((double)m->vc_r[ia] + (double)m->vc_r[ib] + (double)m->vc_r[ic]) * (1.0 / 3.0);
+                double ag = ((double)m->vc_g[ia] + (double)m->vc_g[ib] + (double)m->vc_g[ic]) * (1.0 / 3.0);
+                double ab = ((double)m->vc_b[ia] + (double)m->vc_b[ib] + (double)m->vc_b[ic]) * (1.0 / 3.0);
+                vmr = (float)sqrt(ar > 0.0 ? ar : 0.0);
+                vmg = (float)sqrt(ag > 0.0 ? ag : 0.0);
+                vmb = (float)sqrt(ab > 0.0 ? ab : 0.0);
+            }
+            float br = base_r * vmr, bg = base_g * vmg, bb = base_b * vmb;
+            float fr = br * diff_l * (1.0f - 0.35f * metal) + spec * (metal * br + (1.0f - metal));
+            float fg = bg * diff_l * (1.0f - 0.35f * metal) + spec * (metal * bg + (1.0f - metal));
+            float fb = bb * diff_l * (1.0f - 0.35f * metal) + spec * (metal * bb + (1.0f - metal));
 
             if (m->mat.emission > 0.0f) {
                 fr += m->mat.emissive[0] * m->mat.emission * 0.25f;

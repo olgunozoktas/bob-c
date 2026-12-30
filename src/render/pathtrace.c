@@ -21,8 +21,10 @@
 typedef struct {
     bobc_v3 v0, e1, e2;
     bobc_v3 n0, n1, n2;
+    float c0[3], c1[3], c2[3];
     uint32_t part_idx;
     uint8_t smooth;
+    uint8_t has_vcol;
 } pt_tri_t;
 
 typedef struct {
@@ -186,6 +188,14 @@ static bool pt_accel_build(pt_accel_t *a, bobc_ctx_t *ctx, const bobc_scene_t *s
                 raw_tris[dst].n0 = raw_tris[dst].n1 = raw_tris[dst].n2 = fn;
                 raw_tris[dst].smooth = 0u;
             }
+            if (m->has_vcol && m->vc_r && m->vc_g && m->vc_b) {
+                raw_tris[dst].c0[0] = m->vc_r[ia]; raw_tris[dst].c0[1] = m->vc_g[ia]; raw_tris[dst].c0[2] = m->vc_b[ia];
+                raw_tris[dst].c1[0] = m->vc_r[ib]; raw_tris[dst].c1[1] = m->vc_g[ib]; raw_tris[dst].c1[2] = m->vc_b[ib];
+                raw_tris[dst].c2[0] = m->vc_r[ic]; raw_tris[dst].c2[1] = m->vc_g[ic]; raw_tris[dst].c2[2] = m->vc_b[ic];
+                raw_tris[dst].has_vcol = 1u;
+            } else {
+                raw_tris[dst].has_vcol = 0u;
+            }
             raw_tris[dst].part_idx = (uint32_t)pi;
             a->order[dst] = dst;
             dst++;
@@ -292,7 +302,7 @@ static inline bool pt_aabb_hit_f32(
 }
 
 static bool pt_intersect(const pt_accel_t *a, bobc_v3 ro, bobc_v3 rd, double tmax,
-                         bool any_hit, double *out_t, bobc_v3 *out_n, int *out_part) {
+                         bool any_hit, double *out_t, bobc_v3 *out_n, int *out_part, bobc_v3 *out_vcol) {
     if (a->node_count == 0) return false;
     float rof[3] = { (float)ro.x, (float)ro.y, (float)ro.z };
     float rdf[3] = { (float)rd.x, (float)rd.y, (float)rd.z };
@@ -359,13 +369,22 @@ static bool pt_intersect(const pt_accel_t *a, bobc_v3 ro, bobc_v3 rd, double tma
         const pt_tri_t *tr = &a->tris[hit_tri];
         if (out_t) *out_t = (double)best;
         if (out_part) *out_part = (int)tr->part_idx;
+        double w = 1.0 - (double)hit_u - (double)hit_v;
         if (out_n) {
             if (tr->smooth) {
-                double w = 1.0 - (double)hit_u - (double)hit_v;
                 *out_n = v3_norm(v3_add(v3_add(v3_mul(tr->n0, w), v3_mul(tr->n1, (double)hit_u)),
                                         v3_mul(tr->n2, (double)hit_v)));
             } else {
                 *out_n = tr->n0;
+            }
+        }
+        if (out_vcol) {
+            if (tr->has_vcol) {
+                out_vcol->x = bobc_clamp(w * tr->c0[0] + (double)hit_u * tr->c1[0] + (double)hit_v * tr->c2[0], 0.0, 2.0);
+                out_vcol->y = bobc_clamp(w * tr->c0[1] + (double)hit_u * tr->c1[1] + (double)hit_v * tr->c2[1], 0.0, 2.0);
+                out_vcol->z = bobc_clamp(w * tr->c0[2] + (double)hit_u * tr->c1[2] + (double)hit_v * tr->c2[2], 0.0, 2.0);
+            } else {
+                *out_vcol = v3(1.0, 1.0, 1.0);
             }
         }
         return true;
@@ -688,7 +707,7 @@ static inline float eval_tex_alpha(const bobc_scene_t *scene, int part, const bo
 
 static bool pt_shadow_occluded(const bobc_scene_t *scene, const pt_accel_t *acc, bobc_v3 ro, bobc_v3 rd, double max_t) {
     if (!acc->has_tex && !acc->has_glass) {
-        return pt_intersect(acc, ro, rd, max_t, true, NULL, NULL, NULL);
+        return pt_intersect(acc, ro, rd, max_t, true, NULL, NULL, NULL, NULL);
     }
     double rem = max_t;
     bobc_v3 o = ro;
@@ -696,7 +715,7 @@ static bool pt_shadow_occluded(const bobc_scene_t *scene, const pt_accel_t *acc,
         double ht = rem;
         bobc_v3 hn = v3(0, 0, 1);
         int hp = -1;
-        if (!pt_intersect(acc, o, rd, rem, false, &ht, &hn, &hp)) return false;
+        if (!pt_intersect(acc, o, rd, rem, false, &ht, &hn, &hp, NULL)) return false;
         if (hp >= 0 && (size_t)hp < scene->part_count && scene->parts[hp].mesh) {
             const bobc_material_t *hm = &scene->parts[hp].mesh->mat;
             bool pass_glass = (hm->transmission > 0.55f && hm->roughness < 0.25f);
@@ -730,8 +749,9 @@ static bobc_v3 trace_ray(
     for (uint32_t bounce = 0; bounce < max_b; ++bounce) {
         double t = 1e30;
         bobc_v3 n = v3(0, 0, 1);
+        bobc_v3 vcol = v3(1, 1, 1);
         int part = -1;
-        bool hit_mesh = pt_intersect(acc, ro, rd, 1e20, false, &t, &n, &part);
+        bool hit_mesh = pt_intersect(acc, ro, rd, 1e20, false, &t, &n, &part, &vcol);
         bool hit_ground = false;
 
         if (opts->ground && !opts->transparent && rd.z < -1e-6) {
@@ -788,6 +808,9 @@ static bobc_v3 trace_ray(
                 n = apply_bump_normal(scene, part, mat, p, n);
             }
             albedo = eval_procedural_albedo(scene, acc, part, mat, p, n);
+            albedo.x *= vcol.x;
+            albedo.y *= vcol.y;
+            albedo.z *= vcol.z;
             metallic = mat->metallic;
             roughness = bobc_clamp(mat->roughness, 0.03, 0.99);
             trans = mat->transmission;

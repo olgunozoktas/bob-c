@@ -1,0 +1,263 @@
+# =============================================================================
+# Bob-C Hero Asset #12 — Ornate 19th-Century Brass Equatorial Refractor Telescope
+# Showcases Phase 11: BVH-Raytraced Hemispheric Crevice Vertex AO (bake_ao),
+# Composable Linear Vertex Gradient (vcol_grad -> glTF 2.0 COLOR_0), ALL 7
+# Khronos glTF 2.0 Extensions, Embedded cameras[], Packed ORM Weathering,
+# QEM LOD0/1/2 with COLOR_0 Transfer & 4-Channel Equatorial Slew Animation.
+# Units: meters (Z-up), grounded strictly at z = 0.0000 m.
+# =============================================================================
+
+# ── 1. Fluted Neoclassical Cast-Iron Pedestal Pier (z = 0.00..0.82 m) ────────
+_foot_prof = polygon([
+    (0.06, 0.00), (0.36, 0.00), (0.36, 0.035), (0.32, 0.065),
+    (0.24, 0.095), (0.16, 0.175), (0.11, 0.28), (0.06, 0.30)
+], h=0.052, plane="xz") | move(0, -0.026, 0) | bevel("all", 0.006, 2)
+_foot_pad = cylinder(0.042, 0.022, 24) | move(0.325, 0, 0.011) | bevel("top_rim", 0.005, 2)
+_one_leg = join(_foot_prof, _foot_pad)
+_legs = _one_leg | radial(3, axis="z")
+
+_base_ring = cylinder(0.145, 0.055, 36) | move(0, 0, 0.14) | bevel("all", 0.008, 2)
+_base_collar = cylinder(0.115, 0.045, 36) | move(0, 0, 0.26) | bevel("all", 0.006, 2)
+
+# Fluted Doric pier column (12 carved vertical flutes via CSG!)
+_pier_shaft_raw = cylinder(0.072, 0.56, 36) | move(0, 0, 0.52)
+_flute_cut = cylinder(0.011, 0.44, 12) | move(0.071, 0, 0.52) | radial(12, axis="z")
+_pier_shaft = _pier_shaft_raw - _flute_cut
+
+_top_capital = cylinder(0.105, 0.048, 36) | move(0, 0, 0.796) | bevel("all", 0.007, 2)
+_pier_bolts = cylinder(0.008, 0.018, 12) | move(0.086, 0, 0.822) | radial(6, axis="z")
+
+pier_base = join(_legs, _base_ring, _base_collar, _pier_shaft, _top_capital, _pier_bolts) \
+    | smooth(32) \
+    | bake_ao(32, radius=0.22, strength=0.78) \
+    | vcol_grad("z", low="#787c84", high="#ffffff", contrast=0.75) \
+    | pivot((0, 0, 0)) \
+    | mat(color=(0.25, 0.27, 0.30), metallic=0.82, roughness=0.38, wear=0.28, grime=0.28, bump=0.04)
+
+# ── 2. Lacquered Mahogany Eyepiece Tray & Spare Brass Eyepieces ─────────────
+_tray_body = cylinder(0.195, 0.022, 3) | rot(0, 0, 60) | move(0, 0, 0.31) | bevel("all", 0.005, 2)
+_tray_rim  = cylinder(0.132, 0.014, 36) | move(0, 0, 0.326) | bevel("top_rim", 0.003, 2)
+_tray_hole = cylinder(0.076, 0.08, 24) | move(0, 0, 0.315)
+mahogany_tray = join(_tray_body - _tray_hole, _tray_rim - _tray_hole) \
+    | smooth(35) \
+    | bake_ao(32, radius=0.18, strength=0.72) \
+    | parent("pier_base") | pivot((0, 0, 0.31)) \
+    | mat(color=(0.34, 0.14, 0.07), color2=(0.20, 0.08, 0.04), shader="wood", scale=6.0, roughness=0.22, clearcoat=0.78)
+
+_ep_s1 = join(cylinder(0.016, 0.046, 24) | move(0, 0, 0.023), cylinder(0.020, 0.014, 24) | move(0, 0, 0.048)) | move(0.118, 0.040, 0.325)
+_ep_s2 = join(cylinder(0.014, 0.036, 24) | move(0, 0, 0.018), cylinder(0.018, 0.012, 24) | move(0, 0, 0.038)) | move(0.095, -0.082, 0.325)
+_ep_s3 = join(cylinder(0.012, 0.028, 24) | move(0, 0, 0.014), cylinder(0.016, 0.010, 24) | move(0, 0, 0.030)) | move(-0.108, -0.055, 0.325)
+spare_eyepieces = join(_ep_s1, _ep_s2, _ep_s3) \
+    | smooth(35) | bake_ao(24, radius=0.08, strength=0.68) \
+    | parent("mahogany_tray") | pivot((0, 0, 0.33)) \
+    | mat("brass", roughness=0.22, aniso=0.72, clearcoat=0.40)
+
+# ── 3. Equatorial Polar Wedge Head (41 deg N Observatory Latitude) ──────────
+_wedge_base = cylinder(0.088, 0.034, 36) | move(0, 0, 0.837) | bevel("all", 0.005, 2)
+_wedge_cheek_l = polygon([(-0.075, 0.0), (0.075, 0.0), (0.055, 0.14), (-0.045, 0.165)], h=0.024, plane="yz") \
+    | move(-0.054, 0, 0.85) | bevel("all", 0.004, 2)
+_wedge_cheek_r = _wedge_cheek_l | mirror("x", keep=false)
+_polar_housing = cylinder(0.044, 0.155, 32) | rot(-49, 0, 0) | move(0, 0.0, 0.965) | bevel("all", 0.005, 2)
+polar_head = join(_wedge_base, _wedge_cheek_l, _wedge_cheek_r, _polar_housing) \
+    | smooth(35) \
+    | bake_ao(32, radius=0.20, strength=0.82) \
+    | parent("pier_base") | pivot((0, 0, 0.83)) \
+    | mat(color=(0.15, 0.16, 0.18), metallic=0.85, roughness=0.38, wear=0.22, grime=0.25, bump=0.03)
+
+# Brass latitude scale arc + locking knobs + warm amber vernier reader lamp
+_lat_knobs = cylinder(0.017, 0.135, 20) | rot(0, 90, 0) | move(0, -0.025, 0.915) | bevel("all", 0.003, 2)
+_vernier_hood = cylinder(0.014, 0.036, 18) | rot(0, 60, 0) | move(0.072, 0.028, 0.945)
+latitude_hardware = join(_lat_knobs, _vernier_hood) \
+    | smooth(35) | parent("polar_head") | pivot((0, 0, 0.92)) \
+    | mat("brass", roughness=0.20, aniso=0.70, clearcoat=0.42)
+
+vernier_lamp_glow = sphere(0.009, 16, 10) | move(0.088, 0.028, 0.937) \
+    | smooth(60) | parent("polar_head") | pivot((0.088, 0.028, 0.937)) \
+    | mat(color=(1.0, 0.72, 0.25), emissive=(1.0, 0.68, 0.18), emission=5.5, roughness=0.15)
+
+# ── 4. Articulated Right Ascension (RA) Hub, Setting Circle & Worm Drive ────
+_ra_ring = cylinder(0.068, 0.022, 40) | bevel("all", 0.003, 2)
+_ra_ticks = box(0.004, 0.014, 0.025) | move(0, 0.064, 0) | radial(24, axis="z")
+_ra_collar = cylinder(0.048, 0.072, 32) | move(0, 0, 0.045) | bevel("all", 0.004, 2)
+_dec_housing = cylinder(0.042, 0.150, 32) | rot(0, 90, 0) | move(0.02, 0, 0.082) | bevel("all", 0.004, 2)
+_worm_box = box(0.082, 0.036, 0.034) | move(0.052, -0.058, 0.005) | bevel("all", 0.004, 2)
+_worm_knob = join(cylinder(0.006, 0.075, 16) | rot(0, 90, 0) | move(0.115, -0.058, 0.005),
+                  cylinder(0.016, 0.018, 20) | rot(0, 90, 0) | move(0.155, -0.058, 0.005) | bevel("all", 0.003, 2))
+
+ra_axis_hub = join(_ra_ring, _ra_ticks, _ra_collar, _dec_housing, _worm_box, _worm_knob) \
+    | rot(-49, 0, 0) | move(0, 0.055, 1.015) \
+    | smooth(32) \
+    | bake_ao(32, radius=0.16, strength=0.80) \
+    | parent("polar_head") | pivot((0, 0.055, 1.015)) \
+    | mat(color=(0.84, 0.65, 0.27), metallic=1.0, roughness=0.22, aniso=0.78, clearcoat=0.42, wear=0.12)
+
+# Stainless counterweight shaft + twin machined brass counterweights
+_cw_shaft = cylinder(0.011, 0.34, 24) | rot(0, 90, 0) | move(-0.18, 0, 0.082)
+_cw_cap   = cylinder(0.018, 0.016, 20) | rot(0, 90, 0) | move(-0.352, 0, 0.082) | bevel("all", 0.003, 2)
+counterweight_rod = join(_cw_shaft, _cw_cap) \
+    | rot(-49, 0, 0) | move(0, 0.055, 1.015) \
+    | smooth(40) | parent("ra_axis_hub") | pivot((0, 0.055, 1.015)) \
+    | mat("brushed_steel", roughness=0.20, aniso=0.84)
+
+_cw_d1 = cylinder(0.054, 0.044, 36) | rot(0, 90, 0) | move(-0.22, 0, 0.082) | bevel("all", 0.006, 2)
+_cw_d2 = cylinder(0.048, 0.036, 36) | rot(0, 90, 0) | move(-0.28, 0, 0.082) | bevel("all", 0.005, 2)
+_cw_lock = cylinder(0.009, 0.036, 16) | move(-0.22, 0, 0.145) | bevel("top_rim", 0.002, 2)
+counterweights = join(_cw_d1, _cw_d2, _cw_lock) \
+    | rot(-49, 0, 0) | move(0, 0.055, 1.015) \
+    | smooth(35) | bake_ao(24, radius=0.14, strength=0.76) \
+    | parent("ra_axis_hub") | pivot((0, 0.055, 1.015)) \
+    | mat(color=(0.82, 0.63, 0.26), metallic=1.0, roughness=0.24, aniso=0.76, clearcoat=0.36, wear=0.16)
+
+# ── 5. Articulated Declination Cradle & Brass Tube Rings (pivot at Dec center)
+# Dec center in world coords: (0.105, 0.118, 1.072) — tube aims along +Y/+Z (+26 deg sky elevation!)
+_saddle_bar = box(0.058, 0.30, 0.024) | move(0, 0, 0.022) | bevel("all", 0.004, 2)
+_dec_circle = cylinder(0.056, 0.018, 36) | rot(0, 90, 0) | move(-0.022, 0, -0.018) | bevel("all", 0.003, 2)
+_ring_outer = cylinder(0.072, 0.030, 36) - cylinder(0.058, 0.044, 36)
+_ring_f = _ring_outer | rot(90, 0, 0) | move(0, 0.115, 0.095)
+_ring_b = _ring_outer | rot(90, 0, 0) | move(0, -0.115, 0.095)
+_ring_knobs = join(
+    cylinder(0.010, 0.032, 16) | move(0.074, 0.115, 0.108),
+    cylinder(0.010, 0.032, 16) | move(0.074, -0.115, 0.108)
+)
+
+dec_cradle = join(_saddle_bar, _dec_circle, _ring_f, _ring_b, _ring_knobs) \
+    | rot(26, 0, 0) | move(0.115, 0.118, 1.075) \
+    | smooth(32) \
+    | bake_ao(32, radius=0.18, strength=0.80) \
+    | parent("ra_axis_hub") | pivot((0.115, 0.118, 1.075)) \
+    | mat(color=(0.18, 0.17, 0.16), metallic=0.84, roughness=0.36, wear=0.22, grime=0.22)
+
+# ── 6. Main Turned-Brass Optical Tube Assembly (OTA) & Dew Shield ───────────
+# Local tube coords before rot(26, 0, 0) | move(0.115, 0.118, 1.075): axis along +Y at z = 0.095
+_main_tube = cylinder(0.056, 0.72, 44) | rot(90, 0, 0) | move(0, 0.06, 0.095)
+_trim_r1   = cylinder(0.062, 0.020, 44) | rot(90, 0, 0) | move(0, -0.29, 0.095) | bevel("all", 0.003, 2)
+_trim_r2   = cylinder(0.063, 0.024, 44) | rot(90, 0, 0) | move(0, 0.40, 0.095) | bevel("all", 0.004, 2)
+# Hollowed brass dew shield (open front revealing recessed doublet objective lens!)
+_dew_outer = cylinder(0.068, 0.22, 44)
+_dew_inner = cylinder(0.061, 0.20, 44) | move(0, 0, 0.02)
+_dew_shield = (_dew_outer - _dew_inner) | rot(-90, 0, 0) | move(0, 0.51, 0.095)
+_dew_lip    = (cylinder(0.072, 0.016, 44) - cylinder(0.062, 0.026, 44)) | rot(90, 0, 0) | move(0, 0.618, 0.095)
+
+ota_brass_tube = join(_main_tube, _trim_r1, _trim_r2, _dew_shield, _dew_lip) \
+    | rot(26, 0, 0) | move(0.115, 0.118, 1.075) \
+    | smooth(35) \
+    | bake_ao(32, radius=0.20, strength=0.72) \
+    | parent("dec_cradle") | pivot((0.115, 0.118, 1.075)) \
+    | mat(color=(0.88, 0.69, 0.29), metallic=1.0, roughness=0.19, aniso=0.84, clearcoat=0.48, wear=0.10)
+
+# Matte black velvet interior light baffle inside dew shield (KHR_materials_sheen!)
+dew_velvet_baffle = (cylinder(0.0605, 0.185, 36) - cylinder(0.0565, 0.195, 36)) \
+    | rot(90, 0, 0) | move(0, 0.518, 0.095) \
+    | rot(26, 0, 0) | move(0.115, 0.118, 1.075) \
+    | smooth(40) | parent("ota_brass_tube") | pivot((0.115, 0.118, 1.075)) \
+    | mat(color=(0.05, 0.05, 0.06), metallic=0.0, roughness=0.96, sheen=0.88)
+
+# ── 7. Achromatic Doublet Objective Lens (Crown Glass IOR 1.52) ─────────────
+_lens_cell = (cylinder(0.060, 0.022, 36) - cylinder(0.051, 0.032, 36)) | rot(90, 0, 0) | move(0, 0.435, 0.095)
+objective_cell = _lens_cell \
+    | rot(26, 0, 0) | move(0.115, 0.118, 1.075) \
+    | smooth(40) | parent("ota_brass_tube") | pivot((0.115, 0.118, 1.075)) \
+    | mat(color=(0.09, 0.09, 0.10), metallic=0.75, roughness=0.34)
+
+# Biconvex crown glass doublet lens seated cleanly inside objective cell
+objective_lens = sphere(0.053, 36, 20) | scale(1.0, 0.24, 1.0) | move(0, 0.438, 0.095) \
+    | rot(26, 0, 0) | move(0.115, 0.118, 1.075) \
+    | smooth(60) | parent("ota_brass_tube") | pivot((0.115, 0.118, 1.075)) \
+    | mat(color=(0.82, 0.96, 0.94), metallic=0.0, roughness=0.02, transmission=0.94, ior=1.52, clearcoat=0.90)
+
+# ── 8. Rack-and-Pinion Focuser, Star Diagonal & Brass Plössl Eyepiece ───────
+_tailpiece = cylinder(0.054, 0.038, 36) | rot(90, 0, 0) | move(0, -0.315, 0.095) | bevel("all", 0.004, 2)
+_foc_barrel = cylinder(0.030, 0.115, 32) | rot(90, 0, 0) | move(0, -0.385, 0.095) | bevel("all", 0.003, 2)
+_rack_housing = box(0.044, 0.056, 0.036) | move(0, -0.365, 0.068) | bevel("all", 0.004, 2)
+focuser_housing = join(_tailpiece, _foc_barrel, _rack_housing) \
+    | rot(26, 0, 0) | move(0.115, 0.118, 1.075) \
+    | smooth(35) | bake_ao(32, radius=0.12, strength=0.78) \
+    | parent("ota_brass_tube") | pivot((0.115, 0.118, 1.075)) \
+    | mat(color=(0.14, 0.14, 0.15), metallic=0.82, roughness=0.38, wear=0.20)
+
+# Articulated Focus Pinion Shaft & Twin Knurled Brass Wheels
+_pin_shaft = cylinder(0.007, 0.135, 18) | rot(0, 90, 0)
+_wheel_l = cylinder(0.026, 0.014, 28) | rot(0, 90, 0) | move(-0.070, 0, 0) | bevel("all", 0.003, 2)
+_wheel_r = cylinder(0.026, 0.014, 28) | rot(0, 90, 0) | move( 0.070, 0, 0) | bevel("all", 0.003, 2)
+_knurl_l = box(0.012, 0.004, 0.055) | move(-0.070, 0, 0) | radial(12, axis="x")
+_knurl_r = box(0.012, 0.004, 0.055) | move( 0.070, 0, 0) | radial(12, axis="x")
+focus_knobs = join(_pin_shaft, _wheel_l, _wheel_r, _knurl_l, _knurl_r) \
+    | move(0, -0.365, 0.068) | rot(26, 0, 0) | move(0.115, 0.118, 1.075) \
+    | smooth(32) | bake_ao(24, radius=0.08, strength=0.74) \
+    | parent("focuser_housing") | pivot((0.115, -0.240, 0.976)) \
+    | mat("brass", roughness=0.20, aniso=0.76, clearcoat=0.45)
+
+# Sliding Brass Drawtube + 90-deg Star Diagonal + Eyepiece + Optical Eye Lens
+_drawtube = cylinder(0.024, 0.110, 32) | rot(90, 0, 0) | move(0, -0.455, 0.095)
+_diag_body = box(0.044, 0.052, 0.052) | move(0, -0.525, 0.105) | bevel("all", 0.006, 2)
+_ep_barrel = cylinder(0.020, 0.065, 28) | move(0, -0.525, 0.158) | bevel("all", 0.003, 2)
+_ep_cup    = (cylinder(0.024, 0.022, 28) - cylinder(0.016, 0.026, 28)) | move(0, -0.525, 0.194)
+focuser_drawtube = join(_drawtube, _diag_body, _ep_barrel, _ep_cup) \
+    | rot(26, 0, 0) | move(0.115, 0.118, 1.075) \
+    | smooth(35) | bake_ao(24, radius=0.10, strength=0.75) \
+    | parent("focuser_housing") | pivot((0.115, -0.320, 0.942)) \
+    | mat("brass", roughness=0.18, aniso=0.80, clearcoat=0.48)
+
+eyepiece_lens = sphere(0.0155, 24, 14) | scale(1.0, 1.0, 0.35) | move(0, -0.525, 0.190) \
+    | rot(26, 0, 0) | move(0.115, 0.118, 1.075) \
+    | smooth(60) | parent("focuser_drawtube") | pivot((0.115, -0.320, 0.942)) \
+    | mat(color=(0.86, 0.94, 1.0), metallic=0.0, roughness=0.02, transmission=0.92, ior=1.58, clearcoat=0.85)
+
+# Crimson velvet protective trim collar around star diagonal (KHR_materials_sheen!)
+diagonal_velvet_trim = (cylinder(0.023, 0.014, 28) - cylinder(0.0202, 0.018, 28)) \
+    | move(0, -0.525, 0.140) | rot(26, 0, 0) | move(0.115, 0.118, 1.075) \
+    | smooth(40) | parent("focuser_drawtube") | pivot((0.115, -0.320, 0.942)) \
+    | mat(color=(0.48, 0.07, 0.10), metallic=0.0, roughness=0.88, sheen=0.90)
+
+# ── 9. Parallel Brass 8x50 Finder Scope & HDR Red Night-Vision Reticle ──────
+# Vector from main tube center (0, y, 0.095) to finder ring center (0.056, y, 0.190): dx=0.056, dz=0.095 -> len=0.110, angle=+30.5 deg around Y!
+_fb_post1 = cylinder(0.0065, 0.088, 16) | rot(0, 30.5, 0) | move(0.032, -0.10, 0.149)
+_fb_post2 = cylinder(0.0065, 0.088, 16) | rot(0, 30.5, 0) | move(0.032,  0.08, 0.149)
+_fb_foot1 = box(0.022, 0.022, 0.012) | rot(0, 30.5, 0) | move(0.028, -0.10, 0.142) | bevel("all", 0.002, 2)
+_fb_foot2 = box(0.022, 0.022, 0.012) | rot(0, 30.5, 0) | move(0.028,  0.08, 0.142) | bevel("all", 0.002, 2)
+_fb_ring1 = (cylinder(0.025, 0.014, 24) - cylinder(0.019, 0.020, 24)) | rot(90, 0, 0) | move(0.056, -0.10, 0.190)
+_fb_ring2 = (cylinder(0.025, 0.014, 24) - cylinder(0.019, 0.020, 24)) | rot(90, 0, 0) | move(0.056,  0.08, 0.190)
+_f_tube   = cylinder(0.017, 0.30, 28) | rot(90, 0, 0) | move(0.056, -0.01, 0.190)
+_f_dew    = (cylinder(0.022, 0.055, 28) - cylinder(0.0185, 0.050, 28) | move(0, 0, 0.008)) | rot(-90, 0, 0) | move(0.056, 0.155, 0.190)
+_f_ep     = cylinder(0.014, 0.042, 24) | rot(90, 0, 0) | move(0.056, -0.175, 0.190) | bevel("all", 0.002, 2)
+
+finder_scope = join(_fb_post1, _fb_post2, _fb_foot1, _fb_foot2, _fb_ring1, _fb_ring2, _f_tube, _f_dew, _f_ep) \
+    | rot(26, 0, 0) | move(0.115, 0.118, 1.075) \
+    | smooth(35) | bake_ao(24, radius=0.09, strength=0.72) \
+    | parent("ota_brass_tube") | pivot((0.115, 0.118, 1.075)) \
+    | mat("brass", roughness=0.20, aniso=0.78, clearcoat=0.45)
+
+finder_lens = sphere(0.018, 24, 14) | scale(1.0, 0.25, 1.0) | move(0.056, 0.135, 0.190) \
+    | rot(26, 0, 0) | move(0.115, 0.118, 1.075) \
+    | smooth(60) | parent("finder_scope") | pivot((0.115, 0.118, 1.075)) \
+    | mat(color=(0.84, 0.96, 0.95), metallic=0.0, roughness=0.02, transmission=0.92, ior=1.52)
+
+# HDR Red Night-Vision Illuminated Reticle Ring (KHR_materials_emissive_strength = 6.5!)
+reticle_illuminator = (cylinder(0.0148, 0.008, 24) - cylinder(0.0115, 0.012, 24)) \
+    | rot(90, 0, 0) | move(0.056, -0.158, 0.190) \
+    | rot(26, 0, 0) | move(0.115, 0.118, 1.075) \
+    | smooth(40) | parent("finder_scope") | pivot((0.115, 0.118, 1.075)) \
+    | mat(color=(1.0, 0.16, 0.08), emissive=(1.0, 0.12, 0.05), emission=6.5, roughness=0.18)
+
+# ── 10. 4-Channel Articulated Equatorial Slew & Focus Clip ──────────────────
+anim_track("ra_axis_hub", clip="telescope_slew", rot=[
+    (0.0, (0, 0, 0)), (1.5, (0, 0, 18)), (3.0, (0, 0, -14)), (4.0, (0, 0, 0))
+])
+anim_track("dec_cradle", clip="telescope_slew", rot=[
+    (0.0, (0, 0, 0)), (1.5, (12, 0, 0)), (3.0, (-8, 0, 0)), (4.0, (0, 0, 0))
+])
+anim_track("focuser_drawtube", clip="telescope_slew", pos=[
+    (0.0, (0, 0, 0)), (1.5, (0, -0.022, -0.011)), (3.0, (0, 0.010, 0.005)), (4.0, (0, 0, 0))
+])
+anim_track("focus_knobs", clip="telescope_slew", rot=[
+    (0.0, (0, 0, 0)), (1.5, (180, 0, 0)), (3.0, (90, 0, 0)), (4.0, (0, 0, 0))
+])
+
+# ── 11. Observatory Studio Lighting & Embedded Hero Camera ──────────────────
+world(top=(0.16, 0.18, 0.24), horizon=(0.28, 0.29, 0.33), bottom=(0.10, 0.10, 0.11))
+light("area", at=(2.05, -1.70, 2.35), look=(0.04, 0.06, 0.78), color=(1.00, 0.94, 0.85), power=265, size=1.5)
+light("area", at=(-1.85, -1.15, 1.70), look=(0.04, 0.06, 0.76), color=(0.78, 0.88, 1.00), power=155, size=1.6)
+light("point", at=(-0.45, 1.85, 1.85), color=(1.00, 0.90, 0.74), power=135)
+
+camera(eye=(1.96, -1.68, 1.30), target=(0.04, 0.06, 0.76), fov=38)
+render(size=(960, 720), spp=40, bounces=6, denoise=true, ground=true)
