@@ -334,6 +334,7 @@ void bobc_mesh_rehash(bobc_mesh_t *m);
 void bobc_mesh_weld(bobc_mesh_t *m, double tol);
 void bobc_mesh_flip_winding(bobc_mesh_t *m);
 void bobc_mesh_transform(bobc_mesh_t *m, const double mat[12]);
+bobc_v3 *bobc_mesh_compute_corner_normals(bobc_ctx_t *ctx, const bobc_mesh_t *m, bool gltf_yup);
 
 /* Cache lookup/store for incremental evaluation */
 bobc_mesh_t *bobc_cache_get(bobc_ctx_t *ctx, uint64_t key);

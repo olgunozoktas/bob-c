@@ -68,7 +68,21 @@ bobc_mesh_t *bobc_op_join(bobc_ctx_t *ctx, bobc_mesh_t *const *meshes, uint32_t 
     }
     bobc_mesh_t *out = bobc_mesh_new(ctx, total_v, total_t);
     if (!out) return NULL;
-    if (count > 0 && meshes[0]) out->mat = meshes[0]->mat;
+    if (count > 0 && meshes[0]) {
+        out->mat = meshes[0]->mat;
+        if (out->mat.tex) bobc_texture_retain(out->mat.tex);
+        if (out->mat.bump_tex) bobc_texture_retain(out->mat.bump_tex);
+        out->smooth_shading = meshes[0]->smooth_shading;
+        out->smooth_angle_deg = meshes[0]->smooth_angle_deg;
+    }
+    for (uint32_t i = 0; i < count; ++i) {
+        if (meshes[i] && meshes[i]->smooth_shading) {
+            out->smooth_shading = true;
+            if (meshes[i]->smooth_angle_deg > 0.0f && out->smooth_angle_deg <= 0.0f) {
+                out->smooth_angle_deg = meshes[i]->smooth_angle_deg;
+            }
+        }
+    }
 
     for (uint32_t i = 0; i < count; ++i) {
         const bobc_mesh_t *m = meshes[i];

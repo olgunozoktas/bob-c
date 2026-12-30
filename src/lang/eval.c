@@ -1493,6 +1493,39 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
         return apply_placement(ev, m, &eff);
     }
     if (strcmp(name, "polygon") == 0 || strcmp(name, "prism") == 0 || strcmp(name, "ngon") == 0) {
+        const val_t *a0 = arg_get(&eff, 0, "pts", "points");
+        if (a0 && (a0->kind == VAL_LIST || a0->kind == VAL_SKETCH)) {
+            bobc_sketch2d_t *sk = val_to_sketch(ev->ctx, a0);
+            if (!sk) return val_none();
+            double h = val_as_num(arg_get(&eff, 1, "h", "height"), 1.0);
+            double z0 = -0.5 * fabs(h), z1 = 0.5 * fabs(h);
+            const val_t *d0v = arg_kw(&eff, "z0", "d0");
+            const val_t *d1v = arg_kw(&eff, "z1", "d1");
+            if (d0v || d1v) {
+                z0 = d0v ? val_as_num(d0v, 0.0) : 0.0;
+                z1 = d1v ? val_as_num(d1v, z0 + fabs(h)) : (z0 + fabs(h));
+            }
+            const val_t *holes = arg_kw(&eff, "holes", NULL);
+            if (holes) {
+                bobc_sketch2d_t *hsk = val_to_sketch(ev->ctx, holes);
+                if (hsk) {
+                    bobc_sketch2d_t *comb = bobc_sketch_bool(sk, hsk, 1);
+                    bobc_sketch_free(sk); bobc_sketch_free(hsk); sk = comb;
+                }
+            }
+            int pl = 0;
+            const val_t *pv = arg_kw(&eff, "plane", NULL);
+            if (pv && pv->kind == VAL_STR) {
+                if (strcmp(pv->u.str, "xz") == 0) pl = 1;
+                else if (strcmp(pv->u.str, "yz") == 0) pl = 2;
+            }
+            double twist = val_as_num(arg_kw(&eff, "twist", "twist_deg"), 0.0);
+            double scale_top = val_as_num(arg_kw(&eff, "scale_top", "taper"), 1.0);
+            int divs = (int)val_as_num(arg_kw(&eff, "divs", "slices"), 0.0);
+            bobc_mesh_t *m = bobc_prim_extrude2d_ex(ev->ctx, sk, z0, z1, pl, twist, scale_top, divs);
+            bobc_sketch_free(sk);
+            return apply_placement(ev, m, &eff);
+        }
         int n = (int)val_as_num(arg_get(&eff, 0, "n", "sides"), 6.0);
         double r = val_as_num(arg_get(&eff, 1, "r", "radius"), 0.5);
         double h = val_as_num(arg_get(&eff, 2, "h", "height"), 1.0);

@@ -154,19 +154,20 @@ chassis_and_axles = join(
     _step_hanger_f, _step_hanger_r, _step_rung_1, _step_rung_2, _fuel_tank, _cab_floor
 ) | mat(color=(0.20, 0.21, 0.23), metallic=0.68, roughness=0.40)
 
-# ==================== 4. SCULPTED HOOD, PANEL SEAMS & SEAMLESS CONCENTRIC ARCHED FENDERS ====================
+# ==================== 4. SCULPTED HOOD, PANEL SEAMS & ONE-PIECE CONCAVE ARCHED FENDERS ====================
 _hood_main = box(0.76, 1.28, 0.52) | bevel("all", 0.048, 2) | move(0, 0.66, 1.28)
 _hood_nose = box(0.74, 0.24, 0.46) | bevel("all", 0.042, 2) | move(0, 1.26, 1.24)
 _hood_crown = box(0.48, 1.22, 0.08) | bevel("all", 0.024, 2) | move(0, 0.66, 1.54)
 
-# Concentric 5-segment tangent circular-arc mudguard fenders (R=0.815 around rear axle, exact tangent sign theta=-a)
-_f_arch_unit = join(
-    box(0.50, 0.42, 0.062) | bevel("all", 0.014, 1) | move(0,  0.000, 0.815),
-    box(0.50, 0.42, 0.062) | bevel("all", 0.014, 1) | rot(-26, 0, 0) | move(0,  0.357, 0.733),
-    box(0.50, 0.36, 0.062) | bevel("all", 0.012, 1) | rot(-52, 0, 0) | move(0,  0.642, 0.502),
-    box(0.50, 0.42, 0.062) | bevel("all", 0.014, 1) | rot( 26, 0, 0) | move(0, -0.357, 0.733),
-    box(0.50, 0.38, 0.062) | bevel("all", 0.012, 1) | rot( 54, 0, 0) | move(0, -0.659, 0.479)
-)
+# Seamless ONE-PIECE concentric circular-arc mudguard fenders using Phase 2 concave polygon() extrusion (plane="yz", R_in=0.785, R_out=0.840)!
+_f_arch_unit = polygon([
+    (-0.750,  0.230), (-0.678,  0.395), (-0.545,  0.565), (-0.365,  0.695),
+    (-0.145,  0.772), ( 0.145,  0.772), ( 0.365,  0.695), ( 0.545,  0.565),
+    ( 0.678,  0.395), ( 0.745,  0.245),
+    ( 0.798,  0.265), ( 0.728,  0.425), ( 0.585,  0.606), ( 0.392,  0.745),
+    ( 0.156,  0.828), (-0.156,  0.828), (-0.392,  0.745), (-0.585,  0.606),
+    (-0.728,  0.425), (-0.804,  0.248)
+], h=0.50, plane="yz")
 _fender_l = _f_arch_unit | move(-0.81, rear_y, rr)
 _fender_r = _f_arch_unit | move( 0.81, rear_y, rr)
 _fender_skirt_l = box(0.06, 1.02, 0.42) | move(-0.56, rear_y, 1.28)
@@ -181,7 +182,7 @@ body_paint = join(
     _hood_main, _hood_nose, _hood_crown,
     _fender_l, _fender_r, _fender_skirt_l, _fender_skirt_r,
     _cab_cowl, _cab_rear_base, _cab_roof, _cab_roof_cap
-) | mat(color=(0.075, 0.36, 0.115), metallic=0.18, roughness=0.22, clearcoat=0.88)
+) | smooth(38) | mat(color=(0.075, 0.36, 0.115), metallic=0.18, roughness=0.20, clearcoat=0.90)
 
 # Signature harvest yellow hood stripe & nose emblem
 _stripe_r = box(0.024, 1.24, 0.072) | move( 0.382, 0.66, 1.28)

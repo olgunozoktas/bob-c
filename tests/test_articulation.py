@@ -272,10 +272,72 @@ def check_lamp_glb(glb_path: Path):
           f"elbow45_drift={h_drift:.1e}m head30_shade_delta={d_sh:.3f}m")
 
 
+def check_robot_glb(glb_path: Path):
+    gltf, bin_data = parse_glb(glb_path)
+    nodes = gltf.get("nodes", [])
+    name_to_idx = {nd.get("name"): i for i, nd in enumerate(nodes)}
+    req_all = [
+        "base_pedestal", "j1_turret", "turret_body", "j2_shoulder", "lower_arm",
+        "j3_elbow", "forearm", "j4_wrist", "wrist_flange", "gripper_jaw_l", "gripper_jaw_r",
+    ]
+    for req in req_all:
+        assert req in name_to_idx, f"{glb_path}: missing robot node '{req}'"
+    for anc in ["j1_turret", "j2_shoulder", "j3_elbow", "j4_wrist"]:
+        assert "mesh" not in nodes[name_to_idx[anc]], f"{glb_path}: '{anc}' should be a pure anchor node"
+
+    rest_x = compute_world_transforms(gltf)
+    mesh_nodes = ["base_pedestal", "turret_body", "lower_arm", "forearm", "wrist_flange", "gripper_jaw_l", "gripper_jaw_r"]
+    rest_v = {nm: get_node_world_verts(gltf, bin_data, rest_x[nm][0], rest_x[nm][2]) for nm in mesh_nodes}
+
+    b_base, _, _ = bbox_and_center(rest_v["base_pedestal"])
+    assert abs(b_base[1]) < 0.003, f"{glb_path}: base_pedestal ground Y={b_base[1]:.5f}m"
+
+    # Kinematic checks down the 5-axis chain: (joint, axis, deg, fixed_upstream, moving_downstream)
+    tests = [
+        ("j1_turret",   (0, 1, 0), 60.0, ["base_pedestal"],
+         ["turret_body", "lower_arm", "forearm", "wrist_flange", "gripper_jaw_l", "gripper_jaw_r"]),
+        ("j2_shoulder", (1, 0, 0), 30.0, ["base_pedestal", "turret_body"],
+         ["lower_arm", "forearm", "wrist_flange", "gripper_jaw_l", "gripper_jaw_r"]),
+        ("j3_elbow",    (1, 0, 0), 45.0, ["base_pedestal", "turret_body", "lower_arm"],
+         ["forearm", "wrist_flange", "gripper_jaw_l", "gripper_jaw_r"]),
+        ("j4_wrist",    (0, 0, 1), 90.0, ["base_pedestal", "turret_body", "lower_arm", "forearm"],
+         ["wrist_flange", "gripper_jaw_l", "gripper_jaw_r"]),
+    ]
+    max_drift = 0.0
+    jaw_delta = 0.0
+    for jname, axis, deg, upstream, downstream in tests:
+        rot_x = compute_world_transforms(gltf, {jname: axis_angle_quat(axis, deg)})
+        d_piv = math.dist(mat4_point(rest_x[jname][0], (0, 0, 0)), mat4_point(rot_x[jname][0], (0, 0, 0)))
+        assert d_piv < 1e-6, f"{glb_path}: {jname} pivot drift {d_piv:.2e}"
+        if d_piv > max_drift:
+            max_drift = d_piv
+        for u in upstream:
+            du = max_vert_delta(rest_v[u], get_node_world_verts(gltf, bin_data, rot_x[u][0], rot_x[u][2]))
+            assert du == 0.0, f"{glb_path}: upstream '{u}' moved ({du:.2e}) when rotating {jname}!"
+        for dn in downstream:
+            dd = max_vert_delta(rest_v[dn], get_node_world_verts(gltf, bin_data, rot_x[dn][0], rot_x[dn][2]))
+            assert dd > 0.02, f"{glb_path}: downstream '{dn}' did not follow {jname} (delta {dd:.4f})!"
+            if jname == "j3_elbow" and dn == "gripper_jaw_l":
+                jaw_delta = dd
+
+    # Verify procedural normalTexture was embedded in GLB for cast-iron bump base
+    mats = gltf.get("materials", [])
+    has_norm_tex = any("normalTexture" in m for m in mats)
+    assert has_norm_tex, f"{glb_path}: expected baked normalTexture in robot GLB materials"
+
+    total_tris = sum(
+        gltf["accessors"][p["indices"]]["count"] // 3
+        for m in gltf.get("meshes", [])
+        for p in m.get("primitives", [])
+    )
+    print(f"  [PASS] {glb_path.name:34s} nodes={len(nodes):2d} tris={total_tris:5d} "
+          f"ground_y={b_base[1]:.4f}m max_joint_drift={max_drift:.1e}m j3_jaw_sweep={jaw_delta:.3f}m normTex=ok")
+
+
 def main():
     args = sys.argv[1:]
     if not args:
-        print("usage: test_articulation.py [--tractor <lod0.glb> [<lod1.glb> <lod2.glb>]] [--lamp <lamp.glb>]")
+        print("usage: test_articulation.py [--tractor <glb...>] [--lamp <glb...>] [--robot <glb...>]")
         sys.exit(2)
     i = 0
     while i < len(args):
@@ -290,6 +352,11 @@ def main():
             i += 1
             while i < len(args) and not args[i].startswith("--"):
                 check_lamp_glb(Path(args[i]))
+                i += 1
+        elif args[i] == "--robot":
+            i += 1
+            while i < len(args) and not args[i].startswith("--"):
+                check_robot_glb(Path(args[i]))
                 i += 1
         else:
             check_tractor_glb(Path(args[i]))

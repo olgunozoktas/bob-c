@@ -677,6 +677,78 @@ static void test_lod_hierarchy_and_diagnostics(void) {
     bobc_ctx_destroy(ctx);
 }
 
+static void test_phase2_concave_crease_and_baking(void) {
+    printf("[test] Phase 2: concave polygon(), crease-angle split normals & procedural GLB texture/normal baking...\n");
+    bobc_ctx_t *ctx = bobc_ctx_create(NULL, NULL);
+    assert(ctx != NULL);
+
+    /* 1. Concave C-arch polygon() extrusion (must NOT fall back to hexagon, must be WT=ok with exact hollow cavity) */
+    const char *src =
+        "arch = polygon(["
+        "(-0.78, 0.22), (-0.56, 0.60), (-0.14, 0.78), (0.14, 0.78), (0.56, 0.60), (0.78, 0.22),"
+        "(0.84, 0.24), (0.61, 0.64), (0.15, 0.84), (-0.15, 0.84), (-0.61, 0.64), (-0.84, 0.24)"
+        "], h=0.50, plane=\"yz\") | smooth(38)\n"
+        "cyl = cylinder(0.5, 1.0, 24) | smooth(38) | mat(color=(0.35,0.22,0.12), color2=(0.65,0.45,0.25), shader=\"wood\", scale=6, bump=0.04)\n";
+
+    bobc_doc_t *doc = bobc_doc_create(ctx);
+    bobc_eval_opts_t ev = bobc_eval_opts_default();
+    assert(bobc_doc_set_source(doc, src, strlen(src)) == BOBC_OK);
+    assert(bobc_doc_eval(doc, &ev, NULL) == BOBC_OK);
+    const bobc_scene_t *scene = bobc_doc_scene(doc);
+    assert(scene != NULL && bobc_scene_part_count(scene) == 2);
+
+    bobc_part_report_t ra;
+    assert(bobc_scene_part_report(scene, 0, &ra) == BOBC_OK);
+    assert(ra.watertight);
+    /* Concave C-arch strip area ~ 2.0 * 0.06 = 0.12 m^2 -> volume * 0.50m ~ 0.05..0.08 m^3 (a solid filled arch would be > 0.45!) */
+    assert(ra.volume > 0.03 && ra.volume < 0.12);
+    assert(fabs((ra.bbox_max[0] - ra.bbox_min[0]) - 0.50) < 0.01);
+
+    /* 2. True crease-angle split normals on cylinder: cap normals stay strictly vertical (|nz| > 0.999) */
+    const bobc_mesh_t *cm = scene->parts[1].mesh;
+    bobc_v3 *cn = bobc_mesh_compute_corner_normals(ctx, cm, false);
+    assert(cn != NULL);
+    uint32_t flat_caps = 0, smooth_sides = 0;
+    for (uint32_t t = 0; t < cm->tri_count; ++t) {
+        bobc_v3 p0 = { cm->vx[cm->i0[t]], cm->vy[cm->i0[t]], cm->vz[cm->i0[t]] };
+        bobc_v3 p1 = { cm->vx[cm->i1[t]], cm->vy[cm->i1[t]], cm->vz[cm->i1[t]] };
+        bobc_v3 p2 = { cm->vx[cm->i2[t]], cm->vy[cm->i2[t]], cm->vz[cm->i2[t]] };
+        bobc_v3 fn = v3_norm(v3_cross(v3_sub(p1, p0), v3_sub(p2, p0)));
+        if (fabs(fn.z) > 0.99) {
+            /* Every corner of a cap triangle must keep |nz| > 0.999 (zero bleed from 90-deg barrel!) */
+            for (int k = 0; k < 3; ++k) assert(fabs(cn[(size_t)t * 3u + k].z) > 0.999);
+            flat_caps++;
+        } else {
+            /* Barrel triangles must stay strictly horizontal (|nz| < 0.01) while smoothly varying around circumference */
+            for (int k = 0; k < 3; ++k) assert(fabs(cn[(size_t)t * 3u + k].z) < 0.01);
+            smooth_sides++;
+        }
+    }
+    assert(flat_caps > 10 && smooth_sides > 20);
+    bobc_free(ctx, cn, (size_t)cm->tri_count * 3u * sizeof(bobc_v3));
+
+    /* 3. Procedural shader + bump GLB baking: emits BOTH baseColorTexture & normalTexture PNGs */
+    mem_sink_t glb = {0};
+    bobc_writer_t gw = { &glb, mem_write_fn, 0, 0 };
+    bobc_export_opts_t eo = bobc_export_opts_default();
+    eo.format = BOBC_FMT_GLB;
+    eo.scene_all = true;
+    assert(bobc_scene_export(ctx, scene, &eo, &gw) == BOBC_OK);
+    uint32_t jlen = bobc_read_le32(glb.buf + 12);
+    char *jcopy = (char *)malloc((size_t)jlen + 1);
+    assert(jcopy != NULL);
+    memcpy(jcopy, glb.buf + 20, jlen);
+    jcopy[jlen] = '\0';
+    assert(strstr(jcopy, "\"baseColorTexture\"") != NULL);
+    assert(strstr(jcopy, "\"normalTexture\"") != NULL);
+    assert(strstr(jcopy, "\"image/png\"") != NULL);
+    free(jcopy);
+    free(glb.buf);
+
+    bobc_doc_destroy(doc);
+    bobc_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_first_milestone_and_error_recovery();
     test_kernel_closed_and_glb_bounds();
@@ -686,6 +758,7 @@ int main(void) {
     test_best_in_class_upgrades();
     test_wave12_beyond_blender();
     test_lod_hierarchy_and_diagnostics();
+    test_phase2_concave_crease_and_baking();
     printf("ALL UNIT TESTS PASSED!\n");
     return 0;
 }

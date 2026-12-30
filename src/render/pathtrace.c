@@ -162,23 +162,7 @@ static bool pt_accel_build(pt_accel_t *a, bobc_ctx_t *ctx, const bobc_scene_t *s
     for (size_t pi = 0; pi < scene->part_count; ++pi) {
         const bobc_mesh_t *m = scene->parts[pi].mesh;
         if (!m || m->mat.color[3] <= 0.001f) continue;
-        bobc_v3 *vnorm = NULL;
-        if (m->smooth_shading && m->vert_count > 0) {
-            vnorm = (bobc_v3 *)bobc_calloc(ctx, m->vert_count, sizeof(bobc_v3));
-            if (vnorm) {
-                for (uint32_t t = 0; t < m->tri_count; ++t) {
-                    uint32_t ia = m->i0[t], ib = m->i1[t], ic = m->i2[t];
-                    bobc_v3 p0 = v3(m->vx[ia], m->vy[ia], m->vz[ia]);
-                    bobc_v3 p1 = v3(m->vx[ib], m->vy[ib], m->vz[ib]);
-                    bobc_v3 p2 = v3(m->vx[ic], m->vy[ic], m->vz[ic]);
-                    bobc_v3 fn = v3_cross(v3_sub(p1, p0), v3_sub(p2, p0));
-                    vnorm[ia] = v3_add(vnorm[ia], fn);
-                    vnorm[ib] = v3_add(vnorm[ib], fn);
-                    vnorm[ic] = v3_add(vnorm[ic], fn);
-                }
-                for (uint32_t v = 0; v < m->vert_count; ++v) vnorm[v] = v3_norm(vnorm[v]);
-            }
-        }
+        bobc_v3 *cnorm = bobc_mesh_compute_corner_normals(ctx, m, false);
         for (uint32_t t = 0; t < m->tri_count; ++t) {
             uint32_t ia = m->i0[t], ib = m->i1[t], ic = m->i2[t];
             bobc_v3 p0 = v3(m->vx[ia], m->vy[ia], m->vz[ia]);
@@ -189,10 +173,10 @@ static bool pt_accel_build(pt_accel_t *a, bobc_ctx_t *ctx, const bobc_scene_t *s
             raw_tris[dst].v0 = p0;
             raw_tris[dst].e1 = e1;
             raw_tris[dst].e2 = e2;
-            if (vnorm) {
-                raw_tris[dst].n0 = v3_dot(vnorm[ia], fn) > 0.3 ? vnorm[ia] : fn;
-                raw_tris[dst].n1 = v3_dot(vnorm[ib], fn) > 0.3 ? vnorm[ib] : fn;
-                raw_tris[dst].n2 = v3_dot(vnorm[ic], fn) > 0.3 ? vnorm[ic] : fn;
+            if (cnorm) {
+                raw_tris[dst].n0 = cnorm[(size_t)t * 3u + 0u];
+                raw_tris[dst].n1 = cnorm[(size_t)t * 3u + 1u];
+                raw_tris[dst].n2 = cnorm[(size_t)t * 3u + 2u];
                 raw_tris[dst].smooth = 1u;
             } else {
                 raw_tris[dst].n0 = raw_tris[dst].n1 = raw_tris[dst].n2 = fn;
@@ -202,7 +186,7 @@ static bool pt_accel_build(pt_accel_t *a, bobc_ctx_t *ctx, const bobc_scene_t *s
             a->order[dst] = dst;
             dst++;
         }
-        if (vnorm) bobc_free(ctx, vnorm, m->vert_count * sizeof(bobc_v3));
+        if (cnorm) bobc_free(ctx, cnorm, (size_t)m->tri_count * 3u * sizeof(bobc_v3));
     }
     pt_bvh_build(a, 0, total);
 

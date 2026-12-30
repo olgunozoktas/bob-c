@@ -1,0 +1,98 @@
+# Bob-C Phase 2 Hero Asset: 5-Axis Articulated Industrial Robot Arm (KUKA/FANUC class)
+# Proves ALL Phase 2 engine capabilities on a precision robotics/factory-game asset:
+#   - Concave 2D polygon() extrusion with lightening pockets & hooked parallel gripper jaws
+#   - True CSR crease-angle split normals: smooth(38) for crisp machined edges + silky curved bevels
+#   - Procedural bump normal-map baking embedded into GLB
+#   - 5-axis glTF 2.0 kinematic hierarchy (base_pedestal -> j1_turret -> turret_body ->
+#     j2_shoulder -> lower_arm -> j3_elbow -> forearm -> j4_wrist -> wrist_flange + gripper_jaw_l/r)
+# Units: meters, Z-up, ground z=0.0000m.
+
+world(top=(0.76, 0.81, 0.88), horizon=(0.94, 0.95, 0.96), bottom=(0.28, 0.30, 0.32), sun=(2.4, 3.0, 3.8), sun_strength=1.45)
+ground(color=(0.82, 0.83, 0.85), roughness=0.38, metallic=0.0)
+light("area", at=(2.6, 2.4, 2.6), look=(0.0, 0.15, 0.65), color=(1.0, 0.97, 0.93), power=72, size=1.8)
+light("area", at=(-2.4, 1.4, 1.8), look=(0.0, 0.10, 0.60), color=(0.84, 0.90, 1.0), power=42, size=2.0)
+light("area", at=(0.2, -2.8, 2.0), look=(0.0, 0.05, 0.70), color=(1.0, 0.95, 0.90), power=36, size=1.6)
+
+# ==================== 1. BOLTED CAST-IRON BASE PEDESTAL (GROUND Z=0) ====================
+_base_plate = revolve([
+    (0.0, 0.000), (0.280, 0.000), (0.280, 0.036), (0.268, 0.044),
+    (0.220, 0.044), (0.205, 0.160), (0.190, 0.215), (0.175, 0.220), (0.0, 0.220)
+], segs=40)
+_base_bolts = (cylinder(0.014, 0.024, 6) | move(0.246, 0, 0.046)) | radial(8, axis="z")
+_jbox = box(0.14, 0.12, 0.14) | bevel("all", 0.012, 1) | move(0, -0.22, 0.11)
+_cable_gland = cylinder(0.022, 0.055, 16) | rot(90, 0, 0) | move(0, -0.295, 0.10)
+
+base_pedestal = join(_base_plate, _base_bolts, _jbox, _cable_gland) | smooth(38) | pivot(0, 0, 0) | mat(color=(0.17, 0.18, 0.20), metallic=0.72, roughness=0.40, bump=0.025)
+
+# ==================== 2. J1 TURRET YAW AXIS (ANCHOR AT 0, 0, 0.22) ====================
+j1_turret = anchor(at=(0.0, 0.0, 0.22), parent="base_pedestal")
+
+# Rotating carousel turret with concave C-yoke shoulder cradle extruded via polygon(plane="yz")!
+_turret_ring = cylinder(0.185, 0.055, 36) | move(0, 0, 0.248)
+_turret_core = box(0.26, 0.30, 0.24) | bevel("all", 0.028, 2) | move(0, 0.02, 0.37)
+_c_cheek = polygon([
+    (-0.14, 0.25), (0.19, 0.25), (0.19, 0.48), (0.16, 0.56), (0.04, 0.58),
+    (-0.04, 0.50), (-0.02, 0.40), (-0.14, 0.40)
+], h=0.065, plane="yz")
+_cheek_l = _c_cheek | move(-0.155, 0, 0)
+_cheek_r = _c_cheek | move( 0.155, 0, 0)
+_j2_motor = cylinder(0.088, 0.22, 28) | rot(0, 90, 0) | move(-0.22, 0.08, 0.48)
+_j1_counter = box(0.22, 0.16, 0.18) | bevel("all", 0.022, 2) | move(0, -0.17, 0.38)
+
+turret_body = join(_turret_ring, _turret_core, _cheek_l, _cheek_r, _j2_motor, _j1_counter) | smooth(38) | pivot(0.0, 0.0, 0.22) | parent("j1_turret") | mat(color=(0.92, 0.38, 0.04), metallic=0.18, roughness=0.22, clearcoat=0.86)
+
+# ==================== 3. J2 SHOULDER PITCH AXIS (ANCHOR AT 0, 0.08, 0.48) ====================
+j2_shoulder = anchor(at=(0.0, 0.08, 0.48), parent="turret_body")
+
+# Sculpted concave-extruded twin parallel main-arm castings with rear-swept gooseneck profile!
+_arm_profile = polygon([
+    ( 0.16, 0.42), ( 0.16, 0.54), ( 0.01, 0.86), (-0.02, 1.12), (-0.15, 1.13),
+    (-0.19, 1.04), (-0.16, 0.94), (-0.09, 0.82), ( 0.00, 0.56), ( 0.02, 0.42)
+], h=0.068, plane="yz")
+_arm_l = _arm_profile | move(-0.102, 0, 0)
+_arm_r = _arm_profile | move( 0.102, 0, 0)
+_arm_web = box(0.16, 0.11, 0.52) | bevel("all", 0.018, 1) | rot(17, 0, 0) | move(0, -0.01, 0.77)
+_shoulder_drum = cylinder(0.098, 0.30, 32) | rot(0, 90, 0) | move(0, 0.08, 0.48)
+_j3_housing = cylinder(0.082, 0.26, 28) | rot(0, 90, 0) | move(0, -0.10, 1.06)
+
+lower_arm = join(_arm_l, _arm_r, _arm_web, _shoulder_drum, _j3_housing) | smooth(38) | pivot(0.0, 0.08, 0.48) | parent("j2_shoulder") | mat(color=(0.92, 0.38, 0.04), metallic=0.18, roughness=0.22, clearcoat=0.86)
+
+# ==================== 4. J3 ELBOW PITCH AXIS (ANCHOR AT 0, -0.10, 1.06) ====================
+j3_elbow = anchor(at=(0.0, -0.10, 1.06), parent="lower_arm")
+
+# Cantilevered industrial forearm with rear servo counterweight pod & cable dress-pack conduit!
+_elbow_cap = cylinder(0.086, 0.22, 28) | rot(0, 90, 0) | move(0, -0.10, 1.06)
+_forearm_housing = box(0.17, 0.26, 0.19) | bevel("all", 0.025, 2) | move(0, -0.12, 1.08)
+_rear_servo = cylinder(0.068, 0.22, 24) | rot(90, 0, 0) | move(0, -0.32, 1.09)
+_forearm_tube = cylinder(0.058, 0.56, 28) | rot(86, 0, 0) | move(0, 0.22, 1.085)
+_cable_loop = tube([
+    (0.055, -0.16, 1.13), (0.095, 0.02, 1.21), (0.085, 0.25, 1.19), (0.035, 0.42, 1.095)
+], r=0.014)
+
+forearm = join(_elbow_cap, _forearm_housing, _rear_servo, _forearm_tube, _cable_loop) | smooth(38) | pivot(0.0, -0.10, 1.06) | parent("j3_elbow") | mat(color=(0.20, 0.22, 0.24), metallic=0.78, roughness=0.32, bump=0.018)
+
+# ==================== 5. J4 WRIST AXIS, ISO FLANGE & CONCAVE PARALLEL GRIPPER JAWS ====================
+j4_wrist = anchor(at=(0.0, 0.52, 1.10), parent="forearm")
+
+_wrist_yoke = cylinder(0.056, 0.12, 24) | rot(0, 90, 0) | move(0, 0.52, 1.10)
+_wrist_neck = cylinder(0.046, 0.11, 24) | rot(90, 0, 0) | move(0, 0.58, 1.10)
+_iso_flange = cylinder(0.062, 0.026, 28) | rot(90, 0, 0) | move(0, 0.642, 1.10)
+_actuator_body = box(0.145, 0.062, 0.078) | bevel("all", 0.009, 1) | move(0, 0.684, 1.10)
+
+wrist_flange = join(_wrist_yoke, _wrist_neck, _iso_flange, _actuator_body) | smooth(38) | pivot(0.0, 0.52, 1.10) | parent("j4_wrist") | mat(color=(0.76, 0.78, 0.81), metallic=0.92, roughness=0.20)
+
+# Concave hooked parallel pneumatic gripper jaws extruded via polygon(plane="xy")!
+_jaw_l_geo = polygon([
+    (-0.062, 0.710), (-0.036, 0.710), (-0.036, 0.785), (-0.018, 0.815),
+    (-0.018, 0.848), (-0.038, 0.848), (-0.062, 0.800)
+], h=0.042, plane="xy") | move(0, 0, 1.10)
+_jaw_r_geo = polygon([
+    ( 0.036, 0.710), ( 0.062, 0.710), ( 0.062, 0.800), ( 0.038, 0.848),
+    ( 0.018, 0.848), ( 0.018, 0.815), ( 0.036, 0.785)
+], h=0.042, plane="xy") | move(0, 0, 1.10)
+
+gripper_jaw_l = _jaw_l_geo | smooth(35) | pivot(0.0, 0.52, 1.10) | parent("wrist_flange") | mat(color=(0.18, 0.20, 0.22), metallic=0.88, roughness=0.26)
+gripper_jaw_r = _jaw_r_geo | smooth(35) | pivot(0.0, 0.52, 1.10) | parent("wrist_flange") | mat(color=(0.18, 0.20, 0.22), metallic=0.88, roughness=0.26)
+
+# Warm status LED ring on turret shoulder
+status_led = torus(0.046, 0.008, 24, 12) | rot(0, 90, 0) | move(0.195, 0.08, 0.48) | smooth(45) | pivot(0.0, 0.0, 0.22) | parent("turret_body") | mat(color=(0.2, 0.95, 0.55), emissive=(0.4, 3.2, 1.4), roughness=0.15)

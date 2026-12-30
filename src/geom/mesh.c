@@ -566,3 +566,95 @@ void bobc_mesh_weld(bobc_mesh_t *m, double tol) {
     bobc_free(m->ctx, table, cap * sizeof(weld_slot_t));
     bobc_free(m->ctx, remap, (size_t)vc * sizeof(uint32_t));
 }
+
+/* =========================================================================
+ * True O(V+T) Crease-Angle Split Corner Normals (Auto-Smooth)
+ * Builds CSR vertex->incident-triangle adjacency once and averages ONLY
+ * neighbor faces whose angle to the current face is <= smooth_angle_deg.
+ * Returns 3 * tri_count unit normals (caller frees with bobc_free), or NULL.
+ * ========================================================================= */
+bobc_v3 *bobc_mesh_compute_corner_normals(bobc_ctx_t *ctx, const bobc_mesh_t *m, bool gltf_yup) {
+    if (!ctx || !m || !m->smooth_shading || m->vert_count == 0u || m->tri_count == 0u) return NULL;
+    uint32_t vc = m->vert_count;
+    uint32_t tc = m->tri_count;
+    double deg = (m->smooth_angle_deg > 0.0f) ? (double)m->smooth_angle_deg : 35.0;
+    if (deg > 180.0) deg = 180.0;
+    double cos_thresh = cos(bobc_deg2rad(deg)) - 1e-6;
+
+    uint32_t *v_cnt = (uint32_t *)bobc_calloc(ctx, (size_t)vc + 1u, sizeof(uint32_t));
+    uint32_t *v_tris = (uint32_t *)bobc_alloc(ctx, (size_t)tc * 3u * sizeof(uint32_t));
+    bobc_v3 *fn_raw = (bobc_v3 *)bobc_alloc(ctx, (size_t)tc * sizeof(bobc_v3));
+    bobc_v3 *fn_unit = (bobc_v3 *)bobc_alloc(ctx, (size_t)tc * sizeof(bobc_v3));
+    bobc_v3 *out = (bobc_v3 *)bobc_alloc(ctx, (size_t)tc * 3u * sizeof(bobc_v3));
+    if (!v_cnt || !v_tris || !fn_raw || !fn_unit || !out) {
+        if (v_cnt) bobc_free(ctx, v_cnt, ((size_t)vc + 1u) * sizeof(uint32_t));
+        if (v_tris) bobc_free(ctx, v_tris, (size_t)tc * 3u * sizeof(uint32_t));
+        if (fn_raw) bobc_free(ctx, fn_raw, (size_t)tc * sizeof(bobc_v3));
+        if (fn_unit) bobc_free(ctx, fn_unit, (size_t)tc * sizeof(bobc_v3));
+        if (out) bobc_free(ctx, out, (size_t)tc * 3u * sizeof(bobc_v3));
+        return NULL;
+    }
+
+    /* Pass 1: count incident faces per vertex & compute area-weighted + unit face normals */
+    for (uint32_t t = 0; t < tc; ++t) {
+        uint32_t a = m->i0[t], b = m->i1[t], c = m->i2[t];
+        if (a < vc) v_cnt[a + 1u]++;
+        if (b < vc) v_cnt[b + 1u]++;
+        if (c < vc) v_cnt[c + 1u]++;
+        bobc_v3 pa = gltf_yup ? v3(m->vx[a], m->vz[a], -m->vy[a]) : v3(m->vx[a], m->vy[a], m->vz[a]);
+        bobc_v3 pb = gltf_yup ? v3(m->vx[b], m->vz[b], -m->vy[b]) : v3(m->vx[b], m->vy[b], m->vz[b]);
+        bobc_v3 pc = gltf_yup ? v3(m->vx[c], m->vz[c], -m->vy[c]) : v3(m->vx[c], m->vy[c], m->vz[c]);
+        bobc_v3 cr = v3_cross(v3_sub(pb, pa), v3_sub(pc, pa));
+        fn_raw[t] = cr;
+        fn_unit[t] = v3_norm(cr);
+    }
+
+    /* Prefix sum into CSR offsets */
+    for (uint32_t v = 0; v < vc; ++v) v_cnt[v + 1u] += v_cnt[v];
+
+    uint32_t *v_cur = (uint32_t *)bobc_alloc(ctx, (size_t)vc * sizeof(uint32_t));
+    if (!v_cur) {
+        bobc_free(ctx, v_cnt, ((size_t)vc + 1u) * sizeof(uint32_t));
+        bobc_free(ctx, v_tris, (size_t)tc * 3u * sizeof(uint32_t));
+        bobc_free(ctx, fn_raw, (size_t)tc * sizeof(bobc_v3));
+        bobc_free(ctx, fn_unit, (size_t)tc * sizeof(bobc_v3));
+        bobc_free(ctx, out, (size_t)tc * 3u * sizeof(bobc_v3));
+        return NULL;
+    }
+    memcpy(v_cur, v_cnt, (size_t)vc * sizeof(uint32_t));
+    for (uint32_t t = 0; t < tc; ++t) {
+        uint32_t a = m->i0[t], b = m->i1[t], c = m->i2[t];
+        if (a < vc) v_tris[v_cur[a]++] = t;
+        if (b < vc) v_tris[v_cur[b]++] = t;
+        if (c < vc) v_tris[v_cur[c]++] = t;
+    }
+    bobc_free(ctx, v_cur, (size_t)vc * sizeof(uint32_t));
+
+    /* Pass 2: for each corner (t, k), accumulate only incident faces within smooth_angle_deg */
+    for (uint32_t t = 0; t < tc; ++t) {
+        uint32_t ids[3] = { m->i0[t], m->i1[t], m->i2[t] };
+        bobc_v3 fu = fn_unit[t];
+        for (int k = 0; k < 3; ++k) {
+            uint32_t v = ids[k];
+            bobc_v3 acc = fn_raw[t];
+            if (v < vc) {
+                uint32_t beg = v_cnt[v], end = v_cnt[v + 1u];
+                for (uint32_t ei = beg; ei < end; ++ei) {
+                    uint32_t nt = v_tris[ei];
+                    if (nt == t) continue;
+                    if (v3_dot(fu, fn_unit[nt]) >= cos_thresh) {
+                        acc = v3_add(acc, fn_raw[nt]);
+                    }
+                }
+            }
+            double l2 = v3_len2(acc);
+            out[(size_t)t * 3u + (size_t)k] = (l2 > 1e-24) ? v3_norm(acc) : fu;
+        }
+    }
+
+    bobc_free(ctx, v_cnt, ((size_t)vc + 1u) * sizeof(uint32_t));
+    bobc_free(ctx, v_tris, (size_t)tc * 3u * sizeof(uint32_t));
+    bobc_free(ctx, fn_raw, (size_t)tc * sizeof(bobc_v3));
+    bobc_free(ctx, fn_unit, (size_t)tc * sizeof(bobc_v3));
+    return out;
+}
