@@ -1628,6 +1628,15 @@ static bobc_mesh_t *decimate_qem_component(bobc_ctx_t *ctx, const bobc_mesh_t *c
         if (flip) continue;
 
         /* Commit edge collapse: v -> u at optimal position e.pos */
+        if (work->has_uvs && work->uv_u && work->uv_v) {
+            bobc_v3 pu0 = v3(work->vx[u], work->vy[u], work->vz[u]);
+            bobc_v3 pv0 = v3(work->vx[v], work->vy[v], work->vz[v]);
+            bobc_v3 d = v3_sub(pv0, pu0);
+            double l2 = v3_len2(d);
+            double alpha = (l2 > 1e-18) ? bobc_clamp(v3_dot(v3_sub(e.pos, pu0), d) / l2, 0.0, 1.0) : 0.5;
+            work->uv_u[u] = (float)((1.0 - alpha) * (double)work->uv_u[u] + alpha * (double)work->uv_u[v]);
+            work->uv_v[u] = (float)((1.0 - alpha) * (double)work->uv_v[u] + alpha * (double)work->uv_v[v]);
+        }
         work->vx[u] = e.pos.x;
         work->vy[u] = e.pos.y;
         work->vz[u] = e.pos.z;
@@ -1708,6 +1717,14 @@ static bobc_mesh_t *decimate_qem_component(bobc_ctx_t *ctx, const bobc_mesh_t *c
         out->has_custom_pivot = comp->has_custom_pivot;
         out->is_anchor = comp->is_anchor;
 
+        bool copy_uv = (work->has_uvs && work->uv_u && work->uv_v);
+        if (copy_uv) {
+            out->uv_u = (float *)bobc_alloc(ctx, (size_t)out->vert_cap * sizeof(float));
+            out->uv_v = (float *)bobc_alloc(ctx, (size_t)out->vert_cap * sizeof(float));
+            if (out->uv_u && out->uv_v) out->has_uvs = true;
+            else copy_uv = false;
+        }
+
         for (uint32_t v = 0; v < vc; ++v) vmap[v] = UINT32_MAX;
         for (uint32_t t = 0; t < tc; ++t) {
             if (t_dead[t]) continue;
@@ -1718,6 +1735,10 @@ static bobc_mesh_t *decimate_qem_component(bobc_ctx_t *ctx, const bobc_mesh_t *c
                 uint32_t ov = vs[k];
                 if (vmap[ov] == UINT32_MAX) {
                     vmap[ov] = bobc_mesh_add_vert(out, work->vx[ov], work->vy[ov], work->vz[ov]);
+                    if (copy_uv && vmap[ov] < out->vert_cap) {
+                        out->uv_u[vmap[ov]] = work->uv_u[ov];
+                        out->uv_v[vmap[ov]] = work->uv_v[ov];
+                    }
                 }
                 nv_ids[k] = vmap[ov];
             }
@@ -1899,30 +1920,89 @@ bobc_mesh_t *bobc_op_decimate(bobc_ctx_t *ctx, const bobc_mesh_t *m, double rati
     return decimate_single_component(ctx, m, ratio, target_faces);
 }
 
-bobc_mesh_t *bobc_op_unwrap(bobc_ctx_t *ctx, const bobc_mesh_t *m, double angle_deg, double margin) {
-    (void)angle_deg; (void)margin;
+bobc_mesh_t *bobc_op_unwrap_ex(bobc_ctx_t *ctx, const bobc_mesh_t *m, const char *mode, int axis, double scale) {
     bobc_mesh_t *c = bobc_mesh_clone(m);
     if (!c || c->vert_count == 0) return c;
     bobc_mesh_update_bbox(c);
     if (!c->uv_u) c->uv_u = (float *)bobc_alloc(ctx, (size_t)c->vert_cap * sizeof(float));
     if (!c->uv_v) c->uv_v = (float *)bobc_alloc(ctx, (size_t)c->vert_cap * sizeof(float));
     if (!c->uv_u || !c->uv_v) return c;
+    if (scale <= 1e-6) scale = 1.0;
+    if (axis < 0 || axis > 2) axis = 2;
 
+    double cx = 0.5 * (c->bbox_min[0] + c->bbox_max[0]);
+    double cy = 0.5 * (c->bbox_min[1] + c->bbox_max[1]);
+    double cz = 0.5 * (c->bbox_min[2] + c->bbox_max[2]);
     double sx = c->bbox_max[0] - c->bbox_min[0]; if (sx < 1e-9) sx = 1.0;
     double sy = c->bbox_max[1] - c->bbox_min[1]; if (sy < 1e-9) sy = 1.0;
     double sz = c->bbox_max[2] - c->bbox_min[2]; if (sz < 1e-9) sz = 1.0;
-    double inv = 1.0 / (sx > sy ? (sx > sz ? sx : sz) : (sy > sz ? sy : sz));
+    double max_s = sx > sy ? (sx > sz ? sx : sz) : (sy > sz ? sy : sz);
+    double inv = scale / max_s;
 
-    /* Tri-planar box projection UV unwrapping into [0,1]^2 */
-    for (uint32_t v = 0; v < c->vert_count; ++v) {
-        double u = (c->vx[v] - c->bbox_min[0]) * inv;
-        double w = (c->vy[v] - c->bbox_min[1]) * inv;
-        double z = (c->vz[v] - c->bbox_min[2]) * inv;
-        c->uv_u[v] = (float)bobc_clamp(u * 0.5 + z * 0.5, 0.0, 1.0);
-        c->uv_v[v] = (float)bobc_clamp(w * 0.5 + z * 0.5, 0.0, 1.0);
+    bool is_cyl = (mode && (strcmp(mode, "cyl") == 0 || strcmp(mode, "cylinder") == 0 || strcmp(mode, "cylindrical") == 0));
+    bool is_sph = (mode && (strcmp(mode, "sphere") == 0 || strcmp(mode, "spherical") == 0));
+
+    if (is_cyl) {
+        double lo[3] = { c->bbox_min[0], c->bbox_min[1], c->bbox_min[2] };
+        double sp[3] = { sx, sy, sz };
+        int a1 = (axis + 1) % 3, a2 = (axis + 2) % 3;
+        double ctr[3] = { cx, cy, cz };
+        for (uint32_t v = 0; v < c->vert_count; ++v) {
+            double p[3] = { c->vx[v], c->vy[v], c->vz[v] };
+            double ang = atan2(p[a2] - ctr[a2], p[a1] - ctr[a1]);
+            double u = (ang / (2.0 * BOBC_PI) + 0.5) * scale;
+            double vv = ((p[axis] - lo[axis]) / sp[axis]) * scale;
+            c->uv_u[v] = (float)u;
+            c->uv_v[v] = (float)vv;
+        }
+    } else if (is_sph) {
+        for (uint32_t v = 0; v < c->vert_count; ++v) {
+            double dx = c->vx[v] - cx, dy = c->vy[v] - cy, dz = c->vz[v] - cz;
+            double r = sqrt(dx*dx + dy*dy + dz*dz);
+            double u = (atan2(dy, dx) / (2.0 * BOBC_PI) + 0.5) * scale;
+            double vv = (r > 1e-12 ? (acos(bobc_clamp(dz / r, -1.0, 1.0)) / BOBC_PI) : 0.5) * scale;
+            c->uv_u[v] = (float)u;
+            c->uv_v[v] = (float)vv;
+        }
+    } else {
+        /* Dominant-normal tri-planar box projection */
+        bobc_v3 *vn = (bobc_v3 *)bobc_calloc(ctx, c->vert_count, sizeof(bobc_v3));
+        if (vn) {
+            for (uint32_t t = 0; t < c->tri_count; ++t) {
+                uint32_t a = c->i0[t], b = c->i1[t], d = c->i2[t];
+                bobc_v3 pa = v3(c->vx[a], c->vy[a], c->vz[a]);
+                bobc_v3 pb = v3(c->vx[b], c->vy[b], c->vz[b]);
+                bobc_v3 pd = v3(c->vx[d], c->vy[d], c->vz[d]);
+                bobc_v3 fn = v3_cross(v3_sub(pb, pa), v3_sub(pd, pa));
+                vn[a] = v3_add(vn[a], fn);
+                vn[b] = v3_add(vn[b], fn);
+                vn[d] = v3_add(vn[d], fn);
+            }
+        }
+        for (uint32_t v = 0; v < c->vert_count; ++v) {
+            double ax = vn ? fabs(vn[v].x) : 0.0;
+            double ay = vn ? fabs(vn[v].y) : 0.0;
+            double az = vn ? fabs(vn[v].z) : 1.0;
+            double px = (c->vx[v] - c->bbox_min[0]) * inv;
+            double py = (c->vy[v] - c->bbox_min[1]) * inv;
+            double pz = (c->vz[v] - c->bbox_min[2]) * inv;
+            if (ax >= ay && ax >= az) {
+                c->uv_u[v] = (float)py; c->uv_v[v] = (float)pz;
+            } else if (ay >= ax && ay >= az) {
+                c->uv_u[v] = (float)px; c->uv_v[v] = (float)pz;
+            } else {
+                c->uv_u[v] = (float)px; c->uv_v[v] = (float)py;
+            }
+        }
+        if (vn) bobc_free(ctx, vn, (size_t)c->vert_count * sizeof(bobc_v3));
     }
     c->has_uvs = true;
     return c;
+}
+
+bobc_mesh_t *bobc_op_unwrap(bobc_ctx_t *ctx, const bobc_mesh_t *m, double angle_deg, double margin) {
+    (void)angle_deg; (void)margin;
+    return bobc_op_unwrap_ex(ctx, m, "box", 2, 1.0);
 }
 
 bobc_mesh_t *bobc_op_repair(bobc_ctx_t *ctx, const bobc_mesh_t *m, double weld_tol) {

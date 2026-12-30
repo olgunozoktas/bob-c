@@ -2352,7 +2352,16 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
     if (strcmp(name, "unwrap") == 0) {
         const val_t *mv = arg_get(&eff, 0, NULL, NULL);
         if (!mv || mv->kind != VAL_MESH) return val_none();
-        return val_mesh(bobc_op_unwrap(ev->ctx, mv->u.mesh, val_as_num(arg_kw(&eff, "angle", NULL), 45.0), val_as_num(arg_kw(&eff, "margin", NULL), 0.01)));
+        const val_t *mdv = arg_get(&eff, 1, "mode", NULL);
+        const char *mode = (mdv && mdv->kind == VAL_STR) ? mdv->u.str : "box";
+        const val_t *axv = arg_kw(&eff, "axis", NULL);
+        int ax = 2;
+        if (axv && axv->kind == VAL_STR && axv->u.str) {
+            if (axv->u.str[0] == 'x' || axv->u.str[0] == 'X') ax = 0;
+            else if (axv->u.str[0] == 'y' || axv->u.str[0] == 'Y') ax = 1;
+        }
+        double sc = val_as_num(arg_kw(&eff, "scale", NULL), 1.0);
+        return val_mesh(bobc_op_unwrap_ex(ev->ctx, mv->u.mesh, mode, ax, sc));
     }
     if (strcmp(name, "repair") == 0) {
         const val_t *mv = arg_get(&eff, 0, NULL, NULL);

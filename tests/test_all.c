@@ -816,6 +816,58 @@ static void test_phase3_animations_and_qem_lod(void) {
     bobc_ctx_destroy(ctx);
 }
 
+static void test_phase4_khr_extensions_and_uvs(void) {
+    printf("[test] Phase 4 glTF KHR_materials_clearcoat/transmission/ior & multi-mode unwrap + QEM UV transfer...\n");
+    bobc_ctx_t *ctx = bobc_ctx_create(NULL, NULL);
+    assert(ctx != NULL);
+
+    const char *src =
+        "paint = cylinder(0.4, 1.0, 24) | unwrap(\"cyl\", axis=\"z\", scale=2.0) | smooth(38) | mat(color=(0.08, 0.42, 0.14), metallic=0.2, roughness=0.22, clearcoat=0.90)\n"
+        "glass = sphere(0.35, 24, 12) | move(1.2, 0, 0) | unwrap(\"sphere\") | mat(color=(0.82, 0.90, 0.92), transmission=0.85, ior=1.52, roughness=0.05)\n";
+
+    bobc_doc_t *doc = bobc_doc_create(ctx);
+    bobc_eval_opts_t ev = bobc_eval_opts_default();
+    assert(bobc_doc_set_source(doc, src, strlen(src)) == BOBC_OK);
+    assert(bobc_doc_eval(doc, &ev, NULL) == BOBC_OK);
+    const bobc_scene_t *scene = bobc_doc_scene(doc);
+    assert(scene != NULL && bobc_scene_part_count(scene) == 2);
+
+    /* Verify UV bounds & QEM UV transfer */
+    const bobc_mesh_t *pm = scene->parts[0].mesh;
+    assert(pm->has_uvs && pm->uv_u && pm->uv_v);
+    bobc_mesh_t *qem_uv = bobc_op_decimate(ctx, pm, 0.5, 0u);
+    assert(qem_uv != NULL && qem_uv->has_uvs && qem_uv->uv_u && qem_uv->uv_v);
+    float umin = 1e9f, umax = -1e9f;
+    for (uint32_t v = 0; v < qem_uv->vert_count; ++v) {
+        if (qem_uv->uv_u[v] < umin) umin = qem_uv->uv_u[v];
+        if (qem_uv->uv_u[v] > umax) umax = qem_uv->uv_u[v];
+    }
+    assert(umax - umin > 1.2f); /* scale=2.0 cylindrical unwrap preserved across QEM! */
+    bobc_mesh_release(qem_uv);
+
+    /* Verify glTF 2.0 KHR material extensions + extensionsUsed */
+    mem_sink_t glb = {0};
+    bobc_writer_t gw = { &glb, mem_write_fn, 0, 0 };
+    bobc_export_opts_t eo = bobc_export_opts_default();
+    eo.format = BOBC_FMT_GLB;
+    eo.scene_all = true;
+    assert(bobc_scene_export(ctx, scene, &eo, &gw) == BOBC_OK);
+    uint32_t jlen = bobc_read_le32(glb.buf + 12);
+    char *jcopy = (char *)malloc((size_t)jlen + 1);
+    assert(jcopy != NULL);
+    memcpy(jcopy, glb.buf + 20, jlen);
+    jcopy[jlen] = '\0';
+    assert(strstr(jcopy, "\"extensionsUsed\":[\"KHR_materials_clearcoat\",\"KHR_materials_transmission\",\"KHR_materials_ior\"]") != NULL);
+    assert(strstr(jcopy, "\"KHR_materials_clearcoat\":{\"clearcoatFactor\":0.9") != NULL);
+    assert(strstr(jcopy, "\"KHR_materials_transmission\":{\"transmissionFactor\":0.85") != NULL);
+    assert(strstr(jcopy, "\"KHR_materials_ior\":{\"ior\":1.52") != NULL);
+    free(jcopy);
+    free(glb.buf);
+
+    bobc_doc_destroy(doc);
+    bobc_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_first_milestone_and_error_recovery();
     test_kernel_closed_and_glb_bounds();
@@ -827,6 +879,7 @@ int main(void) {
     test_lod_hierarchy_and_diagnostics();
     test_phase2_concave_crease_and_baking();
     test_phase3_animations_and_qem_lod();
+    test_phase4_khr_extensions_and_uvs();
     printf("ALL UNIT TESTS PASSED!\n");
     return 0;
 }

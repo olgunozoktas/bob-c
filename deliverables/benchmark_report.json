@@ -4,9 +4,9 @@
       "channel": "cold_cli",
       "warmup": 5,
       "runs": 30,
-      "median_ms": 5.594,
-      "p95_ms": 6.181,
-      "peak_rss_mb": 13.96,
+      "median_ms": 5.584,
+      "p95_ms": 8.079,
+      "peak_rss_mb": 13.95,
       "calls": 30,
       "bytes_transferred": 174240,
       "valid_rate_pct": 100.0
@@ -15,9 +15,9 @@
       "channel": "warm_batch_ndjson",
       "warmup": 5,
       "runs": 30,
-      "median_ms": 2.494,
-      "p95_ms": 3.052,
-      "peak_rss_mb": 3.89,
+      "median_ms": 2.739,
+      "p95_ms": 3.287,
+      "peak_rss_mb": 3.86,
       "calls": 30,
       "bytes_transferred": 167666,
       "valid_rate_pct": 100.0
@@ -26,51 +26,51 @@
       "channel": "persistent_mcp",
       "warmup": 5,
       "runs": 30,
-      "median_ms": 2.496,
-      "p95_ms": 2.634,
-      "peak_rss_mb": 3.79,
+      "median_ms": 2.697,
+      "p95_ms": 3.134,
+      "peak_rss_mb": 3.88,
       "calls": 30,
       "bytes_transferred": 171108,
       "valid_rate_pct": 100.0
     }
   ],
-  "speedup_batch_vs_cli": 2.24,
-  "speedup_mcp_vs_cli": 2.24,
+  "speedup_batch_vs_cli": 2.04,
+  "speedup_mcp_vs_cli": 2.07,
   "determinism_3x": {
     "tractor_photoreal.pipe": {
       "deterministic_3x": true,
       "parts": 17,
       "glb_nodes": 17,
       "glb_tris": 36312,
-      "glb_bytes": 1664332
+      "glb_bytes": 1665076
     },
     "tractor_game_realistic.pipe": {
       "deterministic_3x": true,
       "parts": 16,
       "glb_nodes": 16,
       "glb_tris": 8076,
-      "glb_bytes": 486516
+      "glb_bytes": 487176
     },
     "tractor_game_stylized.pipe": {
       "deterministic_3x": true,
       "parts": 6,
       "glb_nodes": 6,
       "glb_tris": 4608,
-      "glb_bytes": 216468
+      "glb_bytes": 216808
     },
     "desk_lamp.pipe": {
       "deterministic_3x": true,
       "parts": 8,
       "glb_nodes": 8,
       "glb_tris": 6642,
-      "glb_bytes": 253676
+      "glb_bytes": 253920
     },
     "robot_arm.pipe": {
       "deterministic_3x": true,
       "parts": 12,
       "glb_nodes": 12,
       "glb_tris": 4564,
-      "glb_bytes": 317692
+      "glb_bytes": 317932
     }
   }
 }

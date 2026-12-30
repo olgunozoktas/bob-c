@@ -386,6 +386,7 @@ static bobc_status_t export_glb(
 
     uint32_t bv_idx = 0, acc_idx = 0, tex_emitted = 0;
     uint32_t emitted = 0;
+    bool used_ext_clearcoat = false, used_ext_transmission = false, used_ext_ior = false;
     for (uint32_t ni = 0; ni < n_nodes; ++ni) {
         size_t i = nrecs[ni].part_idx;
         const bobc_mesh_t *m = scene->parts[i].mesh;
@@ -597,8 +598,13 @@ static bobc_status_t export_glb(
         float g = srgb_to_lin(m->mat.color[1]);
         float b = srgb_to_lin(m->mat.color[2]);
         float a = m->mat.color[3];
-        bool is_blend = (a < 0.999f || m->mat.transmission > 0.05f);
-        if (m->mat.transmission > 0.05f && a > 0.95f) a = 1.0f - m->mat.transmission * 0.72f;
+        bool has_cc = (m->mat.clearcoat > 0.01f && a > 0.01f);
+        bool has_tr = (m->mat.transmission > 0.05f && a > 0.01f);
+        bool has_ior = (has_tr && fabs((double)m->mat.ior - 1.5) > 0.005 && m->mat.ior >= 1.0f);
+        bool is_blend = (a < 0.999f);
+        if (has_cc) used_ext_clearcoat = true;
+        if (has_tr) used_ext_transmission = true;
+        if (has_ior) used_ext_ior = true;
         int32_t mat_tex_idx = -1;
         int32_t norm_tex_idx = -1;
         bool baked_albedo = false;
@@ -688,6 +694,29 @@ static bobc_status_t export_glb(
         }
         if (ok && is_blend) {
             ok = bobc_buf_append(&mats_json, ",\"alphaMode\":\"BLEND\"", 20);
+        }
+        if (ok && (has_cc || has_tr || has_ior)) {
+            bool ext_sep = false;
+            ok = bobc_buf_append(&mats_json, ",\"extensions\":{", 15);
+            if (ok && has_cc) {
+                float cc_r = (float)bobc_clamp(m->mat.roughness * 0.25f, 0.03, 0.25);
+                snprintf(tmp, sizeof(tmp), "\"KHR_materials_clearcoat\":{\"clearcoatFactor\":%.4g,\"clearcoatRoughnessFactor\":%.4g}",
+                         (double)bobc_clamp(m->mat.clearcoat, 0.0, 1.0), (double)cc_r);
+                ok = bobc_buf_append(&mats_json, tmp, strlen(tmp));
+                ext_sep = true;
+            }
+            if (ok && has_tr) {
+                snprintf(tmp, sizeof(tmp), "%s\"KHR_materials_transmission\":{\"transmissionFactor\":%.4g}",
+                         ext_sep ? "," : "", (double)bobc_clamp(m->mat.transmission, 0.0, 1.0));
+                ok = bobc_buf_append(&mats_json, tmp, strlen(tmp));
+                ext_sep = true;
+            }
+            if (ok && has_ior) {
+                snprintf(tmp, sizeof(tmp), "%s\"KHR_materials_ior\":{\"ior\":%.4g}",
+                         ext_sep ? "," : "", (double)m->mat.ior);
+                ok = bobc_buf_append(&mats_json, tmp, strlen(tmp));
+            }
+            if (ok) ok = bobc_buf_append(&mats_json, "}", 1);
         }
         if (ok) ok = bobc_buf_append(&mats_json, "}", 1);
         if (!ok) { st = BOBC_ERR_OOM; goto cleanup; }
@@ -978,6 +1007,23 @@ static bobc_status_t export_glb(
             !bobc_buf_append(&json, anims_json.data, anims_json.len)) {
             st = BOBC_ERR_OOM;
             goto cleanup;
+        }
+    }
+    if (used_ext_clearcoat || used_ext_transmission || used_ext_ior) {
+        bool sep = false;
+        if (!bobc_buf_append(&json, "],\"extensionsUsed\":[", 20)) { st = BOBC_ERR_OOM; goto cleanup; }
+        if (used_ext_clearcoat) {
+            if (!bobc_buf_append(&json, "\"KHR_materials_clearcoat\"", 25)) { st = BOBC_ERR_OOM; goto cleanup; }
+            sep = true;
+        }
+        if (used_ext_transmission) {
+            if (sep && !bobc_buf_append(&json, ",", 1)) { st = BOBC_ERR_OOM; goto cleanup; }
+            if (!bobc_buf_append(&json, "\"KHR_materials_transmission\"", 28)) { st = BOBC_ERR_OOM; goto cleanup; }
+            sep = true;
+        }
+        if (used_ext_ior) {
+            if (sep && !bobc_buf_append(&json, ",", 1)) { st = BOBC_ERR_OOM; goto cleanup; }
+            if (!bobc_buf_append(&json, "\"KHR_materials_ior\"", 19)) { st = BOBC_ERR_OOM; goto cleanup; }
         }
     }
 
