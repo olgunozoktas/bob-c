@@ -1284,6 +1284,463 @@ bobc_mesh_t *bobc_op_bisect(bobc_ctx_t *ctx, const bobc_mesh_t *m, bobc_v3 norma
     return res;
 }
 
+/* =========================================================================
+ * Crease- & Manifold-Preserving Garland-Heckbert QEM Edge-Collapse Simplifier
+ *   - Symmetric 4x4 plane quadrics + boundary/crease preservation penalties
+ *   - Exact Link Condition + normal-flip guard -> preserves watertightness (WT=ok)
+ *   - Zero reallocations in collapse loop, deterministic min-heap, WASM-safe
+ * ========================================================================= */
+
+typedef struct {
+    double q[10]; /* symmetric 4x4: [00,01,02,03, 11,12,13, 22,23, 33] */
+} qem_mat_t;
+
+typedef struct {
+    uint32_t u, v;
+    uint32_t ver_u, ver_v;
+    double cost;
+    bobc_v3 pos;
+} qem_edge_t;
+
+typedef struct {
+    uint32_t tri;
+    uint32_t next;
+} qem_tnode_t;
+
+static inline void qem_add_plane(qem_mat_t *m, double a, double b, double c, double d, double w) {
+    m->q[0] += w * a * a; m->q[1] += w * a * b; m->q[2] += w * a * c; m->q[3] += w * a * d;
+    m->q[4] += w * b * b; m->q[5] += w * b * c; m->q[6] += w * b * d;
+    m->q[7] += w * c * c; m->q[8] += w * c * d;
+    m->q[9] += w * d * d;
+}
+
+static inline qem_mat_t qem_sum(const qem_mat_t *a, const qem_mat_t *b) {
+    qem_mat_t r;
+    for (int i = 0; i < 10; ++i) r.q[i] = a->q[i] + b->q[i];
+    return r;
+}
+
+static inline double qem_eval(const qem_mat_t *m, bobc_v3 p) {
+    double x = p.x, y = p.y, z = p.z;
+    double err = m->q[0]*x*x + 2.0*m->q[1]*x*y + 2.0*m->q[2]*x*z + 2.0*m->q[3]*x
+               + m->q[4]*y*y + 2.0*m->q[5]*y*z + 2.0*m->q[6]*y
+               + m->q[7]*z*z + 2.0*m->q[8]*z + m->q[9];
+    return err < 0.0 ? 0.0 : err;
+}
+
+static double qem_solve_edge(const qem_mat_t *Q, bobc_v3 pu, bobc_v3 pv, bobc_v3 *out_p) {
+    /* Try exact 3x3 linear solve for optimal vertex placement */
+    double a00 = Q->q[0], a01 = Q->q[1], a02 = Q->q[2], b0 = -Q->q[3];
+    double a11 = Q->q[4], a12 = Q->q[5], b1 = -Q->q[6];
+    double a22 = Q->q[7], b2 = -Q->q[8];
+    double det = a00 * (a11 * a22 - a12 * a12)
+               - a01 * (a01 * a22 - a12 * a02)
+               + a02 * (a01 * a12 - a11 * a02);
+    double elen = v3_len(v3_sub(pv, pu));
+    bobc_v3 mid = v3_mul(v3_add(pu, pv), 0.5);
+    bobc_v3 best_p = mid;
+    double best_c = qem_eval(Q, mid);
+    double cu = qem_eval(Q, pu);
+    if (cu < best_c) { best_c = cu; best_p = pu; }
+    double cv = qem_eval(Q, pv);
+    if (cv < best_c) { best_c = cv; best_p = pv; }
+
+    if (fabs(det) > 1e-12) {
+        double dx = b0 * (a11 * a22 - a12 * a12)
+                  - a01 * (b1 * a22 - a12 * b2)
+                  + a02 * (b1 * a12 - a11 * b2);
+        double dy = a00 * (b1 * a22 - a12 * b2)
+                  - b0 * (a01 * a22 - a12 * a02)
+                  + a02 * (a01 * b2 - b1 * a02);
+        double dz = a00 * (a11 * b2 - b1 * a12)
+                  - a01 * (a01 * b2 - b1 * a02)
+                  + b0 * (a01 * a12 - a11 * a02);
+        bobc_v3 cand = v3(dx / det, dy / det, dz / det);
+        if (isfinite(cand.x) && isfinite(cand.y) && isfinite(cand.z) &&
+            v3_len(v3_sub(cand, mid)) <= (elen * 1.15 + 1e-9)) {
+            double cc = qem_eval(Q, cand);
+            if (cc <= best_c + 1e-15) {
+                best_c = cc;
+                best_p = cand;
+            }
+        }
+    }
+    *out_p = best_p;
+    return best_c;
+}
+
+static bool qem_heap_push(bobc_ctx_t *ctx, qem_edge_t **heap, uint32_t *len, uint32_t *cap, qem_edge_t item) {
+    if (*len == *cap) {
+        uint32_t ncap = (*cap > 0u) ? (*cap * 2u) : 256u;
+        qem_edge_t *nh = (qem_edge_t *)bobc_realloc(ctx, *heap, (size_t)(*cap) * sizeof(qem_edge_t), (size_t)ncap * sizeof(qem_edge_t));
+        if (!nh) return false;
+        *heap = nh;
+        *cap = ncap;
+    }
+    uint32_t i = (*len)++;
+    (*heap)[i] = item;
+    while (i > 0u) {
+        uint32_t p = (i - 1u) >> 1u;
+        if ((*heap)[p].cost <= (*heap)[i].cost) break;
+        qem_edge_t tmp = (*heap)[p]; (*heap)[p] = (*heap)[i]; (*heap)[i] = tmp;
+        i = p;
+    }
+    return true;
+}
+
+static qem_edge_t qem_heap_pop(qem_edge_t *heap, uint32_t *len) {
+    qem_edge_t top = heap[0];
+    uint32_t n = --(*len);
+    if (n > 0u) {
+        heap[0] = heap[n];
+        uint32_t i = 0u;
+        for (;;) {
+            uint32_t l = (i << 1u) + 1u, r = l + 1u, sm = i;
+            if (l < n && heap[l].cost < heap[sm].cost) sm = l;
+            if (r < n && heap[r].cost < heap[sm].cost) sm = r;
+            if (sm == i) break;
+            qem_edge_t tmp = heap[i]; heap[i] = heap[sm]; heap[sm] = tmp;
+            i = sm;
+        }
+    }
+    return top;
+}
+
+static bobc_mesh_t *decimate_qem_component(bobc_ctx_t *ctx, const bobc_mesh_t *comp, uint32_t goal_tris) {
+    if (!comp || comp->tri_count <= goal_tris || comp->tri_count <= 12u) return bobc_mesh_clone(comp);
+    bobc_mesh_t *work = bobc_mesh_clone(comp);
+    if (!work) return NULL;
+    bobc_mesh_update_bbox(work);
+    double dx = work->bbox_max[0] - work->bbox_min[0];
+    double dy = work->bbox_max[1] - work->bbox_min[1];
+    double dz = work->bbox_max[2] - work->bbox_min[2];
+    double diag = sqrt(dx*dx + dy*dy + dz*dz);
+    if (diag < 1e-9) return work;
+    /* Ensure watertight vertex sharing before computing incident quadrics */
+    bobc_mesh_weld(work, diag * 1e-6);
+
+    uint32_t vc = work->vert_count, tc = work->tri_count;
+    if (vc < 6u || tc <= goal_tris || tc <= 12u) return work;
+
+    qem_mat_t *Q = (qem_mat_t *)bobc_calloc(ctx, vc, sizeof(qem_mat_t));
+    uint32_t *v_head = (uint32_t *)bobc_alloc(ctx, vc * sizeof(uint32_t));
+    uint32_t *v_ver = (uint32_t *)bobc_calloc(ctx, vc, sizeof(uint32_t));
+    uint8_t *v_dead = (uint8_t *)bobc_calloc(ctx, vc, sizeof(uint8_t));
+    uint8_t *v_bdy = (uint8_t *)bobc_calloc(ctx, vc, sizeof(uint8_t));
+    uint8_t *t_dead = (uint8_t *)bobc_calloc(ctx, tc, sizeof(uint8_t));
+    qem_tnode_t *tnodes = (qem_tnode_t *)bobc_alloc(ctx, (size_t)tc * 3u * sizeof(qem_tnode_t));
+
+    /* Undirected edge hash table for initial boundary/crease detection & edge seeding */
+    uint32_t hcap = 64u;
+    while (hcap < tc * 4u) hcap <<= 1u;
+    uint32_t hmask = hcap - 1u;
+    typedef struct { uint64_t key; uint32_t t0, t1; uint8_t cnt; } qem_eh_t;
+    qem_eh_t *eh = (qem_eh_t *)bobc_calloc(ctx, hcap, sizeof(qem_eh_t));
+
+    qem_edge_t *heap = NULL;
+    uint32_t hlen = 0u, hcap_q = 0u;
+    bobc_mesh_t *out = NULL;
+
+    if (!Q || !v_head || !v_ver || !v_dead || !v_bdy || !t_dead || !tnodes || !eh) goto cleanup;
+    for (uint32_t v = 0; v < vc; ++v) v_head[v] = UINT32_MAX;
+
+    /* 1. Accumulate area-weighted face plane quadrics & build vertex->tri linked lists + edge table */
+    for (uint32_t t = 0; t < tc; ++t) {
+        uint32_t vs[3] = { work->i0[t], work->i1[t], work->i2[t] };
+        if (vs[0] == vs[1] || vs[1] == vs[2] || vs[2] == vs[0]) { t_dead[t] = 1u; continue; }
+        bobc_v3 p0 = v3(work->vx[vs[0]], work->vy[vs[0]], work->vz[vs[0]]);
+        bobc_v3 p1 = v3(work->vx[vs[1]], work->vy[vs[1]], work->vz[vs[1]]);
+        bobc_v3 p2 = v3(work->vx[vs[2]], work->vy[vs[2]], work->vz[vs[2]]);
+        bobc_v3 cr = v3_cross(v3_sub(p1, p0), v3_sub(p2, p0));
+        double dbl_area = v3_len(cr);
+        bool has_plane = (dbl_area >= 1e-18);
+        bobc_v3 n = has_plane ? v3_mul(cr, 1.0 / dbl_area) : v3(0.0, 0.0, 0.0);
+        double d = has_plane ? -v3_dot(n, p0) : 0.0;
+        double w = 0.5 * dbl_area;
+        for (int k = 0; k < 3; ++k) {
+            if (has_plane) qem_add_plane(&Q[vs[k]], n.x, n.y, n.z, d, w);
+            uint32_t nid = t * 3u + (uint32_t)k;
+            tnodes[nid].tri = t;
+            tnodes[nid].next = v_head[vs[k]];
+            v_head[vs[k]] = nid;
+
+            uint32_t a = vs[k], b = vs[(k + 1) % 3];
+            uint32_t lo = a < b ? a : b, hi = a < b ? b : a;
+            uint64_t ek = bobc_edge_pack(lo, hi);
+            uint32_t s = (uint32_t)((ek * 0x9e3779b97f4a7c15ULL >> 32) & hmask);
+            while (eh[s].cnt > 0u && eh[s].key != ek) s = (s + 1u) & hmask;
+            if (eh[s].cnt == 0u) { eh[s].key = ek; eh[s].t0 = t; eh[s].cnt = 1u; }
+            else if (eh[s].cnt == 1u) { eh[s].t1 = t; eh[s].cnt = 2u; }
+            else { eh[s].cnt = 3u; }
+        }
+    }
+
+    /* 2. Add boundary & sharp-crease penalty planes so mechanical silhouettes stay crisp */
+    double bdy_w = diag * diag * 0.25;
+    for (uint32_t s = 0; s < hcap; ++s) {
+        if (eh[s].cnt == 0u) continue;
+        uint32_t u = (uint32_t)(eh[s].key >> 32);
+        uint32_t v = (uint32_t)(eh[s].key & 0xFFFFFFFFULL);
+        bobc_v3 pu = v3(work->vx[u], work->vy[u], work->vz[u]);
+        bobc_v3 pv = v3(work->vx[v], work->vy[v], work->vz[v]);
+        bobc_v3 ed = v3_sub(pv, pu);
+        double el = v3_len(ed);
+        if (eh[s].cnt == 1u) {
+            v_bdy[u] = 1u; v_bdy[v] = 1u;
+            uint32_t t = eh[s].t0;
+            bobc_v3 pa = v3(work->vx[work->i0[t]], work->vy[work->i0[t]], work->vz[work->i0[t]]);
+            bobc_v3 pb = v3(work->vx[work->i1[t]], work->vy[work->i1[t]], work->vz[work->i1[t]]);
+            bobc_v3 pc = v3(work->vx[work->i2[t]], work->vy[work->i2[t]], work->vz[work->i2[t]]);
+            bobc_v3 fn = v3_norm(v3_cross(v3_sub(pb, pa), v3_sub(pc, pa)));
+            bobc_v3 bn = v3_norm(v3_cross(ed, fn));
+            double bd = -v3_dot(bn, pu);
+            qem_add_plane(&Q[u], bn.x, bn.y, bn.z, bd, bdy_w);
+            qem_add_plane(&Q[v], bn.x, bn.y, bn.z, bd, bdy_w);
+        } else if (eh[s].cnt == 2u && el > 1e-12) {
+            uint32_t t0 = eh[s].t0, t1 = eh[s].t1;
+            bobc_v3 n0 = v3_norm(v3_cross(
+                v3_sub(v3(work->vx[work->i1[t0]], work->vy[work->i1[t0]], work->vz[work->i1[t0]]),
+                       v3(work->vx[work->i0[t0]], work->vy[work->i0[t0]], work->vz[work->i0[t0]])),
+                v3_sub(v3(work->vx[work->i2[t0]], work->vy[work->i2[t0]], work->vz[work->i2[t0]]),
+                       v3(work->vx[work->i0[t0]], work->vy[work->i0[t0]], work->vz[work->i0[t0]]))));
+            bobc_v3 n1 = v3_norm(v3_cross(
+                v3_sub(v3(work->vx[work->i1[t1]], work->vy[work->i1[t1]], work->vz[work->i1[t1]]),
+                       v3(work->vx[work->i0[t1]], work->vy[work->i0[t1]], work->vz[work->i0[t1]])),
+                v3_sub(v3(work->vx[work->i2[t1]], work->vy[work->i2[t1]], work->vz[work->i2[t1]]),
+                       v3(work->vx[work->i0[t1]], work->vy[work->i0[t1]], work->vz[work->i0[t1]]))));
+            double dp = v3_dot(n0, n1);
+            if (dp < 0.707) { /* > 45 deg mechanical crease */
+                bobc_v3 avg_n = v3_norm(v3_add(n0, n1));
+                bobc_v3 cn = v3_norm(v3_cross(ed, avg_n));
+                double cd = -v3_dot(cn, pu);
+                double cw = (1.0 - dp) * el * el * 0.5;
+                qem_add_plane(&Q[u], cn.x, cn.y, cn.z, cd, cw);
+                qem_add_plane(&Q[v], cn.x, cn.y, cn.z, cd, cw);
+            }
+        }
+    }
+
+    /* 3. Seed min-heap with all initial unique edges */
+    for (uint32_t s = 0; s < hcap; ++s) {
+        if (eh[s].cnt == 0u || eh[s].cnt > 2u) continue;
+        uint32_t u = (uint32_t)(eh[s].key >> 32);
+        uint32_t v = (uint32_t)(eh[s].key & 0xFFFFFFFFULL);
+        qem_mat_t qs = qem_sum(&Q[u], &Q[v]);
+        bobc_v3 pos;
+        double cost = qem_solve_edge(&qs, v3(work->vx[u], work->vy[u], work->vz[u]),
+                                     v3(work->vx[v], work->vy[v], work->vz[v]), &pos);
+        qem_edge_t e = { u, v, 0u, 0u, cost, pos };
+        if (!qem_heap_push(ctx, &heap, &hlen, &hcap_q, e)) goto cleanup;
+    }
+
+    uint32_t alive_tris = 0u;
+    for (uint32_t t = 0; t < tc; ++t) if (!t_dead[t]) alive_tris++;
+
+    /* 4. Iterative minimum-quadric-error edge collapse with strict Link Condition & flip guard */
+    while (alive_tris > goal_tris && hlen > 0u) {
+        qem_edge_t e = qem_heap_pop(heap, &hlen);
+        uint32_t u = e.u, v = e.v;
+        if (u == v || v_dead[u] || v_dead[v]) continue;
+        if (e.ver_u != v_ver[u] || e.ver_v != v_ver[v]) continue;
+
+        /* Collect live 1-ring neighbors of u and v + count shared triangles */
+        uint32_t nbu[64], nbv[64];
+        uint32_t nu = 0u, nv = 0u, shared_tris = 0u;
+        bool hub_overflow = false;
+        for (uint32_t nid = v_head[u]; nid != UINT32_MAX; nid = tnodes[nid].next) {
+            uint32_t t = tnodes[nid].tri;
+            if (t_dead[t]) continue;
+            uint32_t vs[3] = { work->i0[t], work->i1[t], work->i2[t] };
+            bool has_v = false;
+            for (int k = 0; k < 3; ++k) {
+                if (vs[k] == v) has_v = true;
+                if (vs[k] != u) {
+                    bool seen = false;
+                    for (uint32_t j = 0; j < nu; ++j) if (nbu[j] == vs[k]) { seen = true; break; }
+                    if (!seen) {
+                        if (nu < 64u) nbu[nu++] = vs[k];
+                        else { hub_overflow = true; break; }
+                    }
+                }
+            }
+            if (has_v) shared_tris++;
+            if (hub_overflow) break;
+        }
+        if (hub_overflow || shared_tris == 0u || shared_tris > 2u) continue;
+        if (v_bdy[u] && v_bdy[v] && shared_tris == 2u) continue; /* Avoid pinching two boundary loops */
+
+        for (uint32_t nid = v_head[v]; nid != UINT32_MAX; nid = tnodes[nid].next) {
+            uint32_t t = tnodes[nid].tri;
+            if (t_dead[t]) continue;
+            uint32_t vs[3] = { work->i0[t], work->i1[t], work->i2[t] };
+            for (int k = 0; k < 3; ++k) {
+                if (vs[k] != v) {
+                    bool seen = false;
+                    for (uint32_t j = 0; j < nv; ++j) if (nbv[j] == vs[k]) { seen = true; break; }
+                    if (!seen) {
+                        if (nv < 64u) nbv[nv++] = vs[k];
+                        else { hub_overflow = true; break; }
+                    }
+                }
+            }
+            if (hub_overflow) break;
+        }
+        if (hub_overflow) continue;
+
+        /* Strict Link Condition: common neighbors of u and v MUST equal shared_tris (2 for interior, 1 for boundary) */
+        uint32_t common = 0u;
+        for (uint32_t i = 0; i < nu; ++i) {
+            if (nbu[i] == v) continue;
+            for (uint32_t j = 0; j < nv; ++j) {
+                if (nbu[i] == nbv[j]) { common++; break; }
+            }
+        }
+        if (common != shared_tris) continue;
+        if (alive_tris <= shared_tris + 4u) break;
+
+        /* Normal inversion & foldover guard on all surviving incident triangles of u and v */
+        bool flip = false;
+        uint32_t ends[2] = { u, v };
+        for (int ei = 0; ei < 2 && !flip; ++ei) {
+            uint32_t wv = ends[ei];
+            for (uint32_t nid = v_head[wv]; nid != UINT32_MAX; nid = tnodes[nid].next) {
+                uint32_t t = tnodes[nid].tri;
+                if (t_dead[t]) continue;
+                uint32_t a = work->i0[t], b = work->i1[t], c = work->i2[t];
+                if ((a == u || b == u || c == u) && (a == v || b == v || c == v)) continue;
+                bobc_v3 pa = v3(work->vx[a], work->vy[a], work->vz[a]);
+                bobc_v3 pb = v3(work->vx[b], work->vy[b], work->vz[b]);
+                bobc_v3 pc = v3(work->vx[c], work->vy[c], work->vz[c]);
+                bobc_v3 n_old = v3_cross(v3_sub(pb, pa), v3_sub(pc, pa));
+                double l_old = v3_len(n_old);
+                if (l_old < 1e-18) continue;
+                bobc_v3 na = (a == wv) ? e.pos : pa;
+                bobc_v3 nb = (b == wv) ? e.pos : pb;
+                bobc_v3 nc = (c == wv) ? e.pos : pc;
+                bobc_v3 n_new = v3_cross(v3_sub(nb, na), v3_sub(nc, na));
+                double l_new = v3_len(n_new);
+                if (l_new < 1e-14 || v3_dot(n_old, n_new) < 0.25 * l_old * l_new) {
+                    flip = true;
+                    break;
+                }
+            }
+        }
+        if (flip) continue;
+
+        /* Commit edge collapse: v -> u at optimal position e.pos */
+        work->vx[u] = e.pos.x;
+        work->vy[u] = e.pos.y;
+        work->vz[u] = e.pos.z;
+        Q[u] = qem_sum(&Q[u], &Q[v]);
+        v_dead[v] = 1u;
+        if (v_bdy[v]) v_bdy[u] = 1u;
+        v_ver[u]++;
+        v_ver[v]++;
+
+        /* Splice v's live triangles onto u, removing collapsed triangles */
+        uint32_t cur = v_head[v];
+        v_head[v] = UINT32_MAX;
+        while (cur != UINT32_MAX) {
+            uint32_t nxt = tnodes[cur].next;
+            uint32_t t = tnodes[cur].tri;
+            if (!t_dead[t]) {
+                if (work->i0[t] == v) work->i0[t] = u;
+                if (work->i1[t] == v) work->i1[t] = u;
+                if (work->i2[t] == v) work->i2[t] = u;
+                if (work->i0[t] == work->i1[t] || work->i1[t] == work->i2[t] || work->i2[t] == work->i0[t]) {
+                    t_dead[t] = 1u;
+                    if (alive_tris > 0u) alive_tris--;
+                } else {
+                    tnodes[cur].next = v_head[u];
+                    v_head[u] = cur;
+                }
+            }
+            cur = nxt;
+        }
+
+        /* Prune dead entries from u's list and collect unique neighbors to re-enqueue */
+        uint32_t nbs[128];
+        uint32_t nbc = 0u;
+        uint32_t *pp = &v_head[u];
+        while (*pp != UINT32_MAX) {
+            uint32_t idx = *pp;
+            uint32_t t = tnodes[idx].tri;
+            if (t_dead[t]) {
+                *pp = tnodes[idx].next;
+            } else {
+                uint32_t vs[3] = { work->i0[t], work->i1[t], work->i2[t] };
+                for (int k = 0; k < 3; ++k) {
+                    if (vs[k] != u && !v_dead[vs[k]]) {
+                        bool seen = false;
+                        for (uint32_t j = 0; j < nbc; ++j) if (nbs[j] == vs[k]) { seen = true; break; }
+                        if (!seen && nbc < 128u) nbs[nbc++] = vs[k];
+                    }
+                }
+                pp = &tnodes[idx].next;
+            }
+        }
+
+        bobc_v3 pu_new = v3(work->vx[u], work->vy[u], work->vz[u]);
+        for (uint32_t j = 0; j < nbc; ++j) {
+            uint32_t w = nbs[j];
+            qem_mat_t qs = qem_sum(&Q[u], &Q[w]);
+            bobc_v3 pos;
+            double cost = qem_solve_edge(&qs, pu_new, v3(work->vx[w], work->vy[w], work->vz[w]), &pos);
+            qem_edge_t ne = { u, w, v_ver[u], v_ver[w], cost, pos };
+            if (!qem_heap_push(ctx, &heap, &hlen, &hcap_q, ne)) break;
+        }
+    }
+
+    /* 5. Compact surviving vertices and triangles into clean bobc_mesh_t */
+    out = bobc_mesh_new(ctx, vc, alive_tris > 0u ? alive_tris : 4u);
+    uint32_t *vmap = (uint32_t *)bobc_alloc(ctx, vc * sizeof(uint32_t));
+    if (out && vmap) {
+        out->mat = comp->mat;
+        if (out->mat.tex) bobc_texture_retain(out->mat.tex);
+        if (out->mat.bump_tex) bobc_texture_retain(out->mat.bump_tex);
+        out->smooth_shading = comp->smooth_shading;
+        out->smooth_angle_deg = comp->smooth_angle_deg;
+        memcpy(out->group_path, comp->group_path, sizeof(out->group_path));
+        memcpy(out->node_parent, comp->node_parent, sizeof(out->node_parent));
+        out->pivot_mode = comp->pivot_mode;
+        memcpy(out->custom_pivot, comp->custom_pivot, sizeof(out->custom_pivot));
+        memcpy(out->node_rot_deg, comp->node_rot_deg, sizeof(out->node_rot_deg));
+        out->has_custom_pivot = comp->has_custom_pivot;
+        out->is_anchor = comp->is_anchor;
+
+        for (uint32_t v = 0; v < vc; ++v) vmap[v] = UINT32_MAX;
+        for (uint32_t t = 0; t < tc; ++t) {
+            if (t_dead[t]) continue;
+            uint32_t a = work->i0[t], b = work->i1[t], c = work->i2[t];
+            if (a == b || b == c || c == a) continue;
+            uint32_t vs[3] = { a, b, c }, nv_ids[3];
+            for (int k = 0; k < 3; ++k) {
+                uint32_t ov = vs[k];
+                if (vmap[ov] == UINT32_MAX) {
+                    vmap[ov] = bobc_mesh_add_vert(out, work->vx[ov], work->vy[ov], work->vz[ov]);
+                }
+                nv_ids[k] = vmap[ov];
+            }
+            bobc_mesh_add_tri(out, nv_ids[0], nv_ids[1], nv_ids[2], work->face_tag[t]);
+        }
+        bobc_mesh_update_bbox(out);
+    }
+    if (vmap) bobc_free(ctx, vmap, vc * sizeof(uint32_t));
+
+cleanup:
+    if (heap) bobc_free(ctx, heap, (size_t)hcap_q * sizeof(qem_edge_t));
+    if (eh) bobc_free(ctx, eh, (size_t)hcap * sizeof(qem_eh_t));
+    if (tnodes) bobc_free(ctx, tnodes, (size_t)tc * 3u * sizeof(qem_tnode_t));
+    if (t_dead) bobc_free(ctx, t_dead, tc);
+    if (v_bdy) bobc_free(ctx, v_bdy, vc);
+    if (v_dead) bobc_free(ctx, v_dead, vc);
+    if (v_ver) bobc_free(ctx, v_ver, vc * sizeof(uint32_t));
+    if (v_head) bobc_free(ctx, v_head, vc * sizeof(uint32_t));
+    if (Q) bobc_free(ctx, Q, vc * sizeof(qem_mat_t));
+    bobc_mesh_release(work);
+    return out ? out : bobc_mesh_clone(comp);
+}
+
 static bobc_mesh_t *decimate_single_component(bobc_ctx_t *ctx, const bobc_mesh_t *comp, double ratio, uint32_t target_faces) {
     if (!comp || comp->tri_count <= 12u) return bobc_mesh_clone(comp);
     bobc_mesh_t *best = bobc_mesh_clone(comp);
@@ -1299,52 +1756,79 @@ static bobc_mesh_t *decimate_single_component(bobc_ctx_t *ctx, const bobc_mesh_t
     double diag = sqrt(orig_ext[0]*orig_ext[0] + orig_ext[1]*orig_ext[1] + orig_ext[2]*orig_ext[2]);
     if (diag < 1e-9) return best;
 
-    /* Cap clustering tolerance to protect thin slabs/roofs/posts from flattening to 0 thickness */
-    double min_ext = diag;
-    for (int k = 0; k < 3; ++k) {
-        if (orig_ext[k] > 1e-5 && orig_ext[k] < min_ext) min_ext = orig_ext[k];
-    }
-    double max_safe_tol = min_ext * 0.42;
-    if (max_safe_tol > diag * 0.24) max_safe_tol = diag * 0.24;
-
     double orig_vol = fabs(bobc_query_volume(best));
     uint32_t goal = target_faces > 0u
         ? target_faces
         : (uint32_t)((double)best->tri_count * bobc_clamp(ratio, 0.05, 0.99));
     if (goal < 12u) goal = 12u;
 
-    /* Progressive vertex clustering with strict snapshot rollback on geometric collapse */
-    double tol = diag * 0.005;
-    for (int iter = 0; iter < 18 && best->tri_count > goal && tol <= max_safe_tol; ++iter) {
-        bobc_mesh_t *cand = bobc_mesh_clone(best);
-        if (!cand) break;
-        bobc_mesh_weld(cand, tol);
-        bobc_mesh_update_bbox(cand);
-
-        bool valid = (cand->tri_count >= 12u && cand->vert_count >= 6u);
-        if (valid) {
-            for (int k = 0; k < 3; ++k) {
-                if (orig_ext[k] > 1e-5) {
-                    double ce = cand->bbox_max[k] - cand->bbox_min[k];
-                    if (ce < orig_ext[k] * 0.72) { valid = false; break; }
-                }
+    /* Pass 1 (Primary): Crease- & manifold-preserving Garland-Heckbert QEM edge collapse */
+    bobc_mesh_t *qem = decimate_qem_component(ctx, best, goal);
+    if (qem && qem->tri_count >= 12u && qem->tri_count < best->tri_count && qem->vert_count >= 6u) {
+        bobc_mesh_update_bbox(qem);
+        bool valid = true;
+        for (int k = 0; k < 3; ++k) {
+            if (orig_ext[k] > 1e-5) {
+                double ce = qem->bbox_max[k] - qem->bbox_min[k];
+                if (ce < orig_ext[k] * 0.72) { valid = false; break; }
             }
         }
         if (valid && orig_vol > 1e-10) {
-            double cvol = fabs(bobc_query_volume(cand));
+            double cvol = fabs(bobc_query_volume(qem));
             if (cvol < orig_vol * 0.55) valid = false;
         }
         if (valid) {
             bobc_mesh_release(best);
-            best = cand;
+            best = qem;
         } else {
-            bobc_mesh_release(cand);
-            break;
+            bobc_mesh_release(qem);
         }
-        tol *= 1.28;
+    } else if (qem) {
+        bobc_mesh_release(qem);
     }
+
+    /* Pass 2 (Fallback for non-manifold/open components if QEM did not reach target) */
+    if (best->tri_count > (uint32_t)((double)goal * 1.15)) {
+        double min_ext = diag;
+        for (int k = 0; k < 3; ++k) {
+            if (orig_ext[k] > 1e-5 && orig_ext[k] < min_ext) min_ext = orig_ext[k];
+        }
+        double max_safe_tol = min_ext * 0.42;
+        if (max_safe_tol > diag * 0.24) max_safe_tol = diag * 0.24;
+
+        double tol = diag * 0.005;
+        for (int iter = 0; iter < 18 && best->tri_count > goal && tol <= max_safe_tol; ++iter) {
+            bobc_mesh_t *cand = bobc_mesh_clone(best);
+            if (!cand) break;
+            bobc_mesh_weld(cand, tol);
+            bobc_mesh_update_bbox(cand);
+
+            bool valid = (cand->tri_count >= 12u && cand->vert_count >= 6u);
+            if (valid) {
+                for (int k = 0; k < 3; ++k) {
+                    if (orig_ext[k] > 1e-5) {
+                        double ce = cand->bbox_max[k] - cand->bbox_min[k];
+                        if (ce < orig_ext[k] * 0.72) { valid = false; break; }
+                    }
+                }
+            }
+            if (valid && orig_vol > 1e-10) {
+                double cvol = fabs(bobc_query_volume(cand));
+                if (cvol < orig_vol * 0.55) valid = false;
+            }
+            if (valid) {
+                bobc_mesh_release(best);
+                best = cand;
+            } else {
+                bobc_mesh_release(cand);
+                break;
+            }
+            tol *= 1.28;
+        }
+    }
+
     bobc_mesh_update_bbox(best);
-    /* Preserve exact outer silhouette & ground contact (prevent vertex-weld radial shrinkage) */
+    /* Preserve exact outer silhouette & ground contact (prevent radial shrinkage) */
     if (best->tri_count < comp->tri_count && best->vert_count > 0u) {
         for (int k = 0; k < 3; ++k) {
             double ce = best->bbox_max[k] - best->bbox_min[k];

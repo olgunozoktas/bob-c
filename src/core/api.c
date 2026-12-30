@@ -32,6 +32,12 @@ void bobc_scene_destroy(bobc_scene_t *s) {
     if (s->parts) bobc_free(ctx, s->parts, s->part_cap * sizeof(bobc_scene_part_t));
     if (s->lights) bobc_free(ctx, s->lights, s->light_cap * sizeof(bobc_light_t));
     if (s->drops) bobc_free(ctx, s->drops, s->drop_cap * sizeof(bobc_drop_spec_t));
+    for (size_t i = 0; i < s->anim_track_count; ++i) {
+        bobc_anim_track_t *tr = &s->anim_tracks[i];
+        if (tr->times) bobc_free(ctx, tr->times, (size_t)tr->count * sizeof(float));
+        if (tr->vals) bobc_free(ctx, tr->vals, (size_t)tr->count * 3u * sizeof(double));
+    }
+    if (s->anim_tracks) bobc_free(ctx, s->anim_tracks, s->anim_track_cap * sizeof(bobc_anim_track_t));
     for (size_t i = 0; i < s->warning_count; ++i) {
         bobc_free(ctx, s->warnings[i], strlen(s->warnings[i]) + 1);
     }
@@ -41,6 +47,58 @@ void bobc_scene_destroy(bobc_scene_t *s) {
     }
     if (s->logs) bobc_free(ctx, s->logs, s->log_count * sizeof(char *));
     bobc_free(ctx, s, sizeof(bobc_scene_t));
+}
+
+bool bobc_scene_add_anim_track(
+    bobc_scene_t *s, const char *clip, const char *target, bobc_anim_path_t path,
+    const float *times, const double *vals3, uint32_t count, bool relative)
+{
+    if (!s || !target || !target[0] || !times || !vals3 || count < 2u) return false;
+    if (s->anim_track_count == s->anim_track_cap) {
+        size_t ncap = s->anim_track_cap ? s->anim_track_cap * 2u : 8u;
+        bobc_anim_track_t *nt = (bobc_anim_track_t *)bobc_realloc(
+            s->ctx, s->anim_tracks, s->anim_track_cap * sizeof(bobc_anim_track_t), ncap * sizeof(bobc_anim_track_t));
+        if (!nt) return false;
+        s->anim_tracks = nt;
+        s->anim_track_cap = ncap;
+    }
+    float *ts = (float *)bobc_alloc(s->ctx, (size_t)count * sizeof(float));
+    double *vs = (double *)bobc_alloc(s->ctx, (size_t)count * 3u * sizeof(double));
+    if (!ts || !vs) {
+        if (ts) bobc_free(s->ctx, ts, (size_t)count * sizeof(float));
+        if (vs) bobc_free(s->ctx, vs, (size_t)count * 3u * sizeof(double));
+        return false;
+    }
+    memcpy(ts, times, (size_t)count * sizeof(float));
+    memcpy(vs, vals3, (size_t)count * 3u * sizeof(double));
+    /* Sort keyframes by time and enforce strict monotonicity for glTF 2.0 spec compliance */
+    for (uint32_t i = 1u; i < count; ++i) {
+        float kt = ts[i];
+        double kv[3] = { vs[i*3u+0], vs[i*3u+1], vs[i*3u+2] };
+        uint32_t j = i;
+        while (j > 0u && ts[j - 1u] > kt) {
+            ts[j] = ts[j - 1u];
+            vs[j*3u+0] = vs[(j-1u)*3u+0];
+            vs[j*3u+1] = vs[(j-1u)*3u+1];
+            vs[j*3u+2] = vs[(j-1u)*3u+2];
+            j--;
+        }
+        ts[j] = kt;
+        vs[j*3u+0] = kv[0]; vs[j*3u+1] = kv[1]; vs[j*3u+2] = kv[2];
+    }
+    for (uint32_t i = 1u; i < count; ++i) {
+        if (ts[i] <= ts[i - 1u]) ts[i] = ts[i - 1u] + 1e-4f;
+    }
+    bobc_anim_track_t *tr = &s->anim_tracks[s->anim_track_count++];
+    memset(tr, 0, sizeof(*tr));
+    snprintf(tr->clip, sizeof(tr->clip), "%s", (clip && clip[0]) ? clip : "default");
+    snprintf(tr->target, sizeof(tr->target), "%s", target);
+    tr->path = path;
+    tr->times = ts;
+    tr->vals = vs;
+    tr->count = count;
+    tr->relative = relative;
+    return true;
 }
 
 bool bobc_scene_add_drop(bobc_scene_t *s, const bobc_drop_spec_t *spec) {

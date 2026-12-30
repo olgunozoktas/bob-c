@@ -854,6 +854,60 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
     if (strcmp(name, "clips") == 0) {
         return val_none();
     }
+    if (strcmp(name, "anim_track") == 0 || strcmp(name, "keyframe_track") == 0) {
+        const val_t *tv = arg_get(&eff, 0, "target", "node");
+        if (!tv || tv->kind != VAL_STR || !tv->u.str || !tv->u.str[0]) return val_none();
+        const val_t *cv = arg_kw(&eff, "clip", "name");
+        const char *clip = (cv && cv->kind == VAL_STR && cv->u.str && cv->u.str[0]) ? cv->u.str : "default";
+        const val_t *absv = arg_kw(&eff, "abs", "absolute");
+        bool relative = !(absv && val_truthy(absv));
+
+        const val_t *ch_vals[3] = {
+            arg_kw(&eff, "pos", "translation"),
+            arg_kw(&eff, "rot", "rotation"),
+            arg_kw(&eff, "scale", NULL)
+        };
+        const bobc_anim_path_t ch_paths[3] = {
+            BOBC_ANIM_PATH_TRANSLATION, BOBC_ANIM_PATH_ROTATION, BOBC_ANIM_PATH_SCALE
+        };
+        for (int ch = 0; ch < 3; ++ch) {
+            const val_t *lst = ch_vals[ch];
+            if (!lst || lst->kind != VAL_LIST || lst->u.list.count < 2u) continue;
+            uint32_t kc = (uint32_t)lst->u.list.count;
+            float *ts = (float *)bobc_alloc(ev->ctx, (size_t)kc * sizeof(float));
+            double *vs = (double *)bobc_alloc(ev->ctx, (size_t)kc * 3u * sizeof(double));
+            if (ts && vs) {
+                uint32_t valid_n = 0u;
+                for (uint32_t k = 0; k < kc; ++k) {
+                    const val_t *item = &lst->u.list.items[k];
+                    if (item->kind != VAL_LIST || item->u.list.count < 2u) continue;
+                    double t_sec = val_as_num(&item->u.list.items[0], 0.0);
+                    bobc_v3 vec = (ch == 2) ? v3(1.0, 1.0, 1.0) : v3(0.0, 0.0, 0.0);
+                    if (item->u.list.count == 2u) {
+                        if (!val_as_v3(&item->u.list.items[1], &vec)) {
+                            double s = val_as_num(&item->u.list.items[1], (ch == 2) ? 1.0 : 0.0);
+                            vec = v3(s, s, s);
+                        }
+                    } else if (item->u.list.count >= 4u) {
+                        vec.x = val_as_num(&item->u.list.items[1], 0.0);
+                        vec.y = val_as_num(&item->u.list.items[2], 0.0);
+                        vec.z = val_as_num(&item->u.list.items[3], 0.0);
+                    }
+                    ts[valid_n] = (float)(t_sec < 0.0 ? 0.0 : t_sec);
+                    vs[valid_n * 3u + 0u] = vec.x;
+                    vs[valid_n * 3u + 1u] = vec.y;
+                    vs[valid_n * 3u + 2u] = vec.z;
+                    valid_n++;
+                }
+                if (valid_n >= 2u) {
+                    bobc_scene_add_anim_track(ev->scene, clip, tv->u.str, ch_paths[ch], ts, vs, valid_n, relative);
+                }
+            }
+            if (ts) bobc_free(ev->ctx, ts, (size_t)kc * sizeof(float));
+            if (vs) bobc_free(ev->ctx, vs, (size_t)kc * 3u * sizeof(double));
+        }
+        return val_none();
+    }
     if (strcmp(name, "ground") == 0) {
         bobc_material_default(&ev->scene->ground_mat);
         const val_t *pv = arg_get(&eff, 0, "name", NULL);

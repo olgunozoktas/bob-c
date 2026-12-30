@@ -547,6 +547,22 @@ typedef struct bobc_drop_spec {
     bool has_floor;
 } bobc_drop_spec_t;
 
+typedef enum {
+    BOBC_ANIM_PATH_TRANSLATION = 0,
+    BOBC_ANIM_PATH_ROTATION    = 1,
+    BOBC_ANIM_PATH_SCALE       = 2
+} bobc_anim_path_t;
+
+typedef struct bobc_anim_track {
+    char clip[64];
+    char target[128];
+    bobc_anim_path_t path;
+    float *times;
+    double *vals;    /* count * 3 doubles in Bob-C Z-up coords / deg / scale */
+    uint32_t count;
+    bool relative;
+} bobc_anim_track_t;
+
 struct bobc_scene {
     bobc_ctx_t *ctx;
     uint64_t revision;
@@ -566,6 +582,10 @@ struct bobc_scene {
     bobc_drop_spec_t *drops;
     size_t drop_count;
     size_t drop_cap;
+
+    bobc_anim_track_t *anim_tracks;
+    size_t anim_track_count;
+    size_t anim_track_cap;
 
     bobc_camera_t camera;
     bobc_world_t world;
@@ -591,6 +611,9 @@ bool bobc_scene_add_log(bobc_scene_t *s, const char *msg);
 bool bobc_scene_set_part(bobc_scene_t *s, const char *name, bobc_mesh_t *mesh, double eval_ms);
 bool bobc_scene_del_part(bobc_scene_t *s, const char *name);
 bool bobc_scene_add_drop(bobc_scene_t *s, const bobc_drop_spec_t *spec);
+bool bobc_scene_add_anim_track(
+    bobc_scene_t *s, const char *clip, const char *target, bobc_anim_path_t path,
+    const float *times, const double *vals3, uint32_t count, bool relative);
 void bobc_scene_solve_physics(bobc_scene_t *s, double sim_t, bool settle_still);
 
 typedef struct bobc_override {

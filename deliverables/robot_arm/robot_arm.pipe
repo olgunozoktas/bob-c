@@ -96,3 +96,12 @@ gripper_jaw_r = _jaw_r_geo | smooth(35) | pivot(0.0, 0.52, 1.10) | parent("wrist
 
 # Warm status LED ring on turret shoulder
 status_led = torus(0.046, 0.008, 24, 12) | rot(0, 90, 0) | move(0.195, 0.08, 0.48) | smooth(45) | pivot(0.0, 0.0, 0.22) | parent("turret_body") | mat(color=(0.2, 0.95, 0.55), emissive=(0.4, 3.2, 1.4), roughness=0.15)
+
+# ==================== 6. GLTF 2.0 KEYFRAME ANIMATION CLIP: PICK-AND-PLACE ====================
+anim_track("j1_turret",     clip="pick_and_place", rot=[(0.0, (0, 0, 0)), (1.0, (0, 0, 60)), (2.0, (0, 0, 60)), (3.0, (0, 0, -45)), (4.0, (0, 0, 0))])
+anim_track("j2_shoulder",   clip="pick_and_place", rot=[(0.0, (0, 0, 0)), (1.0, (-22, 0, 0)), (2.0, (-8, 0, 0)), (3.0, (-24, 0, 0)), (4.0, (0, 0, 0))])
+anim_track("j3_elbow",      clip="pick_and_place", rot=[(0.0, (0, 0, 0)), (1.0, (32, 0, 0)),  (2.0, (14, 0, 0)), (3.0, (35, 0, 0)),  (4.0, (0, 0, 0))])
+anim_track("j4_wrist",      clip="pick_and_place", rot=[(0.0, (0, 0, 0)), (1.0, (0, 90, 0)),  (2.0, (0, 90, 0)), (3.0, (0, -90, 0)), (4.0, (0, 0, 0))])
+anim_track("gripper_jaw_l", clip="pick_and_place", pos=[(0.0, (0, 0, 0)), (0.9, (0, 0, 0)),   (1.2, (0.014, 0, 0)), (2.9, (0.014, 0, 0)), (3.2, (0, 0, 0)), (4.0, (0, 0, 0))])
+anim_track("gripper_jaw_r", clip="pick_and_place", pos=[(0.0, (0, 0, 0)), (0.9, (0, 0, 0)),   (1.2, (-0.014, 0, 0)), (2.9, (-0.014, 0, 0)), (3.2, (0, 0, 0)), (4.0, (0, 0, 0))])
+

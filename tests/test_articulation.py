@@ -153,6 +153,121 @@ def max_vert_delta(pts_a, pts_b):
     return max(math.dist(a, b) for a, b in zip(pts_a, pts_b))
 
 
+def unpack_accessor_f32(gltf, bin_data, acc_idx):
+    acc = gltf["accessors"][acc_idx]
+    assert acc["componentType"] == 5126, f"accessor {acc_idx}: expected FLOAT (5126), got {acc['componentType']}"
+    comps = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}[acc["type"]]
+    bv = gltf["bufferViews"][acc["bufferView"]]
+    off = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
+    count = acc["count"]
+    out = []
+    fmt = "<" + ("f" * comps)
+    stride = comps * 4
+    for i in range(count):
+        vals = struct.unpack_from(fmt, bin_data, off + i * stride)
+        out.append(vals[0] if comps == 1 else vals)
+    return acc, out
+
+
+def quat_slerp(q0, q1, u):
+    dot = sum(a * b for a, b in zip(q0, q1))
+    if dot < 0.0:
+        q1 = tuple(-x for x in q1)
+        dot = -dot
+    if dot > 0.9995:
+        res = tuple(a + (b - a) * u for a, b in zip(q0, q1))
+        ln = math.sqrt(sum(x * x for x in res))
+        return tuple(x / ln for x in res)
+    th0 = math.acos(max(-1.0, min(1.0, dot)))
+    th = th0 * u
+    s0 = math.cos(th) - dot * math.sin(th) / math.sin(th0)
+    s1 = math.sin(th) / math.sin(th0)
+    return tuple(s0 * a + s1 * b for a, b in zip(q0, q1))
+
+
+def verify_and_sample_animation(gltf, bin_data, clip_name, sample_t, expected_targets):
+    """Independently validates raw glTF 2.0 animations[] buffers and evaluates node overrides at sample_t."""
+    anims = gltf.get("animations", [])
+    assert anims, "GLB has no animations[]"
+    clip = next((a for a in anims if a.get("name") == clip_name), None)
+    assert clip is not None, f"missing animation clip '{clip_name}' (found {[a.get('name') for a in anims]})"
+    nodes = gltf.get("nodes", [])
+    channels = clip.get("channels", [])
+    samplers = clip.get("samplers", [])
+    assert len(channels) >= len(expected_targets), f"clip '{clip_name}': too few channels ({len(channels)})"
+
+    found_targets = set()
+    overrides = {}  # node_name -> {"translation": ..., "rotation": ..., "scale": ...}
+    for ch in channels:
+        smp = samplers[ch["sampler"]]
+        ni = ch["target"]["node"]
+        path = ch["target"]["path"]
+        assert 0 <= ni < len(nodes), f"invalid animation target node {ni}"
+        assert path in ("translation", "rotation", "scale"), f"invalid path {path}"
+        nname = nodes[ni].get("name", f"node_{ni}")
+        found_targets.add(nname)
+
+        t_acc, times = unpack_accessor_f32(gltf, bin_data, smp["input"])
+        v_acc, vals = unpack_accessor_f32(gltf, bin_data, smp["output"])
+        assert len(times) == len(vals) and len(times) >= 2
+        assert "min" in t_acc and "max" in t_acc, f"clip '{clip_name}'/{nname}: time accessor missing required min/max"
+        assert abs(t_acc["min"][0] - times[0]) < 1e-4 and abs(t_acc["max"][0] - times[-1]) < 1e-4
+        for k in range(len(times) - 1):
+            assert times[k + 1] > times[k], f"clip '{clip_name}'/{nname}: non-monotonic times {times[k]} >= {times[k+1]}"
+
+        if path == "rotation":
+            assert v_acc["type"] == "VEC4"
+            for k, q in enumerate(vals):
+                ql = math.sqrt(sum(c * c for c in q))
+                assert abs(ql - 1.0) < 1e-3, f"clip '{clip_name}'/{nname}[{k}]: non-unit quaternion len={ql}"
+                if k > 0:
+                    dp = sum(a * b for a, b in zip(vals[k - 1], q))
+                    assert dp > 0.0, f"clip '{clip_name}'/{nname}[{k}]: quaternion hemisphere jump dot={dp:.4f}"
+        else:
+            assert v_acc["type"] == "VEC3"
+
+        # Sample at sample_t
+        if sample_t <= times[0]:
+            sv = vals[0]
+        elif sample_t >= times[-1]:
+            sv = vals[-1]
+        else:
+            idx = 0
+            while idx + 1 < len(times) and times[idx + 1] < sample_t:
+                idx += 1
+            u = (sample_t - times[idx]) / (times[idx + 1] - times[idx])
+            if path == "rotation":
+                sv = quat_slerp(vals[idx], vals[idx + 1], u)
+            else:
+                sv = tuple(vals[idx][c] + (vals[idx + 1][c] - vals[idx][c]) * u for c in range(3))
+        overrides.setdefault(nname, {})[path] = sv
+
+    for req_t in expected_targets:
+        assert req_t in found_targets, f"clip '{clip_name}': missing animated target '{req_t}'"
+
+    # Walk hierarchy using animated TRS overrides
+    scenes = gltf.get("scenes", [])
+    roots = scenes[gltf.get("scene", 0)].get("nodes", []) if scenes else list(range(len(nodes)))
+    ident = [[1.0 if r == c else 0.0 for c in range(4)] for r in range(4)]
+    posed = {}
+
+    def walk(ni, parent_m):
+        nd = nodes[ni]
+        name = nd.get("name", f"node_{ni}")
+        ov = overrides.get(name, {})
+        t = ov.get("translation", nd.get("translation", [0.0, 0.0, 0.0]))
+        q = tuple(ov.get("rotation", nd.get("rotation", [0.0, 0.0, 0.0, 1.0])))
+        s = ov.get("scale", nd.get("scale", [1.0, 1.0, 1.0]))
+        world_m = mat4_mul(parent_m, mat4_trs(t, q, s))
+        posed[name] = (world_m, ni, nd)
+        for ci in nd.get("children", []):
+            walk(ci, world_m)
+
+    for r in roots:
+        walk(r, ident)
+    return posed, len(channels)
+
+
 def check_tractor_glb(glb_path: Path, is_lod=False):
     gltf, bin_data = parse_glb(glb_path)
     nodes = gltf.get("nodes", [])
@@ -197,7 +312,6 @@ def check_tractor_glb(glb_path: Path, is_lod=False):
     rot_x = compute_world_transforms(gltf, {"wheel_fl": axis_angle_quat((1, 0, 0), 90.0)})
     rot_fl = get_node_world_verts(gltf, bin_data, rot_x["wheel_fl"][0], rot_x["wheel_fl"][2])
     _, _, c_fl_rot = bbox_and_center(rot_fl)
-    # Pivot origin in world space must have ZERO drift; bbox center drift must be tiny (exact 0 for 4-fold symmetric wheel, <1e-5 for 12-lug)
     pivot_rest = mat4_point(rest_x["wheel_fl"][0], (0.0, 0.0, 0.0))
     pivot_rot = mat4_point(rot_x["wheel_fl"][0], (0.0, 0.0, 0.0))
     pivot_drift = math.dist(pivot_rest, pivot_rot)
@@ -207,7 +321,6 @@ def check_tractor_glb(glb_path: Path, is_lod=False):
     assert ctr_drift < 1e-3, f"{glb_path}: wheel_fl bbox center drift {ctr_drift:.2e} too high"
     assert vert_spin_motion > 0.50, f"{glb_path}: wheel_fl did not actually rotate (max delta {vert_spin_motion:.4f})"
 
-    # Verify other 3 wheels & chassis completely untouched!
     for other in ["chassis", "wheel_fr", "wheel_rl", "wheel_rr"]:
         other_rot = get_node_world_verts(gltf, bin_data, rot_x[other][0], rot_x[other][2])
         d = max_vert_delta(rest_verts[other], other_rot)
@@ -225,6 +338,21 @@ def check_tractor_glb(glb_path: Path, is_lod=False):
         d = max_vert_delta(rest_verts[other], other_st)
         assert d == 0.0, f"{glb_path}: '{other}' moved ({d:.2e}) when only steer_fl steered!"
 
+    # TEST C: Verify embedded glTF 2.0 'drive_turn' animation clip at t=0.6s
+    anim_tag = ""
+    if gltf.get("animations"):
+        posed_t, n_ch = verify_and_sample_animation(
+            gltf, bin_data, "drive_turn", 0.6,
+            ["wheel_rl", "wheel_rr", "wheel_fl", "wheel_fr", "steer_fl", "steer_fr"],
+        )
+        assert max_vert_delta(rest_verts["chassis"], get_node_world_verts(gltf, bin_data, posed_t["chassis"][0], posed_t["chassis"][2])) == 0.0
+        for wnm in ["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"]:
+            p_drift = math.dist(mat4_point(rest_x[wnm][0], (0, 0, 0)), mat4_point(posed_t[wnm][0], (0, 0, 0)))
+            assert p_drift < 1e-6, f"{glb_path}: anim {wnm} axle drift {p_drift:.2e}"
+            w_move = max_vert_delta(rest_verts[wnm], get_node_world_verts(gltf, bin_data, posed_t[wnm][0], posed_t[wnm][2]))
+            assert w_move > 0.40, f"{glb_path}: anim {wnm} barely moved ({w_move:.3f}m)"
+        anim_tag = f" anim=drive_turn({n_ch}ch)"
+
     total_tris = sum(
         gltf["accessors"][p["indices"]]["count"] // 3
         for m in gltf.get("meshes", [])
@@ -232,7 +360,7 @@ def check_tractor_glb(glb_path: Path, is_lod=False):
     )
     print(f"  [PASS] {glb_path.name:34s} nodes={len(nodes):2d} tris={total_tris:5d} "
           f"wheelbase={wheelbase:.3f}m ground_y={b_fl[1]:.4f}m "
-          f"rot90_pivot_drift={pivot_drift:.1e}m steer25_sweep={steer_motion:.3f}m")
+          f"rot90_pivot_drift={pivot_drift:.1e}m steer25_sweep={steer_motion:.3f}m{anim_tag}")
 
 
 def check_lamp_glb(glb_path: Path):
@@ -325,13 +453,36 @@ def check_robot_glb(glb_path: Path):
     has_norm_tex = any("normalTexture" in m for m in mats)
     assert has_norm_tex, f"{glb_path}: expected baked normalTexture in robot GLB materials"
 
+    # Verify embedded glTF 2.0 'pick_and_place' animation clip at t=1.2s (all 4 revolute axes + clamped jaws)
+    anim_tag = ""
+    if gltf.get("animations"):
+        posed_t, n_ch = verify_and_sample_animation(
+            gltf, bin_data, "pick_and_place", 1.2,
+            ["j1_turret", "j2_shoulder", "j3_elbow", "j4_wrist", "gripper_jaw_l", "gripper_jaw_r"],
+        )
+        assert max_vert_delta(rest_v["base_pedestal"], get_node_world_verts(gltf, bin_data, posed_t["base_pedestal"][0], posed_t["base_pedestal"][2])) == 0.0
+        j1_drift = math.dist(mat4_point(rest_x["j1_turret"][0], (0, 0, 0)), mat4_point(posed_t["j1_turret"][0], (0, 0, 0)))
+        assert j1_drift < 1e-6, f"{glb_path}: anim j1_turret drift {j1_drift:.2e}"
+        jl_pts = get_node_world_verts(gltf, bin_data, posed_t["gripper_jaw_l"][0], posed_t["gripper_jaw_l"][2])
+        jr_pts = get_node_world_verts(gltf, bin_data, posed_t["gripper_jaw_r"][0], posed_t["gripper_jaw_r"][2])
+        jaw_swing = max_vert_delta(rest_v["gripper_jaw_l"], jl_pts)
+        assert jaw_swing > 0.30, f"{glb_path}: anim jaw swing too small ({jaw_swing:.3f}m)"
+        _, _, c_jl_rest = bbox_and_center(rest_v["gripper_jaw_l"])
+        _, _, c_jr_rest = bbox_and_center(rest_v["gripper_jaw_r"])
+        _, _, c_jl_pose = bbox_and_center(jl_pts)
+        _, _, c_jr_pose = bbox_and_center(jr_pts)
+        gap_rest = math.dist(c_jl_rest, c_jr_rest)
+        gap_pose = math.dist(c_jl_pose, c_jr_pose)
+        assert gap_pose < gap_rest - 0.020, f"{glb_path}: jaws did not clamp ({gap_rest:.4f}m -> {gap_pose:.4f}m)"
+        anim_tag = f" anim=pick_and_place({n_ch}ch,jaw_clamp={gap_rest-gap_pose:.3f}m)"
+
     total_tris = sum(
         gltf["accessors"][p["indices"]]["count"] // 3
         for m in gltf.get("meshes", [])
         for p in m.get("primitives", [])
     )
     print(f"  [PASS] {glb_path.name:34s} nodes={len(nodes):2d} tris={total_tris:5d} "
-          f"ground_y={b_base[1]:.4f}m max_joint_drift={max_drift:.1e}m j3_jaw_sweep={jaw_delta:.3f}m normTex=ok")
+          f"ground_y={b_base[1]:.4f}m max_joint_drift={max_drift:.1e}m j3_jaw_sweep={jaw_delta:.3f}m normTex=ok{anim_tag}")
 
 
 def main():

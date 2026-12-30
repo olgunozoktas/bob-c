@@ -27,6 +27,7 @@ static const char SPEC_CORE[] =
   "  window_frame(w=1.2,h=1.5,depth=0.14,mullions_x=2,mullions_y=2,split=false) door_frame(w=0.95,h=2.1,depth=0.14,open_deg=0,panels=2,split=false)\n"
   "  remesh(voxel_size=) decimate(ratio|faces=) unwrap() repair() deform(bend|twist|taper|shear|noise,...) displace(amp=,freq=,seed=) slice(z) split_parts() join(...) scatter(part,n,seed=,faces=) units(\"mm\") del(\"name\")\n"
   "Hierarchy: pivot(\"center\"|\"base\"|(x,y,z)) parent(\"name\") node_rot(rx,ry,rz) anchor(at=(x,y,z),parent=,rot=)\n"
+  "Animation: anim_track(target, clip=\"name\", rot=[(t,(rx,ry,rz)),...], pos=[(t,(dx,dy,dz)),...], scale=[(t,(sx,sy,sz)),...])\n"
   "2D sketches: rect2d circle2d ellipse2d slot2d regpoly2d | fillet2d chamfer2d offset2d union2d cut2d\n"
   "Look: mat(\"preset\"|color=(r,g,b),texture=\"img.png|.jpg\",bump=,metallic=,roughness=,transmission=,ior=,clearcoat=,emissive=) ground(...) light(...) camera(at,look,fov=) render(size=(w,h),spp=) clips(...)\n"
   "Checks & Kinematics: volume(p) bbox(p) clearance(a,b) swing_clear(a,b,origin=,axis=,deg=) slide_clear(a,b,dir=,dist=) section(p,z) features(p) assert <cond>[, \"msg\"]\n";

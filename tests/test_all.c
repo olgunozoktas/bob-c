@@ -749,6 +749,73 @@ static void test_phase2_concave_crease_and_baking(void) {
     bobc_ctx_destroy(ctx);
 }
 
+static void test_phase3_animations_and_qem_lod(void) {
+    printf("[test] Phase 3 glTF 2.0 animations[] export & watertight QEM edge-collapse LOD...\n");
+    bobc_ctx_t *ctx = bobc_ctx_create(NULL, NULL);
+    assert(ctx != NULL);
+
+    /* 1. glTF 2.0 keyframe animations[] export with auto-subdivided 360-deg spin + translation */
+    const char *src =
+        "base = box(0.6, 0.6, 0.2) | move(0, 0, 0.1) | pivot(0, 0, 0)\n"
+        "hub = anchor(at=(0, 0, 0.2), parent=\"base\")\n"
+        "rotor = cylinder(0.25, 0.12, 24) | move(0, 0, 0.26) | pivot(0, 0, 0.2) | parent(\"hub\") | smooth(38)\n"
+        "slider = box(0.08, 0.08, 0.08) | move(0.15, 0, 0.34) | pivot(0, 0, 0.2) | parent(\"rotor\")\n"
+        "anim_track(\"hub\", clip=\"spin_cycle\", rot=[(0.0, (0, 0, 0)), (2.0, (0, 0, 360))])\n"
+        "anim_track(\"slider\", clip=\"spin_cycle\", pos=[(0.0, (0, 0, 0)), (1.0, (0.05, 0, 0)), (2.0, (0, 0, 0))])\n";
+
+    bobc_doc_t *doc = bobc_doc_create(ctx);
+    bobc_eval_opts_t ev = bobc_eval_opts_default();
+    assert(bobc_doc_set_source(doc, src, strlen(src)) == BOBC_OK);
+    assert(bobc_doc_eval(doc, &ev, NULL) == BOBC_OK);
+    const bobc_scene_t *scene = bobc_doc_scene(doc);
+    assert(scene != NULL && scene->anim_track_count == 2u);
+
+    mem_sink_t glb = {0};
+    bobc_writer_t gw = { &glb, mem_write_fn, 0, 0 };
+    bobc_export_opts_t eo = bobc_export_opts_default();
+    eo.format = BOBC_FMT_GLB;
+    eo.scene_all = true;
+    assert(bobc_scene_export(ctx, scene, &eo, &gw) == BOBC_OK);
+    uint32_t jlen = bobc_read_le32(glb.buf + 12);
+    char *jcopy = (char *)malloc((size_t)jlen + 1);
+    assert(jcopy != NULL);
+    memcpy(jcopy, glb.buf + 20, jlen);
+    jcopy[jlen] = '\0';
+    assert(strstr(jcopy, "\"animations\":[") != NULL);
+    assert(strstr(jcopy, "\"name\":\"spin_cycle\"") != NULL);
+    assert(strstr(jcopy, "\"path\":\"rotation\"") != NULL);
+    assert(strstr(jcopy, "\"path\":\"translation\"") != NULL);
+    /* Auto-subdivided 360-deg rotation (5 intervals = 72 deg/step) emits 6 keyframes */
+    assert(strstr(jcopy, "\"count\":6,\"type\":\"VEC4\"") != NULL);
+    free(jcopy);
+    free(glb.buf);
+
+    /* 2. Watertight QEM edge-collapse decimation on a smooth curved sphere (exact WT=ok & bbox preservation) */
+    bobc_mesh_t *sp = bobc_prim_sphere(ctx, 0.5, 28, 16);
+    assert(sp != NULL && sp->tri_count > 400u);
+    bobc_mesh_t *qem50 = bobc_op_decimate(ctx, sp, 0.5, 0u);
+    bobc_mesh_t *qem25 = bobc_op_decimate(ctx, sp, 0.25, 0u);
+    assert(qem50 != NULL && qem25 != NULL);
+    assert(qem50->tri_count < sp->tri_count && qem50->tri_count >= 100u);
+    assert(qem25->tri_count < qem50->tri_count && qem25->tri_count >= 50u);
+    bobc_closed_result_t c50 = bobc_kernel_check_closed(ctx, qem50->i0, qem50->i1, qem50->i2, qem50->tri_count, qem50->vert_count);
+    bobc_closed_result_t c25 = bobc_kernel_check_closed(ctx, qem25->i0, qem25->i1, qem25->i2, qem25->tri_count, qem25->vert_count);
+    assert(c50.closed && c50.boundary_edges == 0 && c50.non_manifold_edges == 0);
+    assert(c25.closed && c25.boundary_edges == 0 && c25.non_manifold_edges == 0);
+    bobc_mesh_update_bbox(sp);
+    bobc_mesh_update_bbox(qem25);
+    for (int k = 0; k < 3; ++k) {
+        assert(fabs(qem25->bbox_min[k] - sp->bbox_min[k]) < 0.01);
+        assert(fabs(qem25->bbox_max[k] - sp->bbox_max[k]) < 0.01);
+    }
+    bobc_mesh_release(qem25);
+    bobc_mesh_release(qem50);
+    bobc_mesh_release(sp);
+
+    bobc_doc_destroy(doc);
+    bobc_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_first_milestone_and_error_recovery();
     test_kernel_closed_and_glb_bounds();
@@ -759,6 +826,7 @@ int main(void) {
     test_wave12_beyond_blender();
     test_lod_hierarchy_and_diagnostics();
     test_phase2_concave_crease_and_baking();
+    test_phase3_animations_and_qem_lod();
     printf("ALL UNIT TESTS PASSED!\n");
     return 0;
 }
