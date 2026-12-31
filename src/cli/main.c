@@ -1952,6 +1952,9 @@ int main(int argc, char **argv) {
     const char *opt_lod = NULL;
     const char *opt_cam_name = NULL;
     const char *opt_mat_variant = NULL;
+    const char *opt_anim_clip = NULL;
+    double opt_anim_time = 0.0;
+    bool opt_has_anim_time = false;
     const char *batch_exts[8]; int n_exts = 0;
     const char *scripts[64]; int n_scripts = 0;
     bool force_scalar = false;
@@ -2001,6 +2004,11 @@ int main(int argc, char **argv) {
             opt_cam_name = argv[++i];
         } else if (strcmp(a, "--mat-variant") == 0 && i + 1 < argc) {
             opt_mat_variant = argv[++i];
+        } else if (strcmp(a, "--anim-time") == 0 && i + 1 < argc) {
+            opt_anim_time = atof(argv[++i]);
+            opt_has_anim_time = true;
+        } else if (strcmp(a, "--anim-clip") == 0 && i + 1 < argc) {
+            opt_anim_clip = argv[++i];
         } else if (strcmp(a, "--render") == 0 && i + 1 < argc) {
             render_out = argv[++i];
         } else if (strcmp(a, "--draw") == 0 && i + 1 < argc) {
@@ -2291,6 +2299,10 @@ int main(int argc, char **argv) {
                         fprintf(stderr, "warning: named camera '%s' not found; using default camera\n", opt_cam_name);
                     }
                 }
+                bobc_mesh_t **saved_pose = NULL;
+                if (opt_has_anim_time && scene->anim_track_count > 0u) {
+                    saved_pose = bobc_scene_apply_anim_pose(ctx, (bobc_scene_t *)scene, opt_anim_clip, opt_anim_time);
+                }
                 bobc_material_t *saved_mats = NULL;
                 if (opt_mat_variant && opt_mat_variant[0] && scene->part_count > 0u) {
                     saved_mats = (bobc_material_t *)malloc(scene->part_count * sizeof(bobc_material_t));
@@ -2321,6 +2333,9 @@ int main(int argc, char **argv) {
                         if (scene->parts[pi].mesh) scene->parts[pi].mesh->mat = saved_mats[pi];
                     }
                     free(saved_mats);
+                }
+                if (saved_pose) {
+                    bobc_scene_restore_anim_pose(ctx, (bobc_scene_t *)scene, saved_pose);
                 }
                 if (rst != BOBC_OK) {
                     fprintf(stderr, "error: failed to render %s\n", render_out);

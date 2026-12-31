@@ -919,10 +919,11 @@ static bobc_v3 trace_ray(
         double metallic = 0.0, roughness = 0.6, trans = 0.0, ior = 1.5, clearcoat = 0.0, cc_rough = -1.0;
         double sheen = 0.0, sheen_rough = 0.45, aniso = 0.0, aniso_rot_rad = 0.0;
         double vol_thick = 0.0, vol_adist = 0.0, irid = 0.0, irid_ior = 1.3, irid_nm = 380.0;
-        double dispersion = 0.0, spec_fac = 1.0;
+        double dispersion = 0.0, spec_fac = 1.0, diff_trans = 0.0;
         bobc_v3 vol_acol = v3(1.0, 1.0, 1.0);
         bobc_v3 spec_col = v3(1.0, 1.0, 1.0);
         bobc_v3 sheen_col = v3(1.0, 1.0, 1.0);
+        bobc_v3 diff_trans_col = v3(1.0, 1.0, 1.0);
         if (hit_ground) {
             /* Seamless soft studio cyclorama backdrop floor */
             double r2 = p.x * p.x + p.y * p.y;
@@ -962,6 +963,16 @@ static bobc_v3 trace_ray(
             spec_col = v3(pow(bobc_clamp((double)mat->spec_color[0], 0.0, 1.0), 2.2),
                           pow(bobc_clamp((double)mat->spec_color[1], 0.0, 1.0), 2.2),
                           pow(bobc_clamp((double)mat->spec_color[2], 0.0, 1.0), 2.2));
+            diff_trans = bobc_clamp((double)mat->diffuse_trans, 0.0, 1.0);
+            if (diff_trans > 0.01) {
+                if (mat->has_diffuse_trans_color) {
+                    diff_trans_col = v3(pow(bobc_clamp((double)mat->diffuse_trans_color[0], 0.0, 1.0), 2.2),
+                                        pow(bobc_clamp((double)mat->diffuse_trans_color[1], 0.0, 1.0), 2.2),
+                                        pow(bobc_clamp((double)mat->diffuse_trans_color[2], 0.0, 1.0), 2.2));
+                } else {
+                    diff_trans_col = albedo;
+                }
+            }
             clearcoat = bobc_clamp(mat->clearcoat, 0.0, 1.0);
             cc_rough = (mat->clearcoat_roughness >= 0.0f) ? (double)mat->clearcoat_roughness : -1.0;
             sheen = bobc_clamp(mat->sheen, 0.0, 1.0);
@@ -1103,7 +1114,8 @@ static bobc_v3 trace_ray(
                     ldir = v3_mul(to_l, 1.0 / (ldist + 1e-12));
                     atten = lt->power / (4.0 * BOBC_PI * (d2 + 0.05));
                 }
-                if (v3_dot(n, ldir) > 0.0) {
+                double ndl = v3_dot(n, ldir);
+                if (ndl > 0.0) {
                     if (!pt_shadow_occluded(scene, acc, v3_add(p, v3_mul(n, 2e-4)), ldir, ldist - 1e-3)) {
                         bobc_v3 brdf = eval_direct_brdf(n, view_dir, ldir, nee_alb,
                                                         clear_glass ? 0.0 : metallic, roughness,
@@ -1111,10 +1123,19 @@ static bobc_v3 trace_ray(
                                                         clear_glass ? 0.0 : sheen, sheen_col, sheen_rough,
                                                         aniso, aniso_rot_rad, f0_diel_rgb,
                                                         irid, irid_ior, irid_nm);
-                        double att = l_weight * (clear_glass ? (atten * 0.55) : (atten * (1.0 - trans * 0.8)));
+                        double att = l_weight * (clear_glass ? (atten * 0.55) : (atten * (1.0 - trans * 0.8) * (1.0 - diff_trans * 0.45)));
                         radiance.x += throughput.x * brdf.x * lt->color[0] * att;
                         radiance.y += throughput.y * brdf.y * lt->color[1] * att;
                         radiance.z += throughput.z * brdf.z * lt->color[2] * att;
+                    }
+                } else if (diff_trans > 0.01 && !clear_glass) {
+                    /* KHR_materials_diffuse_transmission: backlit Lambertian subsurface translucency! */
+                    double back_ndl = -ndl;
+                    if (back_ndl > 1e-4 && !pt_shadow_occluded(scene, acc, v3_sub(p, v3_mul(n, 2e-4)), ldir, ldist - 1e-3)) {
+                        double dt_w = l_weight * atten * diff_trans * (1.0 - metallic) * back_ndl * (1.0 / BOBC_PI) * 1.15;
+                        radiance.x += throughput.x * diff_trans_col.x * lt->color[0] * dt_w;
+                        radiance.y += throughput.y * diff_trans_col.y * lt->color[1] * dt_w;
+                        radiance.z += throughput.z * diff_trans_col.z * lt->color[2] * dt_w;
                     }
                 }
             }
@@ -1241,6 +1262,11 @@ static bobc_v3 trace_ray(
                 dtint = v3_lerp(dtint, v3(0.3 + 0.9 * tf.x, 0.3 + 0.9 * tf.y, 0.3 + 0.9 * tf.z), irid * 0.75);
             }
             throughput = v3(throughput.x * dtint.x, throughput.y * dtint.y, throughput.z * dtint.z);
+        } else if (!hit_ground && diff_trans > 0.01 && rng_f(rng) < diff_trans * (1.0 - metallic) * 0.65) {
+            /* KHR_materials_diffuse_transmission indirect backside cosine hemisphere scatter */
+            next_d = cosine_hemisphere(v3_neg(n), rng);
+            ro = v3_sub(p, v3_mul(n, 2e-4));
+            throughput = v3(throughput.x * diff_trans_col.x, throughput.y * diff_trans_col.y, throughput.z * diff_trans_col.z);
         } else {
             next_d = cosine_hemisphere(n, rng);
             ro = v3_add(p, v3_mul(n, 2e-4));

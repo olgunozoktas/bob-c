@@ -2,44 +2,44 @@
 
 - **Updated:** 2026-12-31 UTC
 - **Branch:** `main` (pushed cleanly to `origin/main` under continuous autonomous directive)
-- **Active Milestone:** Phase 19 Completed, Verified & Pushed (Fine PBR Controls `clearcoat_roughness`/`sheen_color`/`sheen_roughness`/`aniso_rot` + Lossless 15-Extension `KHR_materials_variants` `import_glb()` Round-Trip + Production-Grade Hierarchical OpenUSD `.usda`/64-Byte-Aligned `.usdz` Scene Exporter + Hero Asset #20 Kyoto Five-Tier Pagoda Shrine)
+- **Active Milestone:** Phase 20 Completed, Verified & Pushed (16th Official Khronos glTF 2.0 Extension `KHR_materials_diffuse_transmission` Backlit Translucent Subsurface Scattering + Lossless 16-Extension `import_glb()` Round-Trip + Real-Time Keyframe Pose Rendering `bobc render --anim-time <sec> [--anim-clip <name>]` with Hierarchical TRS/Morph/GPU-Instance Evaluation + Hero Asset #21 18th-Century Royal Galleon Tall Ship)
 - **Untouched Baseline Files Verified:** `examples/farm_game_pack.pipe` (0 diff)
 
 ---
 
 ## 1. Engine Improvements Implemented & Proven in C23
 
-### Phases 1–18 (`2f8c1c8..975b980`)
+### Phases 1–19 (`2f8c1c8..f1f6d64`)
 1. Safe per-component LOD + Garland-Heckbert **watertight QEM edge-collapse** (`WT=ok` + UV, `COLOR_0`, GPU instances, morph targets, skinning weights & material variants transfer across LOD0/1/2).
 2. Diagnostic render passes (`--mode mask|normal|depth`), deterministic camera override CLI (`--eye`/`--look`/`--fov`/`--ortho`, `--camera <name>`, `--mat-variant <name>`), zero-alpha hidden collider proxies.
 3. True glTF 2.0 node hierarchy, local pivots, quaternions & anchors (`pivot`, `parent`, `node_rot`, `anchor`) + hierarchical `import_glb()`.
-4. 6.7× Agent-loop latency optimization in `bobc batch` & `bobc mcp` (`2.71–2.77 ms` median / `3.9 MB` RSS) + 13-tool MCP & NDJSON `audit --fix`.
+4. Ultra-fast Agent-loop channels in `bobc batch` & `bobc mcp` (`3.9–4.1 MB` RSS) + 13-tool MCP & NDJSON `audit --fix`.
 5. General concave 2D `polygon(pts, h=, holes=, plane=)` extrusion, O(V+T) CSR crease-angle split corner normals (`smooth(deg)`), procedural PBR albedo & normal-map PNG baking into GLB.
 6. Spec-compliant glTF 2.0 `animations[]` export (`anim_track`) with `LINEAR`, `STEP`, and overshoot-free Fritsch-Carlson `CUBICSPLINE` Hermite tangents + quaternion hemisphere continuity + multi-mode `unwrap("box"|"cyl"|"sphere")`.
-7. Dual-lobe clearcoat + Burley/GGX anisotropic brushed-metal BRDF (`aniso`) + deterministic Fresnel clear-glass refraction + aliasing-free procedural 3D fBm bump + weathering (`wear`/`dirt`/`grime`/`sheen`).
+7. Dual-lobe clearcoat (`clearcoat_roughness=`) + rotated Burley/GGX anisotropic brushed-metal BRDF (`aniso`/`aniso_rot=`) + tinted velvet/silk sheen (`sheen_color=`/`sheen_roughness=`) + deterministic Fresnel clear-glass refraction + aliasing-free procedural 3D fBm bump + weathering (`wear`/`dirt`/`grime`).
 8. Spec-compliant glTF 2.0 **Skeletal Skinning (`skins[]`, `JOINTS_0`, `WEIGHTS_0`, `inverseBindMatrices`)** + 4-bone smooth LBS + rigid single-bone bindings + `rig_clip()` + orthogonal `TANGENT` `VEC4`.
 9. **Packed glTF 2.0 ORM Weathering Baking** (`metallicRoughnessTexture` + `occlusionTexture` + weathered albedo PNG) + **FNV-1a/memcmp Content-Hash GLB PNG Deduplication** + **`bobc audit --fix` / `bobc_scene_autofix()`**.
 10. **BVH-Accelerated Crevice AO (`bake_ao`) & Vertex Gradient (`vcol_grad`) -> glTF 2.0 `COLOR_0`**.
-11. **Named Multi-Camera `cameras[]` Export** + **Native glTF 2.0 Morph Targets (`morph_target`) & `"weights"` Animation Channel** + **ALL 15 Official Khronos/EXT glTF 2.0 Extensions** (`KHR_materials_variants`, `EXT_mesh_gpu_instancing`, `KHR_materials_{clearcoat,transmission,ior,volume,iridescence,dispersion,specular,anisotropy,sheen,emissive_strength,unlit}`, `KHR_texture_transform`, `KHR_lights_punctual`).
+11. **Named Multi-Camera `cameras[]` Export** + **Native glTF 2.0 Morph Targets (`morph_target`) & `"weights"` Animation Channel** + **Production-Grade Hierarchical OpenUSD (`.usda` & Apple/Pixar 64-Byte-Aligned `.usdz` with `variantSet "livery"`, `PointInstancer`, `Camera`, `UsdLux`, `timeSamples` & `primvars:displayColor`)**.
 
-### Phase 19 (Current Commit)
-12. **First-Class Fine PBR Surface Controls (`clearcoat_roughness=`, `sheen_color=`, `sheen_roughness=`, `aniso_rot=`)** (`src/core/internal.h`, `src/geom/mesh.c`, `src/lang/eval.c`, `src/lang/spec.c`, `src/render/pathtrace.c`, `src/codec/mesh_export.c`):
-    - Added explicit `clearcoat_roughness`, `sheen_color`, `sheen_roughness`, and `aniso_rot` (degrees -> radians) with sentinel defaults preserving 100% bit-identity on legacy recipes.
-    - Physically evaluated in CPU PBR path tracer `eval_direct_brdf()` (rotated tangent-bitangent anisotropic GGX frame, roughness-modulated velvet/silk rim sheen with custom linear RGB color, explicit clearcoat lobe & indirect reflection roughness) and exported accurately in GLB & OpenUSD.
-13. **Lossless 15-Extension `KHR_materials_variants` `import_glb()` Round-Trip** (`src/codec/mesh_import.c`):
-    - Refactored GLB material decoder to parse all 15 Khronos/EXT extensions + fine PBR parameters (`clearcoatRoughnessFactor`, `sheenColorFactor`, `sheenRoughnessFactor`, `anisotropyRotation`) and decode root `KHR_materials_variants.variants[]` + primitive `mappings[]` back into `mesh->mat_variants[]` (100% freestanding scalar WASM clean).
-14. **Production-Grade Hierarchical OpenUSD (`.usda` & 64-Byte-Aligned `.usdz`) Scene Exporter** (`src/codec/mesh_export.c`):
-    - Emits `defaultPrim = "World"`, `UsdShade.Material` + `UsdPreviewSurface` (`diffuseColor`, `metallic`, `roughness`, `ior`, `opacity`, `clearcoat`, `clearcoatRoughness`, `emissiveColor`), true nested parent-child `Xform` hierarchy with local pivots & `xformOp:*.timeSamples`, crease-angle `faceVarying` normals, `primvars:displayColor` (`COLOR_0`), `primvars:st`, `UsdGeom.PointInstancer` for GPU instances, named `UsdGeom.Camera`s, `UsdLux` lights, and OpenUSD `variantSet "livery"` switching `material:binding` natively!
-    - Added Apple/Pixar spec **64-byte payload alignment** (Pixar `0x1986` extra field) in `write_stored_zip_ex()` for `.usdz` archives (QuickLook / VisionOS / Omniverse / Blender / Unreal ready).
-15. **Hero Asset #20: Kyoto Five-Tier Lacquer & Bronze Pagoda Shrine** (`deliverables/kyoto_pagoda/kyoto_pagoda.pipe`, `.glb` 2.4 MB + QEM `_LOD1/2` + `.usda` + `.usdz`):
-    - **100/100 `bobc audit`**, 30 glTF nodes, **ALL 15 official glTF 2.0 extensions + Fine PBR (`clearcoat_roughness=0.028`, `sheen_color`, `sheen_roughness=0.22`, `aniso_rot=90/45`) + 3 switchable liveries (`Vermilion Imperial`, `Golden Kinkaku`, `Moonlit Cedar`) + 120× GPU instances + 2 morph targets (`incense_sway`, `incense_curl`) + 5ch `CUBICSPLINE`/`STEP` `kyoto_twilight` + 3 named cameras + 64-byte-aligned OpenUSD `.usdz`**, watertight QEM **40,512 -> 20,820 -> 10,994 tris**.
+### Phase 20 (Current Commit)
+12. **16th Official Khronos glTF 2.0 Extension: `KHR_materials_diffuse_transmission`** (`src/core/internal.h`, `src/geom/mesh.c`, `src/lang/eval.c`, `src/lang/spec.c`, `src/codec/mesh_export.c`, `src/codec/mesh_import.c`, `src/render/pathtrace.c`):
+    - Added `diffuse_trans=` (`diffuse_transmission`/`translucency`) and `diffuse_trans_color=` (`translucency_color`) in `mat(...)` and `mat_variant(...)`.
+    - Physically evaluated in the CPU PBR path tracer in BOTH direct NEE (backside shadow rays when `dot(n, ldir) < 0`!) and indirect backside cosine-hemisphere scatter (`cosine_hemisphere(-n, rng)` from `p - n * 2e-4`), producing physically accurate warm backlit glow through linen sails, alabaster globes, shoji paper, marble, jade, wax, and leaves.
+    - Exported as `"KHR_materials_diffuse_transmission":{"diffuseTransmissionFactor":...,"diffuseTransmissionColorFactor":[...]}` in GLB and decoded losslessly in `import_glb()` (ALL 16/16 official Khronos/EXT glTF 2.0 extensions round-trip cleanly!).
+13. **Real-Time Keyframe Pose Evaluation CLI (`bobc render --anim-time <sec> [--anim-clip <name>]`)** (`src/anim/anim.c`, `src/cli/main.c`, `src/core/internal.h`):
+    - Implemented `bobc_scene_apply_anim_pose()` and `bobc_scene_restore_anim_pose()` evaluating `LINEAR`, `STEP`, and Fritsch-Carlson `CUBICSPLINE` TRS + morph `"weights"` tracks, composing full parent->child world delta transforms around exact pivots, preserving single-rotation morph deltas, and composing `C = wm * M_inst` for GPU-instanced children so instanced parts follow animated parents in exact lockstep.
+    - Composes seamlessly with `--camera <name>` and `--mat-variant <name>` in both CPU PBR and Draft renderers with zero memory leaks (ASan+LSan+UBSan verified).
+14. **Hero Asset #21: 18th-Century Royal Galleon Tall Ship** (`deliverables/royal_galleon/royal_galleon.pipe`, `.glb` 1.6 MB + QEM `_LOD1/2` + `.usda` + `.usdz`):
+    - **100/100 `bobc audit`**, 26 glTF nodes, **ALL 16 official glTF 2.0 extensions (incl. `KHR_materials_diffuse_transmission` backlit curved billowing linen sails & ribbed-cage alabaster stern lantern!) + 3 switchable liveries (`Royal Navy Gold`, `Crimson Armada`, `Obsidian Corsair`) + 128× GPU instances (`20` broadside cannons + `48` brass hull studs + `60` V-bow wave & stern wake foam crests) + 2 sail morph targets (`sail_billow`, `sail_luff`) + 6ch `CUBICSPLINE`/`STEP` `galleon_voyage` + 3 named cameras + 64-byte-aligned OpenUSD `.usdz`**, watertight QEM **19,002 -> 9,832 -> 5,430 tris**.
 
 ---
 
-## 2. Deliverables Produced, Audited (`100/100`) & Visually Verified (20 Models)
+## 2. Deliverables Produced, Audited (`100/100`) & Visually Verified (21 Models)
 
 | Deliverable | Recipe & Exports | Audit / Geometry / Animations / KHR / QEM LOD | Verified Visual Renders |
 |---|---|---|---|
+| **18th-Century Royal Galleon Tall Ship** | `deliverables/royal_galleon/royal_galleon.pipe`, `.glb` + QEM `_LOD1/2` + **`.usda` / `.usdz` (64B)** | **100/100**, 26 nodes, **ALL 16 EXT (`KHR_materials_diffuse_transmission`!) + `--anim-time 1.2` + 3 Liveries + 128× GPU Inst + 2 Sail Morphs + 3 Cams + OpenUSD `variantSet`**, **`galleon_voyage` (6ch)**, QEM **19,002 -> 9,832 -> 5,430** | `galleon_studio_pbr.png`, `galleon_action_gust_pbr.png`, `galleon_armada_variant_pbr.png`, `galleon_macro_stern.png` |
 | **Kyoto Five-Tier Pagoda Shrine** | `deliverables/kyoto_pagoda/kyoto_pagoda.pipe`, `.glb` + QEM `_LOD1/2` + **`.usda` / `.usdz` (64B)** | **100/100**, 30 nodes, **ALL 15 EXT + Fine PBR + 3 Liveries + 120× GPU Inst + 2 Morphs + 3 Cams + OpenUSD `variantSet`**, **`kyoto_twilight` (5ch)**, QEM **40,512 -> 20,820 -> 10,994** | `pagoda_studio_pbr.png`, `pagoda_kinkaku_variant_pbr.png`, `pagoda_macro_sanctuary.png` |
 | **Victorian 4-4-0 Steam Locomotive** | `deliverables/steam_locomotive/steam_locomotive.pipe`, `.glb` (2.1 MB) + QEM `_LOD1/2` | **100/100**, 38 nodes, **ALL 15 EXT (`KHR_materials_variants` 3 liveries) + `CUBICSPLINE` & `STEP` + 3 Named `cameras[]` + 2 Morphs + 124× GPU Inst**, **`steam_express` (6ch)**, QEM **34,516 -> 19,160 -> 9,960** | `loco_studio_pbr.png`, `loco_emerald_variant_pbr.png`, `loco_macro_valve_gear.png` |
 | **9-Foot Concert Grand Piano** | `deliverables/concert_grand_piano/concert_grand_piano.pipe`, `.glb` (808 KB) + QEM `_LOD1/2` | **100/100**, 35 nodes, **ALL 14 EXT + Fine PBR + `CUBICSPLINE` & `STEP` + 3 Named `cameras[]` + 2 Morphs + 149× GPU Inst**, **`concert_recital` (6ch)**, QEM **12,312 -> 6,364 -> 3,636** | `piano_studio_pbr.png`, `piano_macro_keyboard.png` |
@@ -66,19 +66,17 @@
 ## 3. Verified Commands & Exact Results
 
 ```bash
-ctest --preset release --output-on-failure         # 2/2 Passed (incl. Phase 19 fine PBR + 15-ext round-trip + OpenUSD/USDZ 64B test)
+ctest --preset release --output-on-failure         # 2/2 Passed (incl. Phase 20 KHR_materials_diffuse_transmission + anim pose + morph + GPU inst test)
 ctest --preset release-static --output-on-failure  # 2/2 Passed
-ctest --preset sanitizer --output-on-failure       # 2/2 Passed (ASan+LSan+UBSan clean + ASan kyoto_pagoda LOD & USDZ export clean)
-bash tools/build_wasm.sh                           # docs/bobc_scalar.wasm (581K, 0 v128 verified!), bobc_simd128.wasm (575K)
+ctest --preset sanitizer --output-on-failure       # 2/2 Passed (ASan+LSan+UBSan clean + ASan royal_galleon LOD, USDZ & --anim-time 1.2 PBR clean)
+bash tools/build_wasm.sh                           # docs/bobc_scalar.wasm (0 v128 verified!), bobc_simd128.wasm
 python3 tests/test_lod_regression.py               # 100% PASS
-python3 tests/test_articulation.py ...             # 54/54 GLBs PASS + kyoto_pagoda.usdz 64B alignment PASS!
-python3 tools/bench_agent_workflow.py ./build/release/bobc # 20/20 deliverables 3x byte-identical (batch 2.71ms / 3.9MB RSS, mcp 2.77ms / 3.9MB RSS)
+python3 tests/test_articulation.py ...             # 57/57 GLBs PASS + kyoto_pagoda.usdz & royal_galleon.usdz 64B alignment PASS!
+python3 tools/bench_agent_workflow.py ./build/release/bobc # 21/21 deliverables 3x byte-identical
 ```
 
 ---
 
-## 4. Next Autonomous Phase (Phase 20 — Ready to Launch)
-1. **16th Official Khronos glTF 2.0 Extension: `KHR_materials_diffuse_transmission` (Subsurface Translucent Thin/Thick Materials — marble, jade, wax, shoji paper, leaves, skin!) + `bobc render --anim-time <sec>` Keyframe Pose Render CLI (evaluate any `anim_track` `LINEAR`/`STEP`/`CUBICSPLINE` TRS + morph `"weights"` pose directly in CPU PBR & Draft renderers!)** in C23 (`src/core/internal.h`, `src/geom/mesh.c`, `src/lang/eval.c`, `src/codec/mesh_export.c`, `src/codec/mesh_import.c`, `src/render/pathtrace.c`, `src/cli/main.c`).
-2. **Hero Asset #21:** Artisanal Venetian Murano Glass & Marble Chandelier OR Articulated Medieval Clockwork Automaton / Sailing Tall Ship proving ALL 16 Official glTF 2.0 extensions (incl. `KHR_materials_diffuse_transmission` backlit translucent alabaster/parchment/jade!), live `--anim-time <sec>` PBR action-pose rendering, 3 switchable liveries, OpenUSD `.usdz`, and watertight QEM LOD0/1/2!
-
-
+## 4. Next Autonomous Phase (Phase 21 — Ready to Launch)
+1. **Zero-FFmpeg Articulated Keyframe Animation Video & GIF Renderer (`bobc render --anim-clip <name> --frames N --fps F --out anim.gif|.y4m` evaluating `t = 0..clip_duration` through `bobc_scene_apply_anim_pose()` for both PBR and Draft modes + optional `--turntable` orbit + `--camera` + `--mat-variant`!) + `KHR_mesh_quantization` Compact Game-Engine GLB Export (`--quantize` int16 `NORMAL`/`TEXCOORD_0` + 100% lossless `import_glb()` decode!)** in C23 (`src/anim/anim.c`, `src/cli/main.c`, `src/codec/mesh_export.c`, `src/codec/mesh_import.c`, `src/core/internal.h`, `src/lang/spec.c`).
+2. **Hero Asset #22:** Articulated Renaissance Da Vinci Mechanical Ornithopter (proving **ALL 17 Official glTF 2.0 Extensions** incl. `KHR_mesh_quantization` + `KHR_materials_diffuse_transmission` sunlit oiled-parchment flapping wings + native C23 animated PBR `.gif` showcase rendered directly from `anim_track`!)

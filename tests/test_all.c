@@ -1792,6 +1792,95 @@ static void test_phase19_fine_pbr_variants_roundtrip_and_usd(void) {
     bobc_ctx_destroy(ctx);
 }
 
+static void test_phase20_diffuse_transmission_and_anim_pose(void) {
+    printf("Testing Phase 20: 16th Official glTF Extension KHR_materials_diffuse_transmission + --anim-time hierarchical pose evaluator...\n");
+    bobc_ctx_t *ctx = bobc_ctx_create(NULL, NULL);
+    assert(ctx != NULL);
+    bobc_doc_t *doc = bobc_doc_create(ctx);
+    assert(doc != NULL);
+
+    /* 1. KHR_materials_diffuse_transmission export + lossless import_glb() round-trip */
+    const char *src_dt =
+        "sail = box(0.8, 0.02, 1.0) | move(0, 0, 0.6)\n"
+        "  | mat(color=(0.95, 0.90, 0.78), roughness=0.72, diffuse_trans=0.78, diffuse_trans_color=(1.0, 0.84, 0.52))\n";
+    assert(bobc_doc_set_source(doc, src_dt, strlen(src_dt)) == BOBC_OK);
+    bobc_eval_opts_t ev = bobc_eval_opts_default();
+    assert(bobc_doc_eval(doc, &ev, NULL) == BOBC_OK);
+    const bobc_scene_t *scene = bobc_doc_scene(doc);
+    assert(scene != NULL && bobc_scene_part_count(scene) == 1);
+
+    mem_sink_t glb = {0};
+    bobc_writer_t gw = { &glb, mem_write_fn, 0, 0 };
+    bobc_export_opts_t eo = bobc_export_opts_default();
+    eo.format = BOBC_FMT_GLB;
+    eo.scene_all = true;
+    assert(bobc_scene_export(ctx, scene, &eo, &gw) == BOBC_OK);
+
+    uint32_t jlen = bobc_read_le32(glb.buf + 12);
+    char *jcopy = (char *)malloc((size_t)jlen + 1);
+    assert(jcopy != NULL);
+    memcpy(jcopy, glb.buf + 20, jlen);
+    jcopy[jlen] = '\0';
+    assert(strstr(jcopy, "\"KHR_materials_diffuse_transmission\"") != NULL);
+    assert(strstr(jcopy, "\"diffuseTransmissionFactor\":0.78") != NULL);
+    assert(strstr(jcopy, "\"diffuseTransmissionColorFactor\":[") != NULL);
+    free(jcopy);
+
+    bobc_mesh_t *imp = NULL;
+    assert(bobc_import_mesh_bytes(ctx, glb.buf, glb.len, BOBC_FMT_GLB, &imp) == BOBC_OK && imp != NULL);
+    assert(fabs((double)imp->mat.diffuse_trans - 0.78) < 0.005);
+    assert(imp->mat.has_diffuse_trans_color);
+    assert(imp->mat.diffuse_trans_color[0] > 0.95f && imp->mat.diffuse_trans_color[2] < 0.60f);
+    bobc_mesh_release(imp);
+    free(glb.buf);
+
+    /* 2. Hierarchical bobc_scene_apply_anim_pose() with parent-child inheritance + morph deltas + GPU instances */
+    const char *src_pose =
+        "mast = cyl(0.04, 1.0, 12) | align_z0(0) | pivot((0, 0, 0))\n"
+        "_sail_b = box(0.6, 0.04, 0.5) | move(0.3, 0, 0.6)\n"
+        "_sail_m = _sail_b | move(0, 0.25, 0)\n"
+        "boom_sail = _sail_b | morph_target(_sail_m, name=\"billow\", weight=0.0) | pivot((0, 0, 0.6)) | parent(\"mast\")\n"
+        "mast_rivet = sphere(0.02, 8, 6) | gpu_instances([((0.4, 0.0, 0.5), (0.0, 0.0, 0.0), 1.0)]) | parent(\"mast\")\n"
+        "anim_track(\"mast\", clip=\"sail_gust\", interp=\"cubic\", rot=[(0.0, (0, 0, 0)), (1.0, (0, 0, 90)), (2.0, (0, 0, 0))])\n"
+        "anim_track(\"boom_sail\", clip=\"sail_gust\", interp=\"cubic\", weights=[(0.0, [0.0]), (1.0, [0.85]), (2.0, [0.0])])\n";
+    assert(bobc_doc_set_source(doc, src_pose, strlen(src_pose)) == BOBC_OK);
+    assert(bobc_doc_eval(doc, &ev, NULL) == BOBC_OK);
+    bobc_scene_t *ms = (bobc_scene_t *)bobc_doc_scene(doc);
+    assert(ms != NULL && ms->part_count == 3u);
+    bobc_mesh_update_bbox(ms->parts[1].mesh);
+    double rest_cx = 0.5 * (ms->parts[1].mesh->bbox_min[0] + ms->parts[1].mesh->bbox_max[0]);
+    double rest_cy = 0.5 * (ms->parts[1].mesh->bbox_min[1] + ms->parts[1].mesh->bbox_max[1]);
+    assert(fabs(rest_cx - 0.3) < 0.02 && fabs(rest_cy) < 0.02);
+
+    /* Apply pose at t=1.0s: parent mast rotates +90 deg around Z ->
+     *   - child boom_sail swings from (0.3, 0) to (0, 0.3)
+     *   - morph delta (0, +0.25, 0) rotates ONCE to (-0.25, 0, 0) and weight becomes 0.85
+     *   - GPU-instanced child mast_rivet moves from (0.4, 0, 0.5) to (0, 0.4, 0.5) with rot_z=+90 deg! */
+    bobc_mesh_t **saved = bobc_scene_apply_anim_pose(ctx, ms, "sail_gust", 1.0);
+    assert(saved != NULL);
+    bobc_mesh_update_bbox(ms->parts[1].mesh);
+    double posed_cx = 0.5 * (ms->parts[1].mesh->bbox_min[0] + ms->parts[1].mesh->bbox_max[0]);
+    double posed_cy = 0.5 * (ms->parts[1].mesh->bbox_min[1] + ms->parts[1].mesh->bbox_max[1]);
+    assert(fabs(posed_cx) < 0.03 && fabs(posed_cy - 0.3) < 0.03);
+    assert(fabs((double)ms->parts[1].mesh->morphs[0].default_weight - 0.85) < 0.02);
+    assert(fabs((double)ms->parts[1].mesh->morphs[0].dx[0] + 0.25) < 0.01);
+    assert(fabs((double)ms->parts[1].mesh->morphs[0].dy[0]) < 0.01);
+    assert(ms->parts[2].mesh->instance_count == 1u);
+    assert(fabs((double)ms->parts[2].mesh->instances[0].pos[0]) < 0.01);
+    assert(fabs((double)ms->parts[2].mesh->instances[0].pos[1] - 0.4) < 0.01);
+    assert(fabs((double)ms->parts[2].mesh->instances[0].rot_deg[2] - 90.0) < 0.5);
+
+    /* Restore pose -> exact original rest geometry, weight 0.0, and instance pos (0.4, 0, 0.5)! */
+    bobc_scene_restore_anim_pose(ctx, ms, saved);
+    bobc_mesh_update_bbox(ms->parts[1].mesh);
+    assert(fabs(0.5 * (ms->parts[1].mesh->bbox_min[0] + ms->parts[1].mesh->bbox_max[0]) - 0.3) < 0.02);
+    assert(fabs((double)ms->parts[1].mesh->morphs[0].default_weight) < 1e-5);
+    assert(fabs((double)ms->parts[2].mesh->instances[0].pos[0] - 0.4) < 0.01);
+
+    bobc_doc_destroy(doc);
+    bobc_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_first_milestone_and_error_recovery();
     test_kernel_closed_and_glb_bounds();
@@ -1818,6 +1907,7 @@ int main(void) {
     test_phase17_cubicspline_step_and_multicamera();
     test_phase18_material_variants();
     test_phase19_fine_pbr_variants_roundtrip_and_usd();
+    test_phase20_diffuse_transmission_and_anim_pose();
     printf("ALL UNIT TESTS PASSED!\n");
     return 0;
 }

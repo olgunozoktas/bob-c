@@ -1,0 +1,428 @@
+# =============================================================================
+# Bob-C Hero Asset #21: 18th-Century Royal Galleon Tall Ship
+# Proves ALL 16 Official Khronos/EXT glTF 2.0 Extensions + Phase 20 Features:
+#   - 16th Official Extension: KHR_materials_diffuse_transmission (backlit
+#     translucent curved billowing linen sails + alabaster stern lantern!)
+#   - Real-Time Keyframe Pose Rendering: bobc render --anim-time 1.2
+#   - KHR_materials_variants (3 switchable maritime liveries: Royal Navy Gold,
+#     Crimson Armada, Obsidian Corsair) + OpenUSD (.usda/.usdz 64B-aligned)
+#   - Fine PBR (clearcoat_roughness, sheen_color, sheen_roughness, aniso_rot)
+#   - 128x GPU Instancing (EXT_mesh_gpu_instancing + USD PointInstancer)
+#   - 2 Morph Targets (sail_billow, sail_luff) + CUBICSPLINE & STEP 6ch anim
+#   - 3 Named Cameras, BVH COLOR_0 AO, 100/100 audit, WT=ok across QEM LOD0/1/2
+# =============================================================================
+
+# --- Reusable 16-Extension + Multi-Livery Material Helpers ---
+
+def m_hull_oak(x) = x | mat("wood", color=(0.30, 0.165, 0.088), color2=(0.19, 0.10, 0.052),
+        shader="wood", scale=2.8, roughness=0.34, clearcoat=0.72, clearcoat_roughness=0.14,
+        bump=0.032, wear=0.12, grime=0.10, uv_scale=(2.4, 1.8), uv_rot=0.0)
+    | mat_variant("Royal Navy Gold", "wood", color=(0.30, 0.165, 0.088), color2=(0.19, 0.10, 0.052),
+        shader="wood", scale=2.8, roughness=0.34, clearcoat=0.72, clearcoat_roughness=0.14, bump=0.032)
+    | mat_variant("Crimson Armada", color=(0.54, 0.068, 0.062), roughness=0.16, metallic=0.0,
+        clearcoat=0.96, clearcoat_roughness=0.038, spec_factor=0.95)
+    | mat_variant("Obsidian Corsair", color=(0.062, 0.066, 0.078), roughness=0.28, metallic=0.12,
+        clearcoat=0.55, clearcoat_roughness=0.16, bump=0.028)
+
+def m_bulwark_navy(x) = x | mat("plastic", color=(0.065, 0.135, 0.275), roughness=0.22,
+        clearcoat=0.90, clearcoat_roughness=0.055, spec_factor=0.92)
+    | mat_variant("Royal Navy Gold", color=(0.065, 0.135, 0.275), roughness=0.22,
+        clearcoat=0.90, clearcoat_roughness=0.055)
+    | mat_variant("Crimson Armada", color=(0.17, 0.038, 0.042), roughness=0.20,
+        clearcoat=0.92, clearcoat_roughness=0.045)
+    | mat_variant("Obsidian Corsair", "steel", color=(0.14, 0.14, 0.16), metallic=0.82, roughness=0.30,
+        aniso=0.55, aniso_rot=90)
+
+# 16th Official Extension: Backlit Translucent Linen Sails (KHR_materials_diffuse_transmission + sheen!)
+def m_sail_linen(x) = x | mat("fabric", color=(0.94, 0.89, 0.77), roughness=0.78,
+        diffuse_trans=0.82, diffuse_trans_color=(1.0, 0.85, 0.50),
+        sheen=0.74, sheen_color=(1.0, 0.95, 0.82), sheen_roughness=0.54)
+    | mat_variant("Royal Navy Gold", "fabric", color=(0.94, 0.89, 0.77), roughness=0.78,
+        diffuse_trans=0.82, diffuse_trans_color=(1.0, 0.85, 0.50),
+        sheen=0.74, sheen_color=(1.0, 0.95, 0.82), sheen_roughness=0.54)
+    | mat_variant("Crimson Armada", "fabric", color=(0.96, 0.86, 0.72), roughness=0.74,
+        diffuse_trans=0.78, diffuse_trans_color=(1.0, 0.60, 0.34),
+        sheen=0.82, sheen_color=(1.0, 0.78, 0.48), sheen_roughness=0.45)
+    | mat_variant("Obsidian Corsair", "fabric", color=(0.14, 0.12, 0.13), roughness=0.82,
+        diffuse_trans=0.42, diffuse_trans_color=(0.75, 0.24, 0.18),
+        sheen=0.88, sheen_color=(0.68, 0.18, 0.16), sheen_roughness=0.38)
+
+def m_alabaster_globe(x) = x | mat("ceramic", color=(0.98, 0.93, 0.82), roughness=0.32,
+        diffuse_trans=0.88, diffuse_trans_color=(1.0, 0.76, 0.34),
+        clearcoat=0.45, clearcoat_roughness=0.14)
+
+def m_gilded_brass(x) = x | mat("gold", color=(0.92, 0.74, 0.28), roughness=0.18, metallic=0.95,
+        aniso=0.82, aniso_rot=90, clearcoat=0.32, clearcoat_roughness=0.06)
+
+def m_cannon_bronze(x) = x | mat("brass", color=(0.24, 0.20, 0.14), roughness=0.32, metallic=0.88,
+        aniso=0.70, aniso_rot=45, wear=0.16, grime=0.14)
+
+def m_teak_deck(x) = x | mat("wood", color=(0.56, 0.38, 0.21), color2=(0.44, 0.28, 0.15),
+        shader="wood", scale=3.2, roughness=0.50, bump=0.024, uv_scale=(3.0, 2.0))
+
+def m_rigging_tar(x) = x | mat("wood", color=(0.13, 0.10, 0.08), roughness=0.78, bump=0.02)
+
+def m_ocean_crystal(x) = x | mat("water", color=(0.56, 0.84, 0.94), roughness=0.04,
+        transmission=0.88, ior=1.34, thickness=0.22, atten_dist=0.34,
+        atten_color=(0.05, 0.32, 0.52), dispersion=0.52, iridescence=0.28, irid_thickness=340,
+        spec_factor=0.95, spec_color=(0.86, 0.96, 1.0))
+
+def m_pearl_emblem(x) = x | mat("ceramic", color=(0.16, 0.22, 0.30), roughness=0.08, metallic=0.22,
+        clearcoat=1.0, clearcoat_roughness=0.02, iridescence=0.95, irid_ior=1.52, irid_thickness=430,
+        spec_factor=0.96, spec_color=(0.82, 0.96, 1.0))
+
+def m_cabin_glow(x) = x | mat("neon", color=(1.0, 0.86, 0.54), emissive=(1.0, 0.66, 0.20), emission=2.6)
+
+def m_pennant_unlit(x) = x | mat("plastic", color=(0.98, 0.80, 0.22), unlit=true, roughness=0.25)
+
+# --- Sculpted Nautical Planform & Curved Sail Helpers ---
+
+# Authentic ship planform: tapered square transom at -len_a, sweeping waist, pointed cutwater prow at +len_f!
+def ship_plan(len_a, len_f, half_b, stern_b) = [
+    (-len_a,           -stern_b),
+    (-len_a * 0.72,    -half_b * 0.86),
+    (-len_a * 0.30,    -half_b * 0.98),
+    ( len_f * 0.12,    -half_b),
+    ( len_f * 0.54,    -half_b * 0.82),
+    ( len_f * 0.82,    -half_b * 0.42),
+    ( len_f,            0.0),
+    ( len_f * 0.82,     half_b * 0.42),
+    ( len_f * 0.54,     half_b * 0.82),
+    ( len_f * 0.12,     half_b),
+    (-len_a * 0.30,     half_b * 0.98),
+    (-len_a * 0.72,     half_b * 0.86),
+    (-len_a,            stern_b)
+]
+
+# Smoothly curved, wind-bellied 3D square sail (8 height stations x 18-point cambered cross-section = watertight!)
+def _sail_ring(cx, half_y, belly, thick) = [
+    (cx + belly * 0.18 + thick, -half_y),
+    (cx + belly * 0.58 + thick, -half_y * 0.75),
+    (cx + belly * 0.86 + thick, -half_y * 0.45),
+    (cx + belly * 0.98 + thick, -half_y * 0.16),
+    (cx + belly * 0.98 + thick,  half_y * 0.16),
+    (cx + belly * 0.86 + thick,  half_y * 0.45),
+    (cx + belly * 0.58 + thick,  half_y * 0.75),
+    (cx + belly * 0.18 + thick,  half_y),
+    (cx + belly * 0.18 - thick,  half_y),
+    (cx + belly * 0.58 - thick,  half_y * 0.75),
+    (cx + belly * 0.86 - thick,  half_y * 0.45),
+    (cx + belly * 0.98 - thick,  half_y * 0.16),
+    (cx + belly * 0.98 - thick, -half_y * 0.16),
+    (cx + belly * 0.86 - thick, -half_y * 0.45),
+    (cx + belly * 0.58 - thick, -half_y * 0.75),
+    (cx + belly * 0.18 - thick, -half_y)
+]
+
+def make_sail(cx, z_bot, z_top, w_bot, w_top, belly) = loft([
+    (z_bot + (z_top - z_bot) * (k / 7.0),
+     _sail_ring(cx, 0.5 * (w_bot + (w_top - w_bot) * (k / 7.0)),
+                belly * sin(pi * (k / 7.0)) * (0.28 + 0.72 * sin(pi * (k / 7.0))),
+                0.0055))
+    for k in range(8)
+]) | smooth(55)
+
+# --- 1. Carved Museum Walnut Plinth & Crisp Volumetric Sapphire Ocean Resin Block (ground_z = 0.000m) ---
+_plinth_base = box(2.58, 1.22, 0.075) | bevel("top_rim", 0.014, 2) | align_z0(0.0)
+_plinth_step = box(2.42, 1.06, 0.045) | bevel("top_rim", 0.010, 2) | align_z0(0.075)
+display_plinth = m_teak_deck(
+    join(_plinth_base, _plinth_step) | smooth(25)
+    | bake_ao(samples=24, radius=0.40, strength=0.65)
+    | vcol_grad(axis="z", low=(0.72, 0.68, 0.64), high=(1.0, 1.0, 0.98), contrast=1.12)
+)
+
+# Razor-clean museum ocean resin diorama block resting on display_plinth (Z = 0.120 .. 0.295)
+ocean_waves = m_ocean_crystal(
+    box(2.32, 0.96, 0.175) | align_z0(0.120)
+)
+
+# --- 2. Sculpted Galleon Hull (True Cutwater Prow, Tumblehome Belly & Swept Stern!) ---
+# Ship oriented along X: transom at X = -0.88, pointed prow at X = +1.02, waterline at Z = 0.28
+_hull_body = loft([
+    (0.21, ship_plan(0.68, 0.76, 0.11, 0.065)),
+    (0.29, ship_plan(0.78, 0.88, 0.22, 0.140)),
+    (0.39, ship_plan(0.84, 0.95, 0.275, 0.195)),
+    (0.50, ship_plan(0.87, 0.99, 0.285, 0.215)),
+    (0.61, ship_plan(0.88, 1.01, 0.258, 0.205))
+])
+# Stepped raised quarterdeck / stern castle & forecastle conforming to hull beam!
+_stern_castle = loft([
+    (0.59, [(-0.88, -0.205), (-0.42, -0.245), (-0.42, 0.245), (-0.88, 0.205)]),
+    (0.71, [(-0.90, -0.192), (-0.43, -0.228), (-0.43, 0.228), (-0.90, 0.192)]),
+    (0.81, [(-0.92, -0.180), (-0.46, -0.210), (-0.46, 0.210), (-0.92, 0.180)])
+])
+_fore_castle = loft([
+    (0.59, [(0.50, -0.235), (0.84, -0.145), (0.98, 0.0), (0.84, 0.145), (0.50, 0.235)]),
+    (0.70, [(0.52, -0.218), (0.86, -0.132), (1.02, 0.0), (0.86, 0.132), (0.52, 0.218)])
+])
+_keel_bar      = box(1.52, 0.042, 0.070) | move(0.04, 0.0, 0.225)
+_cutwater_stem = polygon([(0.78, 0.22), (0.96, 0.25), (1.10, 0.68), (0.98, 0.72), (0.82, 0.42)], h=0.044, plane="xz")
+_bowsprit_spar = cone(0.032, 0.015, 0.78, 16) | rot(0, 68, 0) | move(1.16, 0.0, 0.82)
+ship_hull = m_hull_oak(
+    join(_hull_body, _stern_castle, _fore_castle, _keel_bar, _cutwater_stem, _bowsprit_spar)
+    | smooth(35) | bake_ao(samples=20, radius=0.35, strength=0.58)
+) | pivot((0.0, 0.0, 0.36))
+
+# Flush-Conforming Curved Navy Bulwark Gunwale Walls & Poop-Deck Parapet (revealing recessed teak waist deck!)
+_waist_l = polygon([(-0.46, -0.258), (0.08, -0.264), (0.54, -0.234), (0.54, -0.204), (0.08, -0.232), (-0.46, -0.226)], h=0.092) | align_z0(0.60)
+_waist_r = polygon([(-0.46,  0.226), (0.08,  0.232), (0.54,  0.204), (0.54,  0.234), (0.08,  0.264), (-0.46,  0.258)], h=0.092) | align_z0(0.60)
+_poop_parapet = join(
+    polygon([(-0.92, -0.184), (-0.46, -0.214), (-0.46, -0.186), (-0.89, -0.158)], h=0.095) | align_z0(0.80),
+    polygon([(-0.92,  0.184), (-0.89,  0.158), (-0.46,  0.186), (-0.46,  0.214)], h=0.095) | align_z0(0.80),
+    box(0.036, 0.368, 0.115) | bevel("top_rim", 0.006, 1) | move(-0.905, 0.0, 0.848)
+)
+bulwark_trim = m_bulwark_navy(
+    join(_waist_l, _waist_r, _poop_parapet) | smooth(30)
+) | pivot((0.0, 0.0, 0.36)) | parent("ship_hull")
+
+# Planked Teak Main Deck (clearly visible inside waist bulwarks!), Forecastle Deck & Poop Deck
+teak_decks = m_teak_deck(join(
+    polygon(ship_plan(0.84, 0.94, 0.236, 0.188), h=0.030) | align_z0(0.608),
+    polygon([(-0.88, -0.172), (-0.46, -0.198), (-0.46, 0.198), (-0.88, 0.172)], h=0.024) | align_z0(0.798),
+    polygon([(0.52, -0.202), (0.83, -0.122), (0.96, 0.0), (0.83, 0.122), (0.52, 0.202)], h=0.024) | align_z0(0.690),
+    # Midship wooden cargo hatch grating on main waist deck
+    box(0.28, 0.16, 0.032) | bevel("top_rim", 0.005, 1) | move(0.22, 0.0, 0.648)
+) | smooth(25)) | pivot((0.0, 0.0, 0.36)) | parent("ship_hull")
+
+# --- 3. Ornate Gilded Brass Sheer Strakes, 5-Pane Stern Gallery, Lantern Cage & Figurehead ---
+# Swept hull-hugging gilded sheer moldings (port & starboard tubes along hull curves!)
+_strake_pts_l = [(-0.87, -0.214, 0.56), (-0.45, -0.274, 0.545), (0.05, -0.286, 0.535), (0.55, -0.238, 0.555), (0.96, -0.04, 0.59)]
+_strake_pts_r = [(-0.87,  0.214, 0.56), (-0.45,  0.274, 0.545), (0.05,  0.286, 0.535), (0.55,  0.238, 0.555), (0.96,  0.04, 0.59)]
+_strakes = join(
+    tube(spline(_strake_pts_l, 18), r=0.013, segs=10),
+    tube(spline(_strake_pts_r, 18), r=0.013, segs=10)
+)
+# Ornate 5-Pane Recessed Stern Gallery Balcony, Cornice & Mullion Pilasters
+_gallery_frame = join(
+    box(0.058, 0.40, 0.022) | bevel("all", 0.004, 1) | move(-0.922, 0.0, 0.768),
+    box(0.068, 0.41, 0.024) | bevel("all", 0.004, 1) | move(-0.916, 0.0, 0.625),
+    join([cyl(0.009, 0.148, 10) | move(-0.930, y, 0.696) for y in [-0.175, -0.105, -0.035, 0.035, 0.105, 0.175]]),
+    # Quarter-gallery side window gilded frames
+    box(0.18, 0.018, 0.016) | move(-0.74, -0.216, 0.742),
+    box(0.18, 0.018, 0.016) | move(-0.74, -0.216, 0.654),
+    box(0.18, 0.018, 0.016) | move(-0.74,  0.216, 0.742),
+    box(0.18, 0.018, 0.016) | move(-0.74,  0.216, 0.654)
+)
+# Sculpted Gilded Crest Wreath Ring framing the Pearl Emblem on the Stern Transom
+_crest_wreath = torus(0.056, 0.009, 24, 10) | rot(0, 90, 0) | move(-0.932, 0.0, 0.842)
+# Sculpted Gilded Prow Figurehead (heraldic rising lion torso, mane, curved beakhead scroll)
+_figurehead = join(
+    sphere(0.044, 16, 12) | scale(1.45, 0.85, 1.15) | move(1.04, 0.0, 0.69),
+    sphere(0.032, 14, 10) | move(1.09, 0.0, 0.745),
+    cone(0.030, 0.008, 0.13, 12) | rot(0, 68, 0) | move(1.13, 0.0, 0.72),
+    tube([(0.90, 0.0, 0.56), (1.00, 0.0, 0.62), (1.09, 0.0, 0.70)], r=0.016, segs=10)
+)
+# Ornate Poop-Deck Stern Lantern Base, Crown Spire & 4 Vertical Brass Cage Ribs
+_lantern_cage = join(
+    cyl(0.038, 0.020, 14) | move(-0.915, 0.0, 0.922),
+    cone(0.050, 0.008, 0.046, 14) | move(-0.915, 0.0, 1.048),
+    sphere(0.011, 10, 8) | move(-0.915, 0.0, 1.076),
+    cyl(0.012, 0.046, 10) | move(-0.915, 0.0, 0.902),
+    join([
+        cyl(0.0045, 0.106, 8) | move(-0.915 + 0.039 * cos(radians(a)), 0.039 * sin(radians(a)), 0.980)
+        for a in [45, 135, 225, 315]
+    ])
+)
+gilded_fittings = m_gilded_brass(
+    join(_strakes, _gallery_frame, _crest_wreath, _figurehead, _lantern_cage) | smooth(40)
+) | pivot((0.0, 0.0, 0.36)) | parent("ship_hull")
+
+# Warm Amber Recessed Captain's Stern Gallery Windows (KHR_materials_emissive_strength — rich amber, zero blowout!)
+stern_windows = m_cabin_glow(join(
+    box(0.022, 0.34, 0.120) | move(-0.912, 0.0, 0.696),
+    box(0.155, 0.018, 0.072) | move(-0.74, -0.208, 0.698),
+    box(0.155, 0.018, 0.072) | move(-0.74,  0.208, 0.698),
+    sphere(0.020, 12, 10) | move(-0.915, 0.0, 0.980)
+)) | pivot((0.0, 0.0, 0.36)) | parent("ship_hull")
+
+# Translucent Alabaster Poop-Deck Lantern Globe (16th Extension: KHR_materials_diffuse_transmission!)
+stern_lantern_globe = m_alabaster_globe(
+    sphere(0.037, 18, 12) | scale(1.0, 1.0, 1.32) | move(-0.915, 0.0, 0.980) | smooth(45)
+) | pivot((0.0, 0.0, 0.36)) | parent("ship_hull")
+
+# Iridescent Mother-of-Pearl Stern Crest Medallion framed inside the gilded wreath!
+pearl_crest = m_pearl_emblem(
+    cyl(0.048, 0.020, 22, axis="x") | move(-0.930, 0.0, 0.842) | smooth(40)
+) | pivot((0.0, 0.0, 0.36)) | parent("ship_hull")
+
+# --- 4. Three Tapered Masts, Crow's Nest Fighting Tops, Yards & Full Standing Rigging! ---
+_main_mast  = cone(0.034, 0.014, 1.62, 16) | align_z0(0.60)
+_fore_mast  = cone(0.030, 0.013, 1.38, 16) | align_z0(0.60) | move( 0.50, 0.0, 0.0)
+_miz_mast   = cone(0.025, 0.011, 1.14, 16) | align_z0(0.79) | move(-0.56, 0.0, 0.0)
+_tops = join(
+    cyl(0.095, 0.024, 16) | move( 0.00, 0.0, 1.44),
+    cyl(0.082, 0.022, 16) | move( 0.50, 0.0, 1.30),
+    cyl(0.070, 0.020, 14) | move(-0.56, 0.0, 1.38)
+)
+_fore_yards = join(
+    cyl(0.014, 0.68, 12, axis="y") | move( 0.50, 0.0, 1.24),
+    cyl(0.011, 0.50, 12, axis="y") | move( 0.50, 0.0, 1.64),
+    cyl(0.011, 0.44, 12, axis="y") | move(-0.56, 0.0, 1.34),
+    cyl(0.010, 0.56, 12, axis="x") | rot(0, -24, 0) | move(-0.76, 0.0, 1.22)
+)
+# Authentic Standing Rigging: forestays, topmast stays & port/starboard shrouds!
+_stays = join(
+    tube([(1.48, 0.0, 0.96), (0.50, 0.0, 1.88)], r=0.0045, segs=6),
+    tube([(1.26, 0.0, 0.86), (0.50, 0.0, 1.32)], r=0.0045, segs=6),
+    tube([(0.50, 0.0, 1.84), (0.00, 0.0, 2.14)], r=0.0045, segs=6),
+    tube([(0.50, 0.0, 1.32), (0.00, 0.0, 1.46)], r=0.0045, segs=6),
+    tube([(0.00, 0.0, 2.14), (-0.56, 0.0, 1.86)], r=0.0045, segs=6),
+    tube([(-0.56, 0.0, 1.86), (-0.90, 0.0, 0.88)], r=0.0045, segs=6),
+    # Port & Starboard Shroud Pairs (fore, main, mizzen)
+    join([
+        join(
+            tube([(mx - 0.06, sy * 0.23, 0.66), (mx, sy * 0.075, mz)], r=0.004, segs=6),
+            tube([(mx + 0.02, sy * 0.23, 0.66), (mx, sy * 0.075, mz)], r=0.004, segs=6)
+        )
+        for mx, mz in [(0.00, 1.44), (0.50, 1.30), (-0.56, 1.38)]
+        for sy in [-1.0, 1.0]
+    ])
+)
+ship_masts = m_teak_deck(join(_main_mast, _fore_mast, _miz_mast, _tops, _fore_yards, _stays) | smooth(32)) | pivot((0.0, 0.0, 0.36)) | parent("ship_hull")
+
+# Articulated Mainmast Yardarm Assembly (swings smoothly with CUBICSPLINE!)
+main_yard_arm = m_teak_deck(join(
+    cyl(0.016, 0.88, 14, axis="y") | move(0.0, 0.0, 1.38),
+    cyl(0.013, 0.68, 14, axis="y") | move(0.0, 0.0, 1.84),
+    cyl(0.010, 0.44, 12, axis="y") | move(0.0, 0.0, 2.12)
+) | smooth(32)) | pivot((0.0, 0.0, 1.38)) | parent("ship_hull")
+
+# --- 5. Backlit Translucent Curved Billowing Linen Sails (16th Extension + 2 Morph Blend Shapes!) ---
+_main_sails_rest = join(
+    make_sail(0.024, 0.88, 1.37, 0.84, 0.82, 0.135),
+    make_sail(0.022, 1.44, 1.83, 0.68, 0.62, 0.110),
+    make_sail(0.018, 1.89, 2.11, 0.44, 0.38, 0.075)
+)
+# Morph targets with identical vertex topology: gusting wind billow & luff flutter!
+_main_sails_billow = join(
+    make_sail(0.024, 0.88, 1.37, 0.84, 0.82, 0.215),
+    make_sail(0.022, 1.44, 1.83, 0.68, 0.62, 0.180),
+    make_sail(0.018, 1.89, 2.11, 0.44, 0.38, 0.125)
+)
+_main_sails_luff = join(
+    make_sail(0.024, 0.88, 1.37, 0.80, 0.82, 0.085),
+    make_sail(0.022, 1.44, 1.83, 0.64, 0.62, 0.070),
+    make_sail(0.018, 1.89, 2.11, 0.42, 0.38, 0.050)
+)
+
+main_sails = m_sail_linen(_main_sails_rest)
+    | morph_target(_main_sails_billow, name="sail_billow", weight=0.18)
+    | morph_target(_main_sails_luff, name="sail_luff", weight=0.05)
+    | pivot((0.0, 0.0, 1.38)) | parent("main_yard_arm")
+
+fore_sails = m_sail_linen(join(
+    make_sail(0.520, 0.82, 1.23, 0.64, 0.62, 0.115),
+    make_sail(0.516, 1.30, 1.63, 0.50, 0.44, 0.090),
+    make_sail(-0.540, 0.96, 1.33, 0.44, 0.40, 0.085)
+)) | pivot((0.0, 0.0, 0.36)) | parent("ship_hull")
+
+# Graceful Cambered Headsail Jibs along the Bowsprit Forestays (lofted watertight curved ribbons!)
+def _jib_slice(x0, x1, camber_y, t) = [
+    (x0,                   0.005),
+    (0.5 * (x0 + x1),      camber_y + 0.005),
+    (x1,                   0.005),
+    (x1,                  -0.005),
+    (0.5 * (x0 + x1),      camber_y - 0.005),
+    (x0,                  -0.005)
+]
+_jib_outer = loft([
+    (0.96 + 0.78 * (k / 6.0),
+     _jib_slice(0.53 + 0.0 * (k / 6.0), 1.44 - 0.88 * (k / 6.0), 0.065 * sin(pi * (k / 6.0)), k / 6.0))
+    for k in range(7)
+]) | smooth(50)
+_jib_inner = loft([
+    (0.86 + 0.46 * (k / 5.0),
+     _jib_slice(0.53, 1.22 - 0.66 * (k / 5.0), 0.045 * sin(pi * (k / 5.0)), k / 5.0))
+    for k in range(6)
+]) | smooth(50)
+jib_sail = m_sail_linen(join(_jib_outer, _jib_inner)) | pivot((0.0, 0.0, 0.36)) | parent("ship_hull")
+
+# --- 6. Articulated Ship's Helm Wheel & Stern Rudder (CUBICSPLINE!) ---
+_hwx = -0.52
+_hwz = 0.905
+_hw_rim = torus(0.068, 0.010, 20, 10) | rot(0, 90, 0) | move(_hwx, 0.0, _hwz)
+_hw_hub = cyl(0.020, 0.042, 14, axis="x") | move(_hwx, 0.0, _hwz)
+_hw_spokes = join([
+    cyl(0.006, 0.17, 8) | rot(a, 0, 0) | move(_hwx, 0.0, _hwz)
+    for a in [0, 45, 90, 135]
+])
+helm_wheel = m_gilded_brass(join(_hw_rim, _hw_hub, _hw_spokes) | smooth(35)) | pivot((_hwx, 0.0, _hwz)) | parent("ship_hull")
+
+stern_rudder = m_hull_oak(
+    polygon([(-0.87, 0.22), (-1.01, 0.22), (-0.98, 0.56), (-0.87, 0.56)], h=0.032, plane="xz") | smooth(25)
+) | pivot((-0.87, 0.0, 0.38)) | parent("ship_hull")
+
+# --- 7. Unlit Admiral's Mainmast Swallowtail Pennant (pivots cleanly RIGHT ON mainmast finial!) ---
+_pennant_pts = [(0.0, 2.21), (-0.28, 2.23), (-0.22, 2.19), (-0.28, 2.15), (0.0, 2.17)]
+signal_flags = m_pennant_unlit(
+    polygon(_pennant_pts, h=0.010, plane="xz") | smooth(25)
+) | pivot((0.0, 0.0, 2.19)) | parent("ship_hull")
+
+# --- 8. Hardware GPU Instancing (128x Instances: 20 Broadside Cannons + 48 Brass Rivets + 60 Wake Foam!) ---
+# 20 bronze broadside cannons aligned along the curved hull beam (10 port + 10 starboard)
+_cannon_xs = [-0.54, -0.41, -0.28, -0.15, -0.02, 0.11, 0.24, 0.37, 0.50, 0.62]
+_cannon_ys = [0.225, 0.248, 0.264, 0.273, 0.278, 0.278, 0.272, 0.260, 0.240, 0.212]
+_cannon_insts = [
+    ((_cannon_xs[k], sy * _cannon_ys[k], 0.578), (0.0, 0.0, 0.0 if sy > 0 else 180.0), 1.0)
+    for k in range(10)
+    for sy in [-1.0, 1.0]
+]
+deck_cannons = m_cannon_bronze(
+    cone(0.020, 0.013, 0.11, 12) | rot(-90, 0, 0) | smooth(35)
+) | gpu_instances(_cannon_insts) | pivot((0.0, 0.0, 0.36)) | parent("ship_hull")
+
+# 48 gilded brass hull studs hugging the swept sheer strake curve (24 port + 24 starboard)
+_stud_insts = [
+    ((-0.78 + i * 0.068, sy * (0.278 - 0.088 * (((-0.78 + i * 0.068) - 0.05) / 0.88) ** 2), 0.546), (0.0, 0.0, 0.0), 1.0)
+    for i in range(24)
+    for sy in [-1.0, 1.0]
+]
+hull_brass_studs = m_gilded_brass(sphere(0.009, 10, 8) | smooth(35)) | gpu_instances(_stud_insts) | pivot((0.0, 0.0, 0.36)) | parent("ship_hull")
+
+# 60 organic ocean foam crests forming a natural V-shaped bow wave + foaming stern wake!
+_foam_bow_l = [
+    ((0.94 - k * 0.072, -0.045 - k * 0.016 - 0.022 * sin(k * 0.8), 0.294),
+     (0.0, 0.0, -14.0), 0.55 + 0.38 * ((k % 3) * 0.45))
+    for k in range(20)
+]
+_foam_bow_r = [
+    ((0.94 - k * 0.072,  0.045 + k * 0.016 + 0.022 * sin(k * 0.8), 0.294),
+     (0.0, 0.0,  14.0), 0.55 + 0.38 * ((k % 3) * 0.45))
+    for k in range(20)
+]
+_foam_wake = [
+    ((-0.76 - (k % 10) * 0.036, (-0.12 if k < 10 else 0.12) * (0.65 + (k % 10) * 0.12) + 0.025 * sin(k * 1.4), 0.294),
+     (0.0, 0.0, 6.0 * cos(k)), 0.50 + 0.45 * ((k % 4) * 0.3))
+    for k in range(20)
+]
+ocean_foam = m_alabaster_globe(
+    sphere(0.020, 10, 8) | scale(1.75, 0.68, 0.28) | smooth(35)
+) | gpu_instances(_foam_bow_l + _foam_bow_r + _foam_wake)
+
+# --- 9. 6-Channel Galleon Voyage Animation (CUBICSPLINE + STEP + Morph Weights!) ---
+anim_track("ship_hull", clip="galleon_voyage", interp="cubic",
+    rot=[(0.0, (0, 0, 0)), (1.2, (10, -3.0, 0)), (2.4, (-8, 2.5, 0)), (3.6, (0, 0, 0))])
+anim_track("main_yard_arm", clip="galleon_voyage", interp="cubic",
+    rot=[(0.0, (0, 0, 0)), (1.2, (0, 0, 24)), (2.4, (0, 0, -16)), (3.6, (0, 0, 0))])
+anim_track("main_sails", clip="galleon_voyage", interp="cubic",
+    weights=[(0.0, [0.15, 0.05]), (1.2, [0.95, 0.20]), (2.4, [0.25, 0.85]), (3.6, [0.15, 0.05])])
+anim_track("helm_wheel", clip="galleon_voyage", interp="cubic",
+    rot=[(0.0, (0, 0, 0)), (1.2, (120, 0, 0)), (2.4, (-90, 0, 0)), (3.6, (0, 0, 0))])
+anim_track("stern_rudder", clip="galleon_voyage", interp="cubic",
+    rot=[(0.0, (0, 0, 0)), (1.2, (0, 0, -24)), (2.4, (0, 0, 20)), (3.6, (0, 0, 0))])
+anim_track("signal_flags", clip="galleon_voyage", interp="step",
+    rot=[(0.0, (0, 0, 0)), (0.9, (0, 0, 20)), (1.8, (0, 0, -16)), (2.7, (0, 0, 14)), (3.6, (0, 0, 0))])
+
+# --- 10. Golden Sunset Lighting (Strong Backlight Illuminating Translucent Sails!) & 3 Named Cameras ---
+world(top=(0.15, 0.22, 0.40), horizon=(0.78, 0.56, 0.42), bottom=(0.24, 0.26, 0.32),
+      sun=(-0.45, 0.72, 0.52), sun_strength=1.45)
+# Strong golden sunset backlight positioned behind the sails (+Y) -> physical KHR_materials_diffuse_transmission glow!
+light("point", at=(-0.5, 2.7, 2.1), color=(1.0, 0.82, 0.48), power=275)
+# Warm front-key area light illuminating oak hull, rigging & gilded brass
+light("area", at=(2.6, -2.8, 3.2), look=(0.0, 0.0, 1.0), color=(1.0, 0.96, 0.90), power=98, size=(2.2, 2.2))
+# Cool maritime fill light
+light("point", at=(-2.4, -1.8, 1.6), color=(0.72, 0.86, 1.0), power=38)
+
+camera(at=(2.55, -2.65, 1.58), look=(0.05, 0.0, 1.04), fov=42, name="studio_camera")
+add_camera(at=(-1.70, -1.02, 1.02), look=(-0.68, 0.0, 0.78), fov=36, name="macro_stern_gallery")
+add_camera(at=(2.30, -2.35, 1.46), look=(0.05, 0.0, 1.10), fov=42, name="action_gust_cam")

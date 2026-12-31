@@ -185,6 +185,9 @@ typedef struct bobc_material {
     float dispersion;        /* KHR_materials_dispersion (20 / Abbe_number, >= 0) */
     float spec_factor;       /* KHR_materials_specular specularFactor (default 1.0) */
     float spec_color[3];     /* KHR_materials_specular specularColorFactor (sRGB 0..1, default 1,1,1) */
+    float diffuse_trans;     /* KHR_materials_diffuse_transmission factor (0..1, backlit translucency) */
+    float diffuse_trans_color[3]; /* KHR_materials_diffuse_transmission color (sRGB 0..1) */
+    bool has_diffuse_trans_color;
     bool unlit;              /* KHR_materials_unlit (bypass PBR lighting attenuation) */
     float uv_offset[2];      /* KHR_texture_transform offset [u, v] */
     float uv_scale[2];       /* KHR_texture_transform scale [su, sv] (default 1, 1) */
@@ -762,6 +765,8 @@ typedef struct bobc_part_visibility {
 } bobc_part_visibility_t;
 
 bobc_status_t bobc_scene_visibility(bobc_ctx_t *ctx, const bobc_scene_t *scene, bobc_view_preset_t view, uint32_t w, uint32_t h, bobc_part_visibility_t *out_vis);
+bobc_mesh_t **bobc_scene_apply_anim_pose(bobc_ctx_t *ctx, bobc_scene_t *scene, const char *clip_name, double t_sec);
+void bobc_scene_restore_anim_pose(bobc_ctx_t *ctx, bobc_scene_t *scene, bobc_mesh_t **saved_meshes);
 bobc_status_t bobc_render_draft_rgba8(bobc_ctx_t *ctx, const bobc_scene_t *scene, const bobc_render_opts_t *opts, bobc_job_t *job, uint8_t *out_rgba8);
 bobc_status_t bobc_render_pathtrace_rgba8(bobc_ctx_t *ctx, const bobc_scene_t *scene, const bobc_render_opts_t *opts, bobc_job_t *job, uint8_t *out_rgba8);
 bobc_status_t bobc_export_svg_blueprint(bobc_ctx_t *ctx, const bobc_scene_t *scene, const bobc_export_opts_t *opts, bobc_writer_t *writer);

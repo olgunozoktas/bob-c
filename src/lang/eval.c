@@ -3132,6 +3132,13 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
         if (parse_color_val(arg_kw(&eff, "spec_color", "specular_color"), col4)) {
             for (int k = 0; k < 3; ++k) dm->spec_color[k] = col4[k];
         }
+        if ((kv = arg_kw(&eff, "diffuse_trans", "diffuse_transmission"))) dm->diffuse_trans = (float)bobc_clamp(val_as_num(kv, 0.0), 0.0, 1.0);
+        if ((kv = arg_kw(&eff, "translucency", NULL))) dm->diffuse_trans = (float)bobc_clamp(val_as_num(kv, 0.0), 0.0, 1.0);
+        if (parse_color_val(arg_kw(&eff, "diffuse_trans_color", "translucency_color"), col4)) {
+            for (int k = 0; k < 3; ++k) dm->diffuse_trans_color[k] = col4[k];
+            dm->has_diffuse_trans_color = true;
+            if (dm->diffuse_trans <= 0.0f) dm->diffuse_trans = 0.65f;
+        }
         if ((kv = arg_kw(&eff, "unlit", "shadeless"))) {
             dm->unlit = val_truthy(kv);
         }

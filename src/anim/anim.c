@@ -326,3 +326,269 @@ bobc_mesh_t *bobc_rig_bind_mesh(bobc_ctx_t *ctx, const bobc_mesh_t *m, const bob
     }
     return out;
 }
+
+/* =========================================================================
+ * Phase 20: Hierarchical Keyframe Animation Pose Evaluation (--anim-time)
+ * Evaluates LINEAR, STEP, and Fritsch-Carlson CUBICSPLINE TRS + morph weights
+ * ========================================================================= */
+static void anim_eval_track_scalar(const bobc_anim_track_t *tr, double t_sec, double *out_vals, uint32_t ncomp) {
+    if (!tr || !tr->times || !tr->vals || tr->count == 0u) return;
+    uint32_t N = tr->count;
+    uint32_t stride = tr->val_stride > 0u ? tr->val_stride : ncomp;
+    if (ncomp > stride) ncomp = stride;
+    if (N == 1u || t_sec <= (double)tr->times[0]) {
+        for (uint32_t c = 0; c < ncomp; ++c) out_vals[c] = tr->vals[c];
+        return;
+    }
+    if (t_sec >= (double)tr->times[N - 1u]) {
+        for (uint32_t c = 0; c < ncomp; ++c) out_vals[c] = tr->vals[(size_t)(N - 1u) * stride + c];
+        return;
+    }
+    uint32_t k0 = 0u;
+    while (k0 + 1u < N && (double)tr->times[k0 + 1u] < t_sec) k0++;
+    uint32_t k1 = k0 + 1u;
+    if (tr->interp == BOBC_ANIM_INTERP_STEP) {
+        for (uint32_t c = 0; c < ncomp; ++c) out_vals[c] = tr->vals[(size_t)k0 * stride + c];
+        return;
+    }
+    double t0 = (double)tr->times[k0], t1 = (double)tr->times[k1];
+    double dt = t1 - t0;
+    double u = (dt > 1e-9) ? bobc_clamp((t_sec - t0) / dt, 0.0, 1.0) : 0.0;
+    if (tr->interp == BOBC_ANIM_INTERP_CUBICSPLINE && N >= 2u) {
+        double u2 = u * u, u3 = u2 * u;
+        double h00 = 2.0 * u3 - 3.0 * u2 + 1.0;
+        double h10 = u3 - 2.0 * u2 + u;
+        double h01 = -2.0 * u3 + 3.0 * u2;
+        double h11 = u3 - u2;
+        for (uint32_t c = 0; c < ncomp; ++c) {
+            double v0 = tr->vals[(size_t)k0 * stride + c];
+            double v1 = tr->vals[(size_t)k1 * stride + c];
+            double s_cur = (dt > 1e-9) ? ((v1 - v0) / dt) : 0.0;
+            double m0 = 0.0, m1 = 0.0;
+            if (k0 > 0u) {
+                double dtp = t0 - (double)tr->times[k0 - 1u];
+                double sp = (dtp > 1e-9) ? ((v0 - tr->vals[(size_t)(k0 - 1u) * stride + c]) / dtp) : 0.0;
+                if (sp * s_cur > 0.0) m0 = 2.0 * sp * s_cur / (sp + s_cur);
+            }
+            if (k1 + 1u < N) {
+                double dtn = (double)tr->times[k1 + 1u] - t1;
+                double sn = (dtn > 1e-9) ? ((tr->vals[(size_t)(k1 + 1u) * stride + c] - v1) / dtn) : 0.0;
+                if (s_cur * sn > 0.0) m1 = 2.0 * s_cur * sn / (s_cur + sn);
+            }
+            out_vals[c] = h00 * v0 + h10 * dt * m0 + h01 * v1 + h11 * dt * m1;
+        }
+    } else {
+        for (uint32_t c = 0; c < ncomp; ++c) {
+            double v0 = tr->vals[(size_t)k0 * stride + c];
+            double v1 = tr->vals[(size_t)k1 * stride + c];
+            out_vals[c] = v0 + (v1 - v0) * u;
+        }
+    }
+}
+
+static void mat34_ident(double m[12]) {
+    memset(m, 0, 12 * sizeof(double));
+    m[0] = 1.0; m[5] = 1.0; m[10] = 1.0;
+}
+
+static void mat34_mul(const double a[12], const double b[12], double out[12]) {
+    double r[12];
+    for (int row = 0; row < 3; ++row) {
+        for (int col = 0; col < 3; ++col) {
+            r[row*4+col] = a[row*4+0]*b[0*4+col] + a[row*4+1]*b[1*4+col] + a[row*4+2]*b[2*4+col];
+        }
+        r[row*4+3] = a[row*4+0]*b[3] + a[row*4+1]*b[7] + a[row*4+2]*b[11] + a[row*4+3];
+    }
+    memcpy(out, r, sizeof(r));
+}
+
+static void mat34_euler_zup_trs(const double piv[3], const double dpos[3], const double drot_deg[3], const double dscl[3], double out[12]) {
+    double rx = bobc_deg2rad(drot_deg[0]), ry = bobc_deg2rad(drot_deg[1]), rz = bobc_deg2rad(drot_deg[2]);
+    double cx = cos(rx), sx = sin(rx), cy = cos(ry), sy = sin(ry), cz = cos(rz), sz = sin(rz);
+    /* R = Rz * Ry * Rx (matching glb_euler_zup_to_quat convention) */
+    double r00 = cz*cy, r01 = cz*sy*sx - sz*cx, r02 = cz*sy*cx + sz*sx;
+    double r10 = sz*cy, r11 = sz*sy*sx + cz*cx, r12 = sz*sy*cx - cz*sx;
+    double r20 = -sy,   r21 = cy*sx,            r22 = cy*cx;
+    double m00 = r00*dscl[0], m01 = r01*dscl[1], m02 = r02*dscl[2];
+    double m10 = r10*dscl[0], m11 = r11*dscl[1], m12 = r12*dscl[2];
+    double m20 = r20*dscl[0], m21 = r21*dscl[1], m22 = r22*dscl[2];
+    /* p' = piv + dpos + M * (p - piv) */
+    out[0] = m00; out[1] = m01; out[2]  = m02; out[3]  = piv[0] + dpos[0] - (m00*piv[0] + m01*piv[1] + m02*piv[2]);
+    out[4] = m10; out[5] = m11; out[6]  = m12; out[7]  = piv[1] + dpos[1] - (m10*piv[0] + m11*piv[1] + m12*piv[2]);
+    out[8] = m20; out[9] = m21; out[10] = m22; out[11] = piv[2] + dpos[2] - (m20*piv[0] + m21*piv[1] + m22*piv[2]);
+}
+
+bobc_mesh_t **bobc_scene_apply_anim_pose(bobc_ctx_t *ctx, bobc_scene_t *scene, const char *clip_name, double t_sec) {
+    if (!ctx || !scene || scene->part_count == 0u || scene->anim_track_count == 0u || !scene->anim_tracks) return NULL;
+    const char *clip = (clip_name && clip_name[0]) ? clip_name : scene->anim_tracks[0].clip;
+    size_t np = scene->part_count;
+    bobc_mesh_t **saved = (bobc_mesh_t **)bobc_alloc(ctx, np * sizeof(bobc_mesh_t *));
+    int32_t *parent = (int32_t *)bobc_alloc(ctx, np * sizeof(int32_t));
+    double *local_m = (double *)bobc_alloc(ctx, np * 12u * sizeof(double));
+    double *world_m = (double *)bobc_alloc(ctx, np * 12u * sizeof(double));
+    uint8_t *has_anim = (uint8_t *)bobc_alloc(ctx, np);
+    uint8_t *resolved = (uint8_t *)bobc_alloc(ctx, np);
+    if (!saved || !parent || !local_m || !world_m || !has_anim || !resolved) {
+        if (saved) bobc_free(ctx, saved, np * sizeof(bobc_mesh_t *));
+        if (parent) bobc_free(ctx, parent, np * sizeof(int32_t));
+        if (local_m) bobc_free(ctx, local_m, np * 12u * sizeof(double));
+        if (world_m) bobc_free(ctx, world_m, np * 12u * sizeof(double));
+        if (has_anim) bobc_free(ctx, has_anim, np);
+        if (resolved) bobc_free(ctx, resolved, np);
+        return NULL;
+    }
+    memset(saved, 0, np * sizeof(bobc_mesh_t *));
+    memset(has_anim, 0, np);
+    memset(resolved, 0, np);
+
+    for (size_t i = 0; i < np; ++i) {
+        parent[i] = -1;
+        mat34_ident(&local_m[i * 12u]);
+        mat34_ident(&world_m[i * 12u]);
+        bobc_mesh_t *m = scene->parts[i].mesh;
+        if (!m) continue;
+        if (m->node_parent[0]) {
+            for (size_t j = 0; j < np; ++j) {
+                if (j != i && strcmp(scene->parts[j].name, m->node_parent) == 0) {
+                    parent[i] = (int32_t)j;
+                    break;
+                }
+            }
+        }
+        double piv[3] = {0.0, 0.0, 0.0};
+        if (m->has_custom_pivot) {
+            piv[0] = m->custom_pivot[0]; piv[1] = m->custom_pivot[1]; piv[2] = m->custom_pivot[2];
+        } else if (m->pivot_mode == BOBC_PIVOT_CENTER || m->pivot_mode == BOBC_PIVOT_BASE) {
+            bobc_mesh_update_bbox(m);
+            piv[0] = 0.5 * (m->bbox_min[0] + m->bbox_max[0]);
+            piv[1] = 0.5 * (m->bbox_min[1] + m->bbox_max[1]);
+            piv[2] = (m->pivot_mode == BOBC_PIVOT_BASE) ? m->bbox_min[2] : (0.5 * (m->bbox_min[2] + m->bbox_max[2]));
+        }
+        double dpos[3] = {0.0, 0.0, 0.0};
+        double drot[3] = {0.0, 0.0, 0.0};
+        double dscl[3] = {1.0, 1.0, 1.0};
+        bool trs_hit = false;
+        for (size_t ti = 0; ti < scene->anim_track_count; ++ti) {
+            const bobc_anim_track_t *tr = &scene->anim_tracks[ti];
+            if (strcmp(tr->clip, clip) != 0 || strcmp(tr->target, scene->parts[i].name) != 0) continue;
+            if (tr->path == BOBC_ANIM_PATH_TRANSLATION) {
+                anim_eval_track_scalar(tr, t_sec, dpos, 3u);
+                trs_hit = true;
+            } else if (tr->path == BOBC_ANIM_PATH_ROTATION) {
+                anim_eval_track_scalar(tr, t_sec, drot, 3u);
+                trs_hit = true;
+            } else if (tr->path == BOBC_ANIM_PATH_SCALE) {
+                anim_eval_track_scalar(tr, t_sec, dscl, 3u);
+                trs_hit = true;
+            } else if (tr->path == BOBC_ANIM_PATH_WEIGHTS) {
+                has_anim[i] |= 2u;
+            }
+        }
+        if (trs_hit) {
+            mat34_euler_zup_trs(piv, dpos, drot, dscl, &local_m[i * 12u]);
+            has_anim[i] |= 1u;
+        }
+    }
+
+    /* Propagate parent -> child world delta matrices */
+    for (size_t pass = 0; pass < np; ++pass) {
+        bool progress = false;
+        for (size_t i = 0; i < np; ++i) {
+            if (resolved[i]) continue;
+            if (parent[i] < 0) {
+                memcpy(&world_m[i * 12u], &local_m[i * 12u], 12u * sizeof(double));
+                resolved[i] = 1u;
+                progress = true;
+            } else if (resolved[parent[i]]) {
+                mat34_mul(&world_m[(size_t)parent[i] * 12u], &local_m[i * 12u], &world_m[i * 12u]);
+                if (has_anim[parent[i]] & 1u) has_anim[i] |= 1u;
+                resolved[i] = 1u;
+                progress = true;
+            }
+        }
+        if (!progress) break;
+    }
+
+    /* Clone & pose every affected part mesh */
+    for (size_t i = 0; i < np; ++i) {
+        bobc_mesh_t *m = scene->parts[i].mesh;
+        if (!m || has_anim[i] == 0u) continue;
+        bobc_mesh_t *posed = bobc_mesh_clone(m);
+        if (!posed) continue;
+        if ((has_anim[i] & 2u) && posed->morph_count > 0u && posed->morphs) {
+            for (size_t ti = 0; ti < scene->anim_track_count; ++ti) {
+                const bobc_anim_track_t *tr = &scene->anim_tracks[ti];
+                if (strcmp(tr->clip, clip) != 0 || strcmp(tr->target, scene->parts[i].name) != 0 ||
+                    tr->path != BOBC_ANIM_PATH_WEIGHTS) continue;
+                double wbuf[BOBC_MAX_MORPH_TARGETS] = {0};
+                uint32_t nw = posed->morph_count < BOBC_MAX_MORPH_TARGETS ? posed->morph_count : BOBC_MAX_MORPH_TARGETS;
+                anim_eval_track_scalar(tr, t_sec, wbuf, nw);
+                for (uint32_t mi = 0; mi < nw; ++mi) posed->morphs[mi].default_weight = (float)wbuf[mi];
+            }
+        }
+        if (has_anim[i] & 1u) {
+            const double *wm = &world_m[i * 12u];
+            if (posed->instance_count > 0u && posed->instances) {
+                for (uint32_t ii = 0; ii < posed->instance_count; ++ii) {
+                    double imat[12], cmat[12];
+                    bobc_instance_matrix(&posed->instances[ii], imat);
+                    mat34_mul(wm, imat, cmat);
+                    double sx = sqrt(cmat[0]*cmat[0] + cmat[4]*cmat[4] + cmat[8]*cmat[8]);
+                    double sy = sqrt(cmat[1]*cmat[1] + cmat[5]*cmat[5] + cmat[9]*cmat[9]);
+                    double sz = sqrt(cmat[2]*cmat[2] + cmat[6]*cmat[6] + cmat[10]*cmat[10]);
+                    if (sx < 1e-12) sx = 1.0;
+                    if (sy < 1e-12) sy = 1.0;
+                    if (sz < 1e-12) sz = 1.0;
+                    double r00 = cmat[0] / sx;
+                    double r10 = cmat[4] / sx, r11 = cmat[5] / sy, r12 = cmat[6] / sz;
+                    double r20 = cmat[8] / sx, r21 = cmat[9] / sy, r22 = cmat[10] / sz;
+                    double rx, ry, rz;
+                    double s_neg_y = bobc_clamp(-r20, -1.0, 1.0);
+                    ry = asin(s_neg_y);
+                    if (fabs(cos(ry)) > 1e-6) {
+                        rx = atan2(r21, r22);
+                        rz = atan2(r10, r00);
+                    } else {
+                        rx = atan2(-r12, r11);
+                        rz = 0.0;
+                    }
+                    posed->instances[ii].pos[0] = (float)cmat[3];
+                    posed->instances[ii].pos[1] = (float)cmat[7];
+                    posed->instances[ii].pos[2] = (float)cmat[11];
+                    posed->instances[ii].rot_deg[0] = (float)(rx * (180.0 / BOBC_PI));
+                    posed->instances[ii].rot_deg[1] = (float)(ry * (180.0 / BOBC_PI));
+                    posed->instances[ii].rot_deg[2] = (float)(rz * (180.0 / BOBC_PI));
+                    posed->instances[ii].scale[0] = (float)sx;
+                    posed->instances[ii].scale[1] = (float)sy;
+                    posed->instances[ii].scale[2] = (float)sz;
+                }
+                posed->bbox_valid = false;
+                posed->content_hash = 0;
+            } else {
+                /* bobc_mesh_transform already rotates morph target deltas cleanly */
+                bobc_mesh_transform(posed, wm);
+            }
+        }
+        saved[i] = m;
+        scene->parts[i].mesh = posed;
+    }
+
+    bobc_free(ctx, parent, np * sizeof(int32_t));
+    bobc_free(ctx, local_m, np * 12u * sizeof(double));
+    bobc_free(ctx, world_m, np * 12u * sizeof(double));
+    bobc_free(ctx, has_anim, np);
+    bobc_free(ctx, resolved, np);
+    return saved;
+}
+
+void bobc_scene_restore_anim_pose(bobc_ctx_t *ctx, bobc_scene_t *scene, bobc_mesh_t **saved_meshes) {
+    if (!ctx || !scene || !saved_meshes) return;
+    size_t np = scene->part_count;
+    for (size_t i = 0; i < np; ++i) {
+        if (saved_meshes[i]) {
+            bobc_mesh_release(scene->parts[i].mesh);
+            scene->parts[i].mesh = saved_meshes[i];
+        }
+    }
+    bobc_free(ctx, saved_meshes, np * sizeof(bobc_mesh_t *));
+}

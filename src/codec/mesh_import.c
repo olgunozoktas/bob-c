@@ -872,6 +872,18 @@ static bobc_status_t import_glb(bobc_ctx_t *ctx, const uint8_t *data, size_t len
                 _dm->is_set = true; \
             } \
         } \
+        float _dtf = 0.0f; \
+        if (find_json_f32(_ms, _me, "diffuseTransmissionFactor", &_dtf)) { _dm->diffuse_trans = _dtf; _dm->is_set = true; } \
+        float _dtc[3] = { 1, 1, 1 }; \
+        if (find_json_vec3(_ms, _me, "diffuseTransmissionColorFactor", _dtc)) { \
+            for (int _k = 0; _k < 3; ++_k) { \
+                double _v = bobc_clamp((double)_dtc[_k], 0.0, 1.0); \
+                double _sv = (_v <= 0.0031308) ? (12.92 * _v) : (1.055 * pow(_v, 1.0 / 2.4) - 0.055); \
+                _dm->diffuse_trans_color[_k] = (float)bobc_clamp(_sv, 0.0, 1.0); \
+            } \
+            _dm->has_diffuse_trans_color = true; \
+            _dm->is_set = true; \
+        } \
         const char *_unlit_s = strstr(_ms, "\"KHR_materials_unlit\""); \
         if (_unlit_s && _unlit_s < _me) { _dm->unlit = true; _dm->is_set = true; } \
         const char *_ktt = strstr(_ms, "\"KHR_texture_transform\""); \

@@ -240,7 +240,7 @@ def main():
         print(f"  {b['channel']:18s} median={b['median_ms']:6.2f}ms p95={b['p95_ms']:6.2f}ms "
               f"rss={b['peak_rss_mb']:5.1f}MB bytes={b['bytes_transferred']:7d} valid={b['valid_rate_pct']:.1f}%")
 
-    print("[det] Running 3-repeat determinism checks across all 20 deliverables...")
+    print("[det] Running 3-repeat determinism checks across all 21 deliverables...")
     det = check_determinism(bobc, [
         Path("deliverables/tractor/tractor_photoreal.pipe"),
         Path("deliverables/tractor/tractor_game_realistic.pipe"),
@@ -262,6 +262,7 @@ def main():
         Path("deliverables/concert_grand_piano/concert_grand_piano.pipe"),
         Path("deliverables/steam_locomotive/steam_locomotive.pipe"),
         Path("deliverables/kyoto_pagoda/kyoto_pagoda.pipe"),
+        Path("deliverables/royal_galleon/royal_galleon.pipe"),
     ])
     for name, info in det.items():
         print(f"  [PASS] {name:30s} 3x identical: parts={info['parts']:2d} nodes={info['glb_nodes']:2d} tris={info['glb_tris']:5d} glb={info['glb_bytes']}B")

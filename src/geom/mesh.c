@@ -17,6 +17,9 @@ void bobc_material_default(bobc_material_t *m) {
     m->dispersion = 0.0f;
     m->spec_factor = 1.0f;
     m->spec_color[0] = 1.0f; m->spec_color[1] = 1.0f; m->spec_color[2] = 1.0f;
+    m->diffuse_trans = 0.0f;
+    m->diffuse_trans_color[0] = 1.0f; m->diffuse_trans_color[1] = 1.0f; m->diffuse_trans_color[2] = 1.0f;
+    m->has_diffuse_trans_color = false;
     m->unlit = false;
     m->uv_offset[0] = 0.0f; m->uv_offset[1] = 0.0f;
     m->uv_scale[0] = 1.0f; m->uv_scale[1] = 1.0f;
