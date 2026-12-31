@@ -314,6 +314,8 @@ static int export_lod_chain(bobc_ctx_t *ctx, const bobc_scene_t *scene, const bo
             if (!lsc) return 1;
             lsc->unit = scene->unit;
             lsc->quantize_glb = scene->quantize_glb;
+            lsc->meta = scene->meta;
+            lsc->has_meta = scene->has_meta;
             lsc->camera = scene->camera;
             lsc->extra_camera_count = scene->extra_camera_count;
             if (scene->extra_camera_count > 0u) {

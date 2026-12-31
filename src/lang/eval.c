@@ -1393,6 +1393,22 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
         if (ev->scene) ev->scene->quantize_glb = qv ? val_truthy(qv) : true;
         return val_none();
     }
+    if (strcmp(name, "meta") == 0) {
+        if (ev->scene) {
+            const val_t *tv = arg_get(&eff, 0, "title", NULL);
+            const val_t *cv = arg_kw(&eff, "creator", "author");
+            const val_t *cr = arg_kw(&eff, "copyright", "rights");
+            const val_t *dv = arg_kw(&eff, "description", "desc");
+            const val_t *lv = arg_kw(&eff, "license", NULL);
+            if (tv && tv->kind == VAL_STR) snprintf(ev->scene->meta.title, sizeof(ev->scene->meta.title), "%s", tv->u.str);
+            if (cv && cv->kind == VAL_STR) snprintf(ev->scene->meta.creator, sizeof(ev->scene->meta.creator), "%s", cv->u.str);
+            if (cr && cr->kind == VAL_STR) snprintf(ev->scene->meta.copyright, sizeof(ev->scene->meta.copyright), "%s", cr->u.str);
+            if (dv && dv->kind == VAL_STR) snprintf(ev->scene->meta.description, sizeof(ev->scene->meta.description), "%s", dv->u.str);
+            if (lv && lv->kind == VAL_STR) snprintf(ev->scene->meta.license, sizeof(ev->scene->meta.license), "%s", lv->u.str);
+            ev->scene->has_meta = true;
+        }
+        return val_none();
+    }
     if (strcmp(name, "light") == 0 || strcmp(name, "lamp") == 0 || strcmp(name, "sun") == 0) {
         bobc_light_t lt;
         memset(&lt, 0, sizeof(lt));
@@ -1454,6 +1470,8 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
         if (fv) ev->scene->world.fog_density = (float)val_as_num(fv, 0.0);
         const val_t *pv = arg_kw(&eff, "physical", NULL);
         if (pv) ev->scene->world.physical_haze = (float)val_as_num(pv, 2.0);
+        const val_t *sv = arg_kw(&eff, "studio", "softbox");
+        if (sv) ev->scene->world.studio_softbox = val_truthy(sv);
         return val_none();
     }
     if (strcmp(name, "fog") == 0) {

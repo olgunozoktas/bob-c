@@ -681,6 +681,36 @@ static bobc_v3 eval_sky(const bobc_scene_t *scene, const pt_accel_t *acc, bobc_v
             col = v3_add(col, v3(1.15 * w3, 1.20 * w3, 1.28 * w3));
         }
     }
+    /* Opt-in museum studio softbox catchlights on indirect specular/glass bounces (world(studio=true)) */
+    if (scene->world.studio_softbox && bounce > 0u) {
+        /* 1. Overhead rectangular cyclorama strip softbox (z > 0.62, elongated along X) */
+        if (rd.z > 0.62) {
+            double ox = fabs(rd.x / (rd.z + 1e-6));
+            double oy = fabs(rd.y / (rd.z + 1e-6));
+            if (ox < 0.72 && oy < 0.24) {
+                double ex = bobc_clamp((0.72 - ox) / 0.12, 0.0, 1.0);
+                double ey = bobc_clamp((0.24 - oy) / 0.07, 0.0, 1.0);
+                double w = ex * ex * (3.0 - 2.0 * ex) * ey * ey * (3.0 - 2.0 * ey);
+                col = v3_add(col, v3(2.35 * w, 2.30 * w, 2.24 * w));
+            }
+        }
+        /* 2. Warm key rectangular studio softbox (front-right elevated) */
+        static const bobc_v3 SKEY = {  0.5419, -0.5871, 0.6012 };
+        double dk = v3_dot(rd, SKEY);
+        if (dk > 0.84) {
+            double w = (dk - 0.84) * (1.0 / 0.16);
+            w = w * w * (3.0 - 2.0 * w);
+            col = v3_add(col, v3(2.15 * w, 1.98 * w, 1.76 * w));
+        }
+        /* 3. Cool edge-rim vertical diffuser strip (back-left) */
+        static const bobc_v3 SRIM = { -0.7420,  0.4890, 0.4586 };
+        double dr = v3_dot(rd, SRIM);
+        if (dr > 0.86) {
+            double w = (dr - 0.86) * (1.0 / 0.14);
+            w = w * w * (3.0 - 2.0 * w);
+            col = v3_add(col, v3(1.15 * w, 1.38 * w, 1.72 * w));
+        }
+    }
     return col;
 }
 

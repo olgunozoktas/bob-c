@@ -2189,8 +2189,20 @@ static bobc_status_t export_glb(
     }
 
     /* Assemble glTF 2.0 JSON chunk (scenes[0].nodes lists only root nodes + skeleton root + lights/camera) */
-    const char *hdr = "{\"asset\":{\"version\":\"2.0\",\"generator\":\"Bob-C 1.0.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[";
-    if (!bobc_buf_append(&json, hdr, strlen(hdr))) { st = BOBC_ERR_OOM; goto cleanup; }
+    bool used_ext_xmp = scene->has_meta;
+    if (used_ext_xmp) {
+        static const char ahdr[] = "{\"asset\":{\"version\":\"2.0\",\"generator\":\"Bob-C 1.0.0\"";
+        if (!bobc_buf_append(&json, ahdr, sizeof(ahdr) - 1u)) { st = BOBC_ERR_OOM; goto cleanup; }
+        if (scene->meta.copyright[0]) {
+            if (!bobc_buf_append(&json, ",\"copyright\":", 13) ||
+                !append_json_escaped(&json, scene->meta.copyright)) { st = BOBC_ERR_OOM; goto cleanup; }
+        }
+        static const char axmp[] = ",\"extensions\":{\"KHR_xmp_json_ld\":{\"packet\":0}}},\"scene\":0,\"scenes\":[{\"nodes\":[";
+        if (!bobc_buf_append(&json, axmp, sizeof(axmp) - 1u)) { st = BOBC_ERR_OOM; goto cleanup; }
+    } else {
+        const char *hdr = "{\"asset\":{\"version\":\"2.0\",\"generator\":\"Bob-C 1.0.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[";
+        if (!bobc_buf_append(&json, hdr, strlen(hdr))) { st = BOBC_ERR_OOM; goto cleanup; }
+    }
     uint32_t root_emitted = 0;
     for (uint32_t k = 0; k < n_nodes; ++k) {
         if (nrecs[k].parent_ni >= 0) continue;
@@ -2265,7 +2277,7 @@ static bobc_status_t export_glb(
         used_ext_aniso || used_ext_sheen || used_ext_emissive_strength ||
         used_ext_diffuse_trans || used_ext_unlit || used_ext_tex_transform ||
         used_ext_lights || used_ext_gpu_instancing || used_ext_variants ||
-        used_ext_quantization) {
+        used_ext_xmp || used_ext_quantization) {
         bool sep = false;
         if (!bobc_buf_append(&json, "],\"extensionsUsed\":[", 20)) { st = BOBC_ERR_OOM; goto cleanup; }
         if (used_ext_clearcoat) {
@@ -2356,6 +2368,12 @@ static bobc_status_t export_glb(
             if (!bobc_buf_append(&json, k_var, sizeof(k_var) - 1u)) { st = BOBC_ERR_OOM; goto cleanup; }
             sep = true;
         }
+        if (used_ext_xmp) {
+            static const char k_xmp[] = "\"KHR_xmp_json_ld\"";
+            if (sep && !bobc_buf_append(&json, ",", 1)) { st = BOBC_ERR_OOM; goto cleanup; }
+            if (!bobc_buf_append(&json, k_xmp, sizeof(k_xmp) - 1u)) { st = BOBC_ERR_OOM; goto cleanup; }
+            sep = true;
+        }
         if (used_ext_quantization) {
             static const char k_qnt[] = "\"KHR_mesh_quantization\"";
             if (sep && !bobc_buf_append(&json, ",", 1)) { st = BOBC_ERR_OOM; goto cleanup; }
@@ -2381,7 +2399,7 @@ static bobc_status_t export_glb(
     } else {
         if (!bobc_buf_append(&json, "]", 1)) { st = BOBC_ERR_OOM; goto cleanup; }
     }
-    if (lights_emitted > 0u || var_count > 0u) {
+    if (lights_emitted > 0u || var_count > 0u || used_ext_xmp) {
         static const char root_ext_hdr[] = ",\"extensions\":{";
         if (!bobc_buf_append(&json, root_ext_hdr, sizeof(root_ext_hdr) - 1u)) { st = BOBC_ERR_OOM; goto cleanup; }
         bool rext_sep = false;
@@ -2412,6 +2430,40 @@ static bobc_status_t export_glb(
                 }
             }
             if (!bobc_buf_append(&json, "]}", 2)) { st = BOBC_ERR_OOM; goto cleanup; }
+            rext_sep = true;
+        }
+        if (used_ext_xmp) {
+            static const char khr_xmp_hdr[] =
+                "\"KHR_xmp_json_ld\":{\"packets\":[{\"@context\":{"
+                "\"dc\":\"http://purl.org/dc/elements/1.1/\","
+                "\"xmpRights\":\"http://ns.adobe.com/xap/1.0/rights/\"}";
+            if ((rext_sep && !bobc_buf_append(&json, ",", 1)) ||
+                !bobc_buf_append(&json, khr_xmp_hdr, sizeof(khr_xmp_hdr) - 1u)) {
+                st = BOBC_ERR_OOM;
+                goto cleanup;
+            }
+            if (scene->meta.title[0]) {
+                if (!bobc_buf_append(&json, ",\"dc:title\":", 12) ||
+                    !append_json_escaped(&json, scene->meta.title)) { st = BOBC_ERR_OOM; goto cleanup; }
+            }
+            if (scene->meta.creator[0]) {
+                if (!bobc_buf_append(&json, ",\"dc:creator\":[", 15) ||
+                    !append_json_escaped(&json, scene->meta.creator) ||
+                    !bobc_buf_append(&json, "]", 1)) { st = BOBC_ERR_OOM; goto cleanup; }
+            }
+            if (scene->meta.description[0]) {
+                if (!bobc_buf_append(&json, ",\"dc:description\":", 18) ||
+                    !append_json_escaped(&json, scene->meta.description)) { st = BOBC_ERR_OOM; goto cleanup; }
+            }
+            if (scene->meta.copyright[0]) {
+                if (!bobc_buf_append(&json, ",\"dc:rights\":", 13) ||
+                    !append_json_escaped(&json, scene->meta.copyright)) { st = BOBC_ERR_OOM; goto cleanup; }
+            }
+            if (scene->meta.license[0]) {
+                if (!bobc_buf_append(&json, ",\"xmpRights:UsageTerms\":", 24) ||
+                    !append_json_escaped(&json, scene->meta.license)) { st = BOBC_ERR_OOM; goto cleanup; }
+            }
+            if (!bobc_buf_append(&json, "}]}", 3)) { st = BOBC_ERR_OOM; goto cleanup; }
         }
         if (!bobc_buf_append(&json, "}", 1)) { st = BOBC_ERR_OOM; goto cleanup; }
     }
@@ -2960,13 +3012,28 @@ static void usd_emit_part_rec(
         }
 
         const char *mesh_name = is_inst ? "Proto" : "Geom";
+        bool has_usd_skin = (!is_inst && m->has_skin && m->bone_idx && m->bone_weight &&
+                             m->bound_rig && m->bound_rig->bone_count > 0u);
         usd_indent(txt, md);
-        snprintf(buf, sizeof(buf), "def Mesh \"%s\" (prepend apiSchemas = [\"MaterialBindingAPI\"])\n", mesh_name);
+        if (has_usd_skin) {
+            snprintf(buf, sizeof(buf), "def Mesh \"%s\" (prepend apiSchemas = [\"MaterialBindingAPI\", \"SkelBindingAPI\"])\n", mesh_name);
+        } else {
+            snprintf(buf, sizeof(buf), "def Mesh \"%s\" (prepend apiSchemas = [\"MaterialBindingAPI\"])\n", mesh_name);
+        }
         usd_append_str(txt, buf);
         usd_indent(txt, md); usd_append_str(txt, "{\n");
         usd_indent(txt, md + 1);
         snprintf(buf, sizeof(buf), "rel material:binding = </World/Materials/mat_%s>\n", nd->id);
         usd_append_str(txt, buf);
+        if (has_usd_skin) {
+            usd_indent(txt, md + 1);
+            usd_append_str(txt, "rel skel:skeleton = </World/Scene/Rig>\n");
+            usd_indent(txt, md + 1);
+            snprintf(buf, sizeof(buf),
+                "matrix4d primvars:skel:geomBindTransform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (%.7g, %.7g, %.7g, 1) )\n",
+                nd->piv[0] * to_m, nd->piv[2] * to_m, -nd->piv[1] * to_m);
+            usd_append_str(txt, buf);
+        }
         usd_indent(txt, md + 1); usd_append_str(txt, "uniform token subdivisionScheme = \"none\"\n");
 
         usd_indent(txt, md + 1); usd_append_str(txt, "int[] faceVertexCounts = [");
@@ -3037,6 +3104,34 @@ static void usd_emit_part_rec(
             usd_indent(txt, md + 1); usd_append_str(txt, ")\n");
         }
 
+        /* Skeletal skinning weights (UsdSkel: jointIndices + jointWeights, elementSize = 4) */
+        if (has_usd_skin) {
+            usd_indent(txt, md + 1);
+            usd_append_str(txt, "int[] primvars:skel:jointIndices = [");
+            for (uint32_t v = 0; v < m->vert_count; ++v) {
+                const uint16_t *bi = &m->bone_idx[(size_t)v * 4u];
+                snprintf(buf, sizeof(buf), "%s%u,%u,%u,%u", v ? "," : "", bi[0], bi[1], bi[2], bi[3]);
+                usd_append_str(txt, buf);
+            }
+            usd_append_str(txt, "] (\n");
+            usd_indent(txt, md + 2); usd_append_str(txt, "elementSize = 4\n");
+            usd_indent(txt, md + 2); usd_append_str(txt, "interpolation = \"vertex\"\n");
+            usd_indent(txt, md + 1); usd_append_str(txt, ")\n");
+
+            usd_indent(txt, md + 1);
+            usd_append_str(txt, "float[] primvars:skel:jointWeights = [");
+            for (uint32_t v = 0; v < m->vert_count; ++v) {
+                const float *bw = &m->bone_weight[(size_t)v * 4u];
+                snprintf(buf, sizeof(buf), "%s%.5g,%.5g,%.5g,%.5g", v ? "," : "",
+                         (double)bw[0], (double)bw[1], (double)bw[2], (double)bw[3]);
+                usd_append_str(txt, buf);
+            }
+            usd_append_str(txt, "] (\n");
+            usd_indent(txt, md + 2); usd_append_str(txt, "elementSize = 4\n");
+            usd_indent(txt, md + 2); usd_append_str(txt, "interpolation = \"vertex\"\n");
+            usd_indent(txt, md + 1); usd_append_str(txt, ")\n");
+        }
+
         usd_indent(txt, md); usd_append_str(txt, "}\n");
         if (is_inst) {
             usd_indent(txt, depth + 1); usd_append_str(txt, "}\n");
@@ -3053,6 +3148,217 @@ static void usd_emit_part_rec(
     usd_indent(txt, depth); usd_append_str(txt, "}\n");
 }
 
+static void usd_append_escaped(bobc_buf_t *txt, const char *s) {
+    usd_append_str(txt, "\"");
+    if (s) {
+        for (const char *p = s; *p; ++p) {
+            if (*p == '"' || *p == '\\') {
+                char esc[2] = { '\\', *p };
+                bobc_buf_append(txt, esc, 2);
+            } else if (*p == '\n') {
+                bobc_buf_append(txt, "\\n", 2);
+            } else if (*p == '\r') {
+                bobc_buf_append(txt, "\\r", 2);
+            } else {
+                bobc_buf_append(txt, p, 1);
+            }
+        }
+    }
+    usd_append_str(txt, "\"");
+}
+
+static void usd_joint_path(const bobc_rig_t *rig, uint32_t bi, char *out, size_t out_cap) {
+    int32_t chain[32];
+    int clen = 0;
+    int32_t cur = (int32_t)bi;
+    while (cur >= 0 && (uint32_t)cur < rig->bone_count && clen < 32) {
+        bool cyc = false;
+        for (int k = 0; k < clen; ++k) if (chain[k] == cur) { cyc = true; break; }
+        if (cyc) break;
+        chain[clen++] = cur;
+        cur = rig->bones[cur].parent;
+    }
+    out[0] = '\0';
+    for (int k = clen - 1; k >= 0; --k) {
+        char jid[64];
+        usd_sanitize_id(rig->bones[chain[k]].name, jid, sizeof(jid));
+        size_t len = strlen(out);
+        snprintf(out + len, out_cap - len, "%s%s", len ? "/" : "", jid);
+    }
+}
+
+static void usd_emit_skeleton(const bobc_scene_t *scene, const bobc_rig_t *rig, double to_m, double fps, bobc_buf_t *txt) {
+    char buf[512];
+    uint32_t bc = rig->bone_count;
+    if (bc == 0u) return;
+
+    /* Check if any bone in rig has animation tracks in clip 0 */
+    const char *clip0 = (scene->anim_track_count > 0u && scene->anim_tracks) ? scene->anim_tracks[0].clip : NULL;
+    const bobc_anim_track_t *bpos[BOBC_MAX_BONES];
+    const bobc_anim_track_t *brot[BOBC_MAX_BONES];
+    memset(bpos, 0, sizeof(bpos));
+    memset(brot, 0, sizeof(brot));
+    bool has_bone_anim = false;
+    float key_times[64];
+    uint32_t n_kt = 0u;
+    if (clip0) {
+        for (size_t ci = 0; ci < scene->anim_track_count; ++ci) {
+            const bobc_anim_track_t *tr = &scene->anim_tracks[ci];
+            if (strcmp(tr->clip, clip0) != 0 || !tr->times || !tr->vals || tr->count == 0u) continue;
+            for (uint32_t bi = 0; bi < bc && bi < BOBC_MAX_BONES; ++bi) {
+                if (strcmp(rig->bones[bi].name, tr->target) == 0) {
+                    if (tr->path == BOBC_ANIM_PATH_TRANSLATION) { bpos[bi] = tr; has_bone_anim = true; }
+                    else if (tr->path == BOBC_ANIM_PATH_ROTATION) { brot[bi] = tr; has_bone_anim = true; }
+                    for (uint32_t k = 0; k < tr->count; ++k) {
+                        bool dup = false;
+                        for (uint32_t u = 0; u < n_kt; ++u) {
+                            if (fabs((double)key_times[u] - (double)tr->times[k]) < 1e-4) { dup = true; break; }
+                        }
+                        if (!dup && n_kt < 64u) key_times[n_kt++] = tr->times[k];
+                    }
+                    break;
+                }
+            }
+        }
+        /* Insertion-sort key_times ascending */
+        for (uint32_t i = 1; i < n_kt; ++i) {
+            float kv = key_times[i];
+            uint32_t j = i;
+            while (j > 0 && key_times[j - 1u] > kv) { key_times[j] = key_times[j - 1u]; j--; }
+            key_times[j] = kv;
+        }
+    }
+
+    if (has_bone_anim && n_kt > 0u) {
+        usd_append_str(txt, "        def Skeleton \"Rig\" (prepend apiSchemas = [\"SkelBindingAPI\"])\n        {\n");
+        usd_append_str(txt, "            rel skel:animationSource = </World/Scene/Rig/Anim>\n");
+    } else {
+        usd_append_str(txt, "        def Skeleton \"Rig\"\n        {\n");
+    }
+
+    usd_append_str(txt, "            uniform token[] joints = [");
+    for (uint32_t bi = 0; bi < bc; ++bi) {
+        char jp[256];
+        usd_joint_path(rig, bi, jp, sizeof(jp));
+        snprintf(buf, sizeof(buf), "%s\"%s\"", bi ? ", " : "", jp);
+        usd_append_str(txt, buf);
+    }
+    usd_append_str(txt, "]\n");
+
+    usd_append_str(txt, "            uniform matrix4d[] bindTransforms = [");
+    for (uint32_t bi = 0; bi < bc; ++bi) {
+        const bobc_bone_t *bn = &rig->bones[bi];
+        snprintf(buf, sizeof(buf), "%s( (1,0,0,0), (0,1,0,0), (0,0,1,0), (%.7g,%.7g,%.7g,1) )",
+                 bi ? ", " : "", bn->head[0] * to_m, bn->head[2] * to_m, -bn->head[1] * to_m);
+        usd_append_str(txt, buf);
+    }
+    usd_append_str(txt, "]\n");
+
+    usd_append_str(txt, "            uniform matrix4d[] restTransforms = [");
+    for (uint32_t bi = 0; bi < bc; ++bi) {
+        const bobc_bone_t *bn = &rig->bones[bi];
+        double phx = (bn->parent >= 0 && (uint32_t)bn->parent < bc) ? rig->bones[bn->parent].head[0] : 0.0;
+        double phy = (bn->parent >= 0 && (uint32_t)bn->parent < bc) ? rig->bones[bn->parent].head[1] : 0.0;
+        double phz = (bn->parent >= 0 && (uint32_t)bn->parent < bc) ? rig->bones[bn->parent].head[2] : 0.0;
+        snprintf(buf, sizeof(buf), "%s( (1,0,0,0), (0,1,0,0), (0,0,1,0), (%.7g,%.7g,%.7g,1) )",
+                 bi ? ", " : "", (bn->head[0] - phx) * to_m, (bn->head[2] - phz) * to_m, -(bn->head[1] - phy) * to_m);
+        usd_append_str(txt, buf);
+    }
+    usd_append_str(txt, "]\n");
+
+    if (has_bone_anim && n_kt > 0u) {
+        usd_append_str(txt, "\n            def SkelAnimation \"Anim\"\n            {\n");
+        usd_append_str(txt, "                uniform token[] joints = [");
+        for (uint32_t bi = 0; bi < bc; ++bi) {
+            char jp[256];
+            usd_joint_path(rig, bi, jp, sizeof(jp));
+            snprintf(buf, sizeof(buf), "%s\"%s\"", bi ? ", " : "", jp);
+            usd_append_str(txt, buf);
+        }
+        usd_append_str(txt, "]\n");
+
+        usd_append_str(txt, "                float3[] translations.timeSamples = {\n");
+        for (uint32_t ti = 0; ti < n_kt; ++ti) {
+            double t = (double)key_times[ti];
+            snprintf(buf, sizeof(buf), "                    %.4g: [", t * fps);
+            usd_append_str(txt, buf);
+            for (uint32_t bi = 0; bi < bc; ++bi) {
+                const bobc_bone_t *bn = &rig->bones[bi];
+                double phx = (bn->parent >= 0 && (uint32_t)bn->parent < bc) ? rig->bones[bn->parent].head[0] : 0.0;
+                double phy = (bn->parent >= 0 && (uint32_t)bn->parent < bc) ? rig->bones[bn->parent].head[1] : 0.0;
+                double phz = (bn->parent >= 0 && (uint32_t)bn->parent < bc) ? rig->bones[bn->parent].head[2] : 0.0;
+                double lx = (bn->head[0] - phx) * to_m;
+                double ly = (bn->head[2] - phz) * to_m;
+                double lz = -(bn->head[1] - phy) * to_m;
+                if (bpos[bi]) {
+                    const bobc_anim_track_t *tr = bpos[bi];
+                    uint32_t k0 = 0u;
+                    while (k0 + 1u < tr->count && (double)tr->times[k0 + 1u] <= t + 1e-5) k0++;
+                    double dx = tr->vals[k0 * 3u + 0u], dy = tr->vals[k0 * 3u + 1u], dz = tr->vals[k0 * 3u + 2u];
+                    if (k0 + 1u < tr->count && t > (double)tr->times[k0] + 1e-6) {
+                        double span = (double)tr->times[k0 + 1u] - (double)tr->times[k0];
+                        double u = (span > 1e-7) ? bobc_clamp((t - (double)tr->times[k0]) / span, 0.0, 1.0) : 0.0;
+                        dx += (tr->vals[(k0 + 1u) * 3u + 0u] - dx) * u;
+                        dy += (tr->vals[(k0 + 1u) * 3u + 1u] - dy) * u;
+                        dz += (tr->vals[(k0 + 1u) * 3u + 2u] - dz) * u;
+                    }
+                    lx += dx * to_m; ly += dz * to_m; lz -= dy * to_m;
+                }
+                snprintf(buf, sizeof(buf), "%s(%.6g,%.6g,%.6g)", bi ? "," : "", lx, ly, lz);
+                usd_append_str(txt, buf);
+            }
+            snprintf(buf, sizeof(buf), "]%s\n", (ti + 1u < n_kt) ? "," : "");
+            usd_append_str(txt, buf);
+        }
+        usd_append_str(txt, "                }\n");
+
+        usd_append_str(txt, "                quatf[] rotations.timeSamples = {\n");
+        for (uint32_t ti = 0; ti < n_kt; ++ti) {
+            double t = (double)key_times[ti];
+            snprintf(buf, sizeof(buf), "                    %.4g: [", t * fps);
+            usd_append_str(txt, buf);
+            for (uint32_t bi = 0; bi < bc; ++bi) {
+                double rx = 0.0, ry = 0.0, rz = 0.0;
+                if (brot[bi]) {
+                    const bobc_anim_track_t *tr = brot[bi];
+                    uint32_t k0 = 0u;
+                    while (k0 + 1u < tr->count && (double)tr->times[k0 + 1u] <= t + 1e-5) k0++;
+                    rx = tr->vals[k0 * 3u + 0u]; ry = tr->vals[k0 * 3u + 1u]; rz = tr->vals[k0 * 3u + 2u];
+                    if (k0 + 1u < tr->count && t > (double)tr->times[k0] + 1e-6) {
+                        double span = (double)tr->times[k0 + 1u] - (double)tr->times[k0];
+                        double u = (span > 1e-7) ? bobc_clamp((t - (double)tr->times[k0]) / span, 0.0, 1.0) : 0.0;
+                        rx += (tr->vals[(k0 + 1u) * 3u + 0u] - rx) * u;
+                        ry += (tr->vals[(k0 + 1u) * 3u + 1u] - ry) * u;
+                        rz += (tr->vals[(k0 + 1u) * 3u + 2u] - rz) * u;
+                    }
+                }
+                float q[4];
+                glb_euler_zup_to_quat(rx, ry, rz, q);
+                snprintf(buf, sizeof(buf), "%s(%.6g,%.6g,%.6g,%.6g)", bi ? "," : "",
+                         (double)q[3], (double)q[0], (double)q[1], (double)q[2]);
+                usd_append_str(txt, buf);
+            }
+            snprintf(buf, sizeof(buf), "]%s\n", (ti + 1u < n_kt) ? "," : "");
+            usd_append_str(txt, buf);
+        }
+        usd_append_str(txt, "                }\n");
+
+        usd_append_str(txt, "                half3[] scales.timeSamples = {\n");
+        for (uint32_t ti = 0; ti < n_kt; ++ti) {
+            snprintf(buf, sizeof(buf), "                    %.4g: [", (double)key_times[ti] * fps);
+            usd_append_str(txt, buf);
+            for (uint32_t bi = 0; bi < bc; ++bi) {
+                usd_append_str(txt, bi ? ",(1,1,1)" : "(1,1,1)");
+            }
+            snprintf(buf, sizeof(buf), "]%s\n", (ti + 1u < n_kt) ? "," : "");
+            usd_append_str(txt, buf);
+        }
+        usd_append_str(txt, "                }\n");
+        usd_append_str(txt, "            }\n");
+    }
+    usd_append_str(txt, "        }\n");
+}
+
 static bobc_status_t export_usda(bobc_ctx_t *ctx, const bobc_scene_t *scene, const bobc_export_opts_t *opts, bobc_writer_t *w, bool as_usdz) {
     size_t sp = 0, ep = 0; get_part_range(scene, opts, &sp, &ep);
     double to_m = bobc_unit_to_meters(opts->has_unit_override ? opts->unit_override : scene->unit);
@@ -3065,11 +3371,16 @@ static bobc_status_t export_usda(bobc_ctx_t *ctx, const bobc_scene_t *scene, con
     if (nparts > 0u && !nodes) { bobc_buf_free(&txt); return BOBC_ERR_OOM; }
     if (nodes) memset(nodes, 0, nparts * sizeof(usd_node_t));
 
+    const bobc_rig_t *usd_skin_rig = NULL;
     for (size_t i = sp; i < ep; ++i) {
         usd_sanitize_id(scene->parts[i].name, nodes[i].id, sizeof(nodes[i].id));
         nodes[i].parent = -1;
         bobc_mesh_t *m = scene->parts[i].mesh;
         if (m) {
+            if (!usd_skin_rig && m->has_skin && m->bone_idx && m->bone_weight &&
+                m->bound_rig && m->bound_rig->bone_count > 0u) {
+                usd_skin_rig = m->bound_rig;
+            }
             if (m->has_custom_pivot) {
                 nodes[i].piv[0] = m->custom_pivot[0];
                 nodes[i].piv[1] = m->custom_pivot[1];
@@ -3146,6 +3457,28 @@ static bobc_status_t export_usda(bobc_ctx_t *ctx, const bobc_scene_t *scene, con
 
     char buf[512];
     usd_append_str(&txt, "#usda 1.0\n(\n    defaultPrim = \"World\"\n    metersPerUnit = 1\n    upAxis = \"Y\"\n");
+    if (scene->has_meta) {
+        const char *doc_str = scene->meta.description[0] ? scene->meta.description : scene->meta.title;
+        if (doc_str && doc_str[0]) {
+            usd_append_str(&txt, "    doc = ");
+            usd_append_escaped(&txt, doc_str);
+            usd_append_str(&txt, "\n");
+        }
+        usd_append_str(&txt, "    customLayerData = {\n");
+        if (scene->meta.title[0]) {
+            usd_append_str(&txt, "        string title = "); usd_append_escaped(&txt, scene->meta.title); usd_append_str(&txt, "\n");
+        }
+        if (scene->meta.creator[0]) {
+            usd_append_str(&txt, "        string creator = "); usd_append_escaped(&txt, scene->meta.creator); usd_append_str(&txt, "\n");
+        }
+        if (scene->meta.copyright[0]) {
+            usd_append_str(&txt, "        string copyright = "); usd_append_escaped(&txt, scene->meta.copyright); usd_append_str(&txt, "\n");
+        }
+        if (scene->meta.license[0]) {
+            usd_append_str(&txt, "        string license = "); usd_append_escaped(&txt, scene->meta.license); usd_append_str(&txt, "\n");
+        }
+        usd_append_str(&txt, "    }\n");
+    }
     if (max_t > 1e-4) {
         snprintf(buf, sizeof(buf),
             "    startTimeCode = 0\n"
@@ -3186,8 +3519,13 @@ static bobc_status_t export_usda(bobc_ctx_t *ctx, const bobc_scene_t *scene, con
     }
     usd_append_str(&txt, "    }\n\n");
 
-    /* 2. Hierarchical Scene Geometry */
-    usd_append_str(&txt, "    def Xform \"Scene\"\n    {\n");
+    /* 2. Hierarchical Scene Geometry (promoted to UsdSkel SkelRoot when rigged) */
+    if (usd_skin_rig) {
+        usd_append_str(&txt, "    def SkelRoot \"Scene\"\n    {\n");
+        usd_emit_skeleton(scene, usd_skin_rig, to_m, fps, &txt);
+    } else {
+        usd_append_str(&txt, "    def Xform \"Scene\"\n    {\n");
+    }
     for (size_t i = sp; i < ep; ++i) {
         if (nodes[i].parent < 0) {
             usd_emit_part_rec(ctx, scene, nodes, sp, ep, i, to_m, fps, &txt, 2);

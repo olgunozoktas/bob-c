@@ -1973,6 +1973,103 @@ static void test_phase21_mesh_quantization_and_anim_gif(void) {
     bobc_ctx_destroy(ctx);
 }
 
+static void test_phase22_xmp_usdskel_and_studio_ibl(void) {
+    printf("[test] phase22 KHR_xmp_json_ld, OpenUSD UsdSkel + customLayerData & studio softbox IBL...\n");
+    bobc_ctx_t *ctx = bobc_ctx_create(NULL, NULL);
+    assert(ctx != NULL);
+    bobc_doc_t *doc = bobc_doc_create(ctx);
+    assert(doc != NULL);
+
+    /* 1. KHR_xmp_json_ld + OpenUSD customLayerData + UsdSkel (SkelRoot/Skeleton/SkelBindingAPI/SkelAnimation) */
+    const char *src_skel =
+        "meta(title=\"Phase 22 Hero Rig\", creator=\"Bob-C Agent\", copyright=\"Copyright 2026 Bob-C\", description=\"Rigged USD + XMP test\", license=\"MIT\")\n"
+        "quantize(true)\n"
+        "r = skeleton(\"biped\", size=1.7)\n"
+        "body = capsule(0.25, 0.9, segs=16, rings=8) | move(0, 0, 1.0) | bind(r) | mat(\"steel\", roughness=0.25)\n"
+        "rig_clip(r, \"walk\", clip=\"walk_cycle\", duration=1.2, samples=6)\n";
+    assert(bobc_doc_set_source(doc, src_skel, strlen(src_skel)) == BOBC_OK);
+    bobc_eval_opts_t ev = bobc_eval_opts_default();
+    assert(bobc_doc_eval(doc, &ev, NULL) == BOBC_OK);
+
+    bobc_export_opts_t eo = bobc_export_opts_default();
+    eo.format = BOBC_FMT_GLB;
+    eo.scene_all = true;
+    mem_sink_t glb = {0};
+    bobc_writer_t wg = { &glb, mem_write_fn, 0, 0 };
+    assert(bobc_scene_export(ctx, bobc_doc_scene(doc), &eo, &wg) == BOBC_OK);
+    uint32_t jlen = bobc_read_le32(glb.buf + 12);
+    char *jcopy = (char *)malloc((size_t)jlen + 1u);
+    assert(jcopy != NULL);
+    memcpy(jcopy, glb.buf + 20, jlen);
+    jcopy[jlen] = '\0';
+    assert(strstr(jcopy, "\"KHR_xmp_json_ld\"") != NULL);
+    assert(strstr(jcopy, "\"packet\":0") != NULL);
+    assert(strstr(jcopy, "\"dc:title\":\"Phase 22 Hero Rig\"") != NULL);
+    assert(strstr(jcopy, "\"dc:creator\":[\"Bob-C Agent\"]") != NULL);
+    assert(strstr(jcopy, "\"dc:rights\":\"Copyright 2026 Bob-C\"") != NULL);
+    assert(strstr(jcopy, "\"xmpRights:UsageTerms\":\"MIT\"") != NULL);
+    assert(strstr(jcopy, "\"extensionsRequired\":[\"KHR_mesh_quantization\"]") != NULL);
+    free(jcopy);
+    free(glb.buf);
+
+    /* OpenUSD .usda with customLayerData + UsdSkel */
+    eo.format = BOBC_FMT_USDA;
+    mem_sink_t usda = {0};
+    bobc_writer_t wu = { &usda, mem_write_fn, 0, 0 };
+    assert(bobc_scene_export(ctx, bobc_doc_scene(doc), &eo, &wu) == BOBC_OK);
+    char *ucopy = (char *)malloc(usda.len + 1u);
+    assert(ucopy != NULL);
+    memcpy(ucopy, usda.buf, usda.len);
+    ucopy[usda.len] = '\0';
+    assert(strstr(ucopy, "doc = \"Rigged USD + XMP test\"") != NULL);
+    assert(strstr(ucopy, "customLayerData = {") != NULL);
+    assert(strstr(ucopy, "string creator = \"Bob-C Agent\"") != NULL);
+    assert(strstr(ucopy, "def SkelRoot \"Scene\"") != NULL);
+    assert(strstr(ucopy, "def Skeleton \"Rig\"") != NULL);
+    assert(strstr(ucopy, "SkelBindingAPI") != NULL);
+    assert(strstr(ucopy, "int[] primvars:skel:jointIndices") != NULL);
+    assert(strstr(ucopy, "float[] primvars:skel:jointWeights") != NULL);
+    assert(strstr(ucopy, "def SkelAnimation \"Anim\"") != NULL);
+    assert(strstr(ucopy, "quatf[] rotations.timeSamples") != NULL);
+    free(ucopy);
+    free(usda.buf);
+
+    /* 2. world(studio=true) softbox IBL catchlight reflections on chrome sphere */
+    const char *src_no_sb =
+        "world(top=\"#101820\", horizon=\"#141e28\", bottom=\"#0c1218\", studio=false)\n"
+        "light(\"point\", at=(3, -3, 3), power=40)\n"
+        "camera(at=(0, -3.0, 0.8), look=(0, 0, 0.6), fov=35)\n"
+        "orb = sphere(0.55, segs=32, rings=16) | move(0, 0, 0.6) | mat(\"chrome\", metallic=1.0, roughness=0.04)\n";
+    const char *src_sb =
+        "world(top=\"#101820\", horizon=\"#141e28\", bottom=\"#0c1218\", studio=true)\n"
+        "light(\"point\", at=(3, -3, 3), power=40)\n"
+        "camera(at=(0, -3.0, 0.8), look=(0, 0, 0.6), fov=35)\n"
+        "orb = sphere(0.55, segs=32, rings=16) | move(0, 0, 0.6) | mat(\"chrome\", metallic=1.0, roughness=0.04)\n";
+    bobc_render_opts_t ro = bobc_render_opts_default();
+    ro.mode = BOBC_RENDER_PATHTRACE;
+    ro.width = 64; ro.height = 64; ro.spp = 8; ro.ground = false;
+    uint8_t *img_a = (uint8_t *)malloc(64u * 64u * 4u);
+    uint8_t *img_b = (uint8_t *)malloc(64u * 64u * 4u);
+    assert(img_a && img_b);
+    assert(bobc_doc_set_source(doc, src_no_sb, strlen(src_no_sb)) == BOBC_OK);
+    assert(bobc_doc_eval(doc, &ev, NULL) == BOBC_OK);
+    assert(bobc_render_rgba8(ctx, bobc_doc_scene(doc), &ro, NULL, img_a) == BOBC_OK);
+    assert(bobc_doc_set_source(doc, src_sb, strlen(src_sb)) == BOBC_OK);
+    assert(bobc_doc_eval(doc, &ev, NULL) == BOBC_OK);
+    assert(bobc_render_rgba8(ctx, bobc_doc_scene(doc), &ro, NULL, img_b) == BOBC_OK);
+    uint64_t sum_a = 0, sum_b = 0;
+    for (size_t i = 0; i < 64u * 64u; ++i) {
+        sum_a += img_a[i * 4u] + img_a[i * 4u + 1u] + img_a[i * 4u + 2u];
+        sum_b += img_b[i * 4u] + img_b[i * 4u + 1u] + img_b[i * 4u + 2u];
+    }
+    assert(sum_b > sum_a);
+    free(img_a);
+    free(img_b);
+
+    bobc_doc_destroy(doc);
+    bobc_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_first_milestone_and_error_recovery();
     test_kernel_closed_and_glb_bounds();
@@ -2001,6 +2098,7 @@ int main(void) {
     test_phase19_fine_pbr_variants_roundtrip_and_usd();
     test_phase20_diffuse_transmission_and_anim_pose();
     test_phase21_mesh_quantization_and_anim_gif();
+    test_phase22_xmp_usdskel_and_studio_ibl();
     printf("ALL UNIT TESTS PASSED!\n");
     return 0;
 }

@@ -2,18 +2,18 @@
 
 - **Updated:** 2026-12-31 UTC
 - **Branch:** `main` (pushed cleanly to `origin/main` under continuous autonomous directive)
-- **Active Milestone:** Phase 21 Completed, Verified & Pushed (17th Official Khronos glTF 2.0 Extension `KHR_mesh_quantization` Compact Game-Engine Vertex Quantization + `extensionsRequired` + Lossless `import_glb()` Decode + Zero-FFmpeg Articulated Keyframe Animation Video & GIF Renderer `--anim-clip`/`--animate` in CPU PBR & Draft + Hero Asset #22 Renaissance Da Vinci Mechanical Ornithopter)
+- **Active Milestone:** Phase 22 Completed, Verified & Pushed (18th Official Khronos glTF 2.0 Extension `KHR_xmp_json_ld` Asset Provenance Metadata + OpenUSD `doc`/`customLayerData` + Full Production OpenUSD `UsdSkel` Skeletal Rigging & Animation Export (`SkelRoot`, `Skeleton`, `SkelBindingAPI`, `primvars:skel:jointIndices/jointWeights`, `SkelAnimation`) + `world(studio=true)` Museum Softbox HDR IBL Reflections + Hero Asset #23 Jules Verne Deep-Sea Brass & Crystal Bathyscaphe)
 - **Untouched Baseline Files Verified:** `examples/farm_game_pack.pipe` (0 diff)
 
 ---
 
 ## 1. Engine Improvements Implemented & Proven in C23
 
-### Phases 1–20 (`2f8c1c8..db68435`)
+### Phases 1–21 (`2f8c1c8..19ac9c2`)
 1. Safe per-component LOD + Garland-Heckbert **watertight QEM edge-collapse** (`WT=ok` + UV, `COLOR_0`, GPU instances, morph targets, skinning weights & material variants transfer across LOD0/1/2).
 2. Diagnostic render passes (`--mode mask|normal|depth`), deterministic camera override CLI (`--eye`/`--look`/`--fov`/`--ortho`, `--camera <name>`, `--mat-variant <name>`, `--anim-time <sec>`), zero-alpha hidden collider proxies.
 3. True glTF 2.0 node hierarchy, local pivots, quaternions & anchors (`pivot`, `parent`, `node_rot`, `anchor`) + hierarchical `import_glb()`.
-4. Ultra-fast Agent-loop channels in `bobc batch` & `bobc mcp` (`3.9–4.1 MB` RSS) + 13-tool MCP & NDJSON `audit --fix`.
+4. Ultra-fast Agent-loop channels in `bobc batch` & `bobc mcp` (`3.8–4.0 MB` RSS, `2.62 ms` median) + 13-tool MCP & NDJSON `audit --fix`.
 5. General concave 2D `polygon(pts, h=, holes=, plane=)` extrusion, O(V+T) CSR crease-angle split corner normals (`smooth(deg)`), procedural PBR albedo & normal-map PNG baking into GLB.
 6. Spec-compliant glTF 2.0 `animations[]` export (`anim_track`) with `LINEAR`, `STEP`, and overshoot-free Fritsch-Carlson `CUBICSPLINE` Hermite tangents + quaternion hemisphere continuity + multi-mode `unwrap("box"|"cyl"|"sphere")`.
 7. Dual-lobe clearcoat (`clearcoat_roughness=`) + rotated Burley/GGX anisotropic brushed-metal BRDF (`aniso`/`aniso_rot=`) + tinted velvet/silk sheen (`sheen_color=`/`sheen_roughness=`) + **backlit translucent subsurface scattering (`KHR_materials_diffuse_transmission`)** + deterministic Fresnel clear-glass refraction + aliasing-free procedural 3D fBm bump + weathering (`wear`/`dirt`/`grime`).
@@ -21,23 +21,27 @@
 9. **Packed glTF 2.0 ORM Weathering Baking** (`metallicRoughnessTexture` + `occlusionTexture` + weathered albedo PNG) + **FNV-1a/memcmp Content-Hash GLB PNG Deduplication** + **`bobc audit --fix` / `bobc_scene_autofix()`**.
 10. **BVH-Accelerated Crevice AO (`bake_ao`) & Vertex Gradient (`vcol_grad`) -> glTF 2.0 `COLOR_0`**.
 11. **Named Multi-Camera `cameras[]` Export** + **Native glTF 2.0 Morph Targets (`morph_target`) & `"weights"` Animation Channel** + **Production-Grade Hierarchical OpenUSD (`.usda` & Apple/Pixar 64-Byte-Aligned `.usdz` with `variantSet "livery"`, `PointInstancer`, `Camera`, `UsdLux`, `timeSamples` & `primvars:displayColor`)**.
+12. **17th Official Khronos glTF 2.0 Extension: `KHR_mesh_quantization`** (`quantize(true)` / `--quantize` emitting normalized `SHORT`/`USHORT`/`BYTE` attributes + `extensionsRequired` + lossless `import_glb()` decode) + **Zero-FFmpeg Articulated Keyframe Animation Video & GIF Renderer (`--anim-clip`/`--animate --frames N --fps F --out anim.gif|.y4m`)**.
 
-### Phase 21 (Current Commit)
-12. **17th Official Khronos glTF 2.0 Extension: `KHR_mesh_quantization` Compact Game-Engine GLB Export & Lossless `import_glb()` Decode** (`src/core/internal.h`, `src/lang/eval.c`, `src/codec/mesh_export.c`, `src/codec/mesh_import.c`, `src/cli/main.c`, `src/lang/spec.c`):
-    - Added opt-in `quantize(true)` `.pipe` statement AND `--quantize` CLI flag (propagated cleanly across QEM `LOD0/LOD1/LOD2` while keeping legacy non-quantized recipes 100% bit-identical).
-    - Quantizes `NORMAL` to normalized `SHORT` (`5122`, `byteStride: 8`, 15-bit precision, 33% smaller), `TANGENT` to normalized `BYTE` (`5120`, 75% smaller), `COLOR_0` to normalized `UNSIGNED_SHORT` (`5123`, 50% smaller), and `TEXCOORD_0` to normalized `UNSIGNED_SHORT` (`5123`, 50% smaller whenever UVs lie in `[0,1]`), declaring `"KHR_mesh_quantization"` in both `"extensionsUsed"` AND `"extensionsRequired"`.
-    - Upgraded `import_glb()` to parse `bufferView.byteStride` and decode quantized `5123`/`5121` UVs and `COLOR_0` back to floating-point cleanly (100% freestanding scalar WASM clean).
-13. **Zero-FFmpeg Articulated Keyframe Animation Video & GIF Renderer (`bobc render --anim-clip <name> / --animate --frames N --fps F --out anim.gif|.y4m`)** (`src/anim/anim.c`, `src/core/internal.h`, `src/cli/main.c`, `src/lang/spec.c`):
-    - Added `bobc_scene_clip_duration()` and upgraded the multi-frame `.gif` / `.y4m` renderer to step seamlessly through `t = 0 .. duration` via `bobc_scene_apply_anim_pose()` / `bobc_scene_restore_anim_pose()` per frame in **either CPU PBR Path-Traced OR Draft mode**, composable with `--camera <name>`, `--mat-variant <name>`, and `--turntable` (orbiting camera while animating!).
-14. **Hero Asset #22: Renaissance Leonardo da Vinci Mechanical Ornithopter** (`deliverables/davinci_ornithopter/davinci_ornithopter.pipe`, `.glb` + QEM `_LOD1/2` + `.usda` + `.usdz` + **`ornithopter_flight_pbr.gif`**):
-    - **100/100 `bobc audit`**, 28 glTF nodes, **ALL 17 official glTF 2.0 extensions (`KHR_mesh_quantization` + `extensionsRequired` + `KHR_materials_diffuse_transmission` backlit oiled-parchment bat wings + 3 switchable Renaissance liveries `Florentine Walnut`/`Medici Crimson`/`Venetian Verdigris` + 132× GPU instances + 2 wing-flex morph targets + 7ch `CUBICSPLINE`/`LINEAR`/`STEP` `ornithopter_flight` + 3 named cameras + 64-byte-aligned OpenUSD `.usdz`)**, watertight QEM **29,108 -> 14,586 -> 7,396 tris**, plus **live 16-frame zero-FFmpeg CPU PBR Animated GIF (`ornithopter_flight_pbr.gif`)**!
+### Phase 22 (Current Commit)
+13. **18th Official Khronos glTF 2.0 Extension: `KHR_xmp_json_ld` Asset Provenance & Rights Metadata + OpenUSD `doc` / `customLayerData`** (`src/core/internal.h`, `src/lang/eval.c`, `src/cli/main.c`, `src/codec/mesh_export.c`):
+    - Added `meta(title=..., creator=..., copyright=..., description=..., license=...)` `.pipe` statement (preserved across QEM `LOD0/LOD1/LOD2` while keeping legacy recipes 100% bit-identical).
+    - Emits spec-compliant `"KHR_xmp_json_ld"` in `"extensionsUsed"`, `"asset":{"copyright":...,"extensions":{"KHR_xmp_json_ld":{"packet":0}}}`, and root `"extensions":{"KHR_xmp_json_ld":{"packets":[{"@context":{"dc":...,"xmpRights":...},"dc:title":...,"dc:creator":[...],"dc:description":...,"dc:rights":...,"xmpRights:UsageTerms":...}]}}`.
+    - Emits OpenUSD layer header `doc = "..."` and `customLayerData = { string title/creator/copyright/license }` in `.usda` & `.usdz`.
+14. **Production-Grade OpenUSD `UsdSkel` Skeletal Rigging & Animation Export** (`src/codec/mesh_export.c`):
+    - Automatically promotes rigged scenes (`m->has_skin && m->bound_rig`) to `def SkelRoot "Scene"`, emits `def Skeleton "Rig"` with Pixar-compliant slash-hierarchical `uniform token[] joints`, `bindTransforms`, `restTransforms`, binds skinned meshes with `prepend apiSchemas = ["MaterialBindingAPI", "SkelBindingAPI"]`, `rel skel:skeleton = </World/Scene/Rig>`, `primvars:skel:geomBindTransform`, `int[] primvars:skel:jointIndices (elementSize = 4)`, `float[] primvars:skel:jointWeights (elementSize = 4)`, and emits `def SkelAnimation "Anim"` with time-sampled bone `translations`/`rotations`/`scales`! Verified on both `test_all.c` AND `deliverables/astronaut_explorer/astronaut_explorer.usdz` (64B-aligned)!
+15. **Procedural Museum Studio Softbox HDR IBL Reflections (`world(studio=true)`)** (`src/core/internal.h`, `src/lang/eval.c`, `src/render/pathtrace.c`):
+    - Added opt-in `world(..., studio=true|softbox=true)` rendering 3 smooth-edged rectangular studio softbox HDR catchlight panels (overhead cyclorama strip, warm key diffuser, cool rim strip) on indirect specular/refractive bounces (`bounce > 0`), delivering crisp museum highlights across glass domes, brushed metals & clearcoat with zero fireflies!
+16. **Hero Asset #23: Jules Verne Deep-Sea Brass & Crystal Bathyscaphe Submersible** (`deliverables/deep_bathyscaphe/deep_bathyscaphe.pipe`, `.glb` + QEM `_LOD1/2` + `.usda` + `.usdz` + **`bathyscaphe_dive_pbr.gif`**):
+    - **100/100 `bobc audit`**, 38 glTF nodes, **ALL 18 Official Khronos/EXT glTF 2.0 Extensions (`KHR_xmp_json_ld` + `KHR_mesh_quantization` + `extensionsRequired` + `KHR_materials_diffuse_transmission` backlit frosted-quartz bioluminescent specimen chambers + 3 collector liveries `Nautilus Brass`/`Abyssal Cobalt`/`Bathysphere Crimson` + 136× GPU instances + 2 morph targets `ballast_vents_open`/`sonar_array_bloom` + 8ch `CUBICSPLINE`/`LINEAR`/`STEP` `abyssal_dive` + 3 named cameras + `world(studio=true)` softbox reflections + 64B OpenUSD `.usdz` with `customLayerData`)**, watertight QEM **28,852 -> 14,432 -> 7,282 tris**, plus **live 16-frame zero-FFmpeg CPU PBR Animated GIF (`bathyscaphe_dive_pbr.gif`)**!
 
 ---
 
-## 2. Deliverables Produced, Audited (`100/100`) & Visually Verified (22 Models)
+## 2. Deliverables Produced, Audited (`100/100`) & Visually Verified (23 Models)
 
 | Deliverable | Recipe & Exports | Audit / Geometry / Animations / KHR / QEM LOD | Verified Visual Renders |
 |---|---|---|---|
+| **Jules Verne Deep-Sea Brass Bathyscaphe** | `deliverables/deep_bathyscaphe/deep_bathyscaphe.pipe`, `.glb` + QEM `_LOD1/2` + **`.usda` / `.usdz` (64B)** | **100/100**, 38 nodes, **ALL 18 EXT (`KHR_xmp_json_ld` + `KHR_mesh_quantization` + `KHR_materials_diffuse_transmission`!) + Softbox IBL + PBR Anim GIF + 3 Liveries + 136× GPU Inst + 2 Morphs + 3 Cams + OpenUSD `customLayerData`/`variantSet`**, **`abyssal_dive` (8ch)**, QEM **28,852 -> 14,432 -> 7,282** | `bathyscaphe_studio_pbr.png`, `bathyscaphe_action_dive_pbr.png`, **`bathyscaphe_dive_pbr.gif`**, `bathyscaphe_cobalt_variant_pbr.png`, `bathyscaphe_macro_viewport.png` |
 | **Da Vinci Mechanical Ornithopter** | `deliverables/davinci_ornithopter/davinci_ornithopter.pipe`, `.glb` + QEM `_LOD1/2` + **`.usda` / `.usdz` (64B)** | **100/100**, 28 nodes, **ALL 17 EXT (`KHR_mesh_quantization` + `KHR_materials_diffuse_transmission`!) + PBR Anim GIF + 3 Liveries + 132× GPU Inst + 2 Wing Morphs + 3 Cams + OpenUSD `variantSet`**, **`ornithopter_flight` (7ch)**, QEM **29,108 -> 14,586 -> 7,396** | `ornithopter_studio_pbr.png`, `ornithopter_action_flap_pbr.png`, **`ornithopter_flight_pbr.gif`**, `ornithopter_crimson_variant_pbr.png`, `ornithopter_macro_gearbox.png` |
 | **18th-Century Royal Galleon Tall Ship** | `deliverables/royal_galleon/royal_galleon.pipe`, `.glb` + QEM `_LOD1/2` + **`.usda` / `.usdz` (64B)** | **100/100**, 26 nodes, **ALL 16 EXT (`KHR_materials_diffuse_transmission`!) + `--anim-time 1.2` + 3 Liveries + 128× GPU Inst + 2 Sail Morphs + 3 Cams + OpenUSD `variantSet`**, **`galleon_voyage` (6ch)**, QEM **19,002 -> 9,832 -> 5,430** | `galleon_studio_pbr.png`, `galleon_action_gust_pbr.png`, `galleon_armada_variant_pbr.png`, `galleon_macro_stern.png` |
 | **Kyoto Five-Tier Pagoda Shrine** | `deliverables/kyoto_pagoda/kyoto_pagoda.pipe`, `.glb` + QEM `_LOD1/2` + **`.usda` / `.usdz` (64B)** | **100/100**, 30 nodes, **ALL 15 EXT + Fine PBR + 3 Liveries + 120× GPU Inst + 2 Morphs + 3 Cams + OpenUSD `variantSet`**, **`kyoto_twilight` (5ch)**, QEM **40,512 -> 20,820 -> 10,994** | `pagoda_studio_pbr.png`, `pagoda_kinkaku_variant_pbr.png`, `pagoda_macro_sanctuary.png` |
@@ -52,7 +56,7 @@
 | **Vintage Rangefinder Camera** | `deliverables/vintage_camera/vintage_camera.pipe`, `.glb` (963 KB) + QEM `_LOD1/2` | **100/100**, 19 nodes, **ALL 7 KHR + `cameras[]` + ORM**, **`camera_shutter` (4ch)** advance lever/dial/focus/rewind, `ground_z=0.0000m`, QEM LOD0/1/2 | `camera_studio_pbr.png`, `camera_macro_lens.png` |
 | **Grand Tourer Supercar** | `deliverables/grand_tourer/grand_tourer.pipe`, `.glb` (1.3 MB) + QEM `_LOD1/2` | **100/100**, 29 nodes, **6 KHR + `cameras[]` + ORM**, **`tourer_showcase` (8ch)** scissor doors + steer + 4-wheel spin, `ground_z=0.0000m` | `tourer_studio_pbr.png`, `tourer_macro_wheel.png` |
 | **6×6 Mars Expedition Rover** | `deliverables/expedition_rover/expedition_rover.pipe`, `.glb` (3.1 MB) + QEM `_LOD1/2` | **100/100**, 36 nodes (5 anchors), **`rover_traverse` (12ch)**, **20 ORM + PNG dedup + 14 `TANGENT`**, `ground_z=0.0000m` | `rover_studio_pbr.png`, `rover_macro_mastcam.png`, `rover_quad.png` |
-| **Skinned EVA Astronaut Explorer** | `deliverables/astronaut_explorer/astronaut_explorer.pipe`, `.glb` + QEM `_LOD1/2` | **100/100**, 27 nodes (17 joints), **`skins[]` + `TANGENT` + ORM**, **`walk_cycle` + `wave_hello`**, QEM **26,136 -> 13,074 -> 6,546** | `astronaut_studio_pbr.png`, `astronaut_macro_visor.png`, `astronaut_quad.png` |
+| **Skinned EVA Astronaut Explorer** | `deliverables/astronaut_explorer/astronaut_explorer.pipe`, `.glb` + QEM `_LOD1/2` + **`.usdz` (`UsdSkel` 64B)** | **100/100**, 27 nodes (17 joints), **`skins[]` + `UsdSkel` (`SkelRoot`/`Skeleton`/`SkelAnimation`) + `TANGENT` + ORM**, **`walk_cycle` + `wave_hello`**, QEM **26,136 -> 13,074 -> 6,546** | `astronaut_studio_pbr.png`, `astronaut_macro_visor.png`, `astronaut_quad.png` |
 | **Luxury Chronograph Watch** | `deliverables/chronograph_watch/chronograph_watch.pipe`, `.glb` + QEM `_LOD1/2` | **100/100**, 15 nodes, **`clockwork_sweep` (3ch)**, QEM **9,008 -> 4,812 -> 2,760**, `aniso=0.78`, sapphire `ior=1.77` | `watch_studio_pbr.png`, `watch_macro_dial.png` |
 | **Photoreal Italian E61 Espresso Machine** | `deliverables/espresso_machine/espresso_machine.pipe`, `.glb` + QEM `_LOD1/2` | **100/100**, 17 nodes, **`brew_cycle` (3ch)**, QEM **11,496 -> 5,816 -> 2,976**, baked albedo/normal + `TANGENT` | `espresso_studio_pbr.png`, `espresso_macro_e61.png`, `espresso_quad.png` |
 | **5-Axis Animated Robot Arm** | `deliverables/robot_arm/robot_arm.pipe`, `.glb` + QEM `_LOD1/2` | **100/100**, 12 nodes, **`pick_and_place` (6ch)**, QEM **4,564 -> 2,318 -> 1,212**, 2 `normalTexture`s + `TANGENT` | `robot_arm_studio_pbr.png`, `robot_arm_macro_wrist.png`, `qem_robot_lod1_pbr.png` |
@@ -66,17 +70,17 @@
 ## 3. Verified Commands & Exact Results
 
 ```bash
-ctest --preset release --output-on-failure         # 2/2 Passed (incl. Phase 21 KHR_mesh_quantization + animated GIF test)
+ctest --preset release --output-on-failure         # 2/2 Passed (incl. Phase 22 KHR_xmp_json_ld + OpenUSD UsdSkel + Studio Softbox IBL test)
 ctest --preset release-static --output-on-failure  # 2/2 Passed
-ctest --preset sanitizer --output-on-failure       # 2/2 Passed (ASan+LSan+UBSan clean + ASan davinci_ornithopter LOD, USDZ & animated GIF clean)
-bash tools/build_wasm.sh                           # docs/bobc_scalar.wasm (586K, 0 v128 verified!), bobc_simd128.wasm (581K)
+ctest --preset sanitizer --output-on-failure       # 2/2 Passed (ASan+LSan+UBSan clean + ASan deep_bathyscaphe LOD/USDZ clean)
+bash tools/build_wasm.sh                           # docs/bobc_scalar.wasm (596K, 0 v128 verified!), bobc_simd128.wasm (590K)
 python3 tests/test_lod_regression.py               # 100% PASS
-python3 tests/test_articulation.py ...             # 60/60 GLBs PASS + 3x 64B USDZ alignment PASS!
-python3 tools/bench_agent_workflow.py ./build/release/bobc # 22/22 deliverables 3x byte-identical
+python3 tests/test_articulation.py ...             # 63/63 GLBs PASS + 4x 64B USDZ (incl. Astronaut UsdSkel) PASS!
+python3 tools/bench_agent_workflow.py ./build/release/bobc # 23/23 deliverables 3x byte-identical (persistent_mcp 2.62ms / 3.8MB RSS)
 ```
 
 ---
 
-## 4. Next Autonomous Phase (Phase 22 — Ready to Launch)
-1. **Production-Grade OpenUSD `UsdSkel` Skeletal Animation Export + Procedural Studio Softbox / Sun-Disc HDR Environment Map Reflection Upgrade (`pathtrace.c` specular softboxes & crisp horizon sky lighting) + glTF 2.0 `KHR_xmp_json_ld` Asset Provenance / Copyright Metadata (18th Official Extension!)** in C23 (`src/codec/mesh_export.c`, `src/render/pathtrace.c`, `src/lang/eval.c`, `src/core/internal.h`).
-2. **Hero Asset #23:** Articulated Underwater Deep-Sea Bathyscaphe / Bioluminescent Submersible OR Vintage Steam-Powered Brass Diving Suit (proving **ALL 18 Official glTF 2.0 Extensions**, softbox specular studio reflections, animated PBR GIF, OpenUSD `UsdSkel` + `variantSet` + 64B `.usdz`, and QEM LOD0/1/2)!
+## 4. Next Autonomous Phase (Phase 23 — Ready to Launch)
+1. **19th Official Khronos glTF 2.0 Extension: `KHR_materials_emissive_strength` / `KHR_materials_pbrSpecularGlossiness` OR `KHR_animation_pointer` / `KHR_materials_clearcoat` Texture + Physical Depth-of-Field Bokeh & Vignette Lens Camera (`camera(..., aperture=, focus_dist=)` in `pathtrace.c`) + Smooth Catmull-Rom Cubic Bezier / Spline Tube Curves (`spline_tube(...)` in `src/geom/primitives.c` & `src/lang/eval.c`) + OpenUSD `UsdGeom.Mesh` `blendShapes` (Morph Target Export to OpenUSD!)** in ISO C23!
+2. **Hero Asset #24:** Articulated Baroque / Art-Nouveau Astronomical Cathedral Clock OR Japanese Katana & Lacquer Armor Stand OR Vintage Biplane / Steampunk Airship (proving **Physical Lens DoF Bokeh**, **`spline_tube()` smooth organic curves**, **OpenUSD `UsdSkel.BlendShape` morph export**, **ALL 18+ Official glTF 2.0 Extensions**, animated PBR GIF, 64B `.usdz`, and QEM LOD0/1/2)!

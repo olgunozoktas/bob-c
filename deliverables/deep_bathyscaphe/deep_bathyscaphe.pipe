@@ -1,0 +1,490 @@
+# =============================================================================
+# Hero Asset #23 — Jules Verne Deep-Sea Brass & Crystal Bathyscaphe Submersible
+# Phase 22 Flagship Deliverable: ALL 18 Official Khronos/EXT glTF 2.0 Extensions
+#   1. KHR_xmp_json_ld                  (asset provenance & rights JSON-LD packet)
+#   2. KHR_mesh_quantization            (normalized INT16/UINT16/INT8 + extensionsRequired)
+#   3. KHR_materials_diffuse_transmission (backlit frosted quartz specimen cylinders)
+#   4. KHR_materials_variants           (3 museum liveries: Nautilus Brass / Abyssal Cobalt / Bathysphere Crimson)
+#   5. KHR_materials_clearcoat          (lacquered hull enamel & varnished cradle)
+#   6. KHR_materials_transmission       (thick hemispherical crystal observation dome)
+#   7. KHR_materials_ior                (quartz crystal IOR 1.54 & ruby/emerald optics)
+#   8. KHR_materials_volume             (Beer-Lambert abyssal cyan-glass attenuation)
+#   9. KHR_materials_dispersion         (chromatic prism dispersion in quartz viewport)
+#  10. KHR_materials_iridescence        (anodized sonar hydrophone petals & gauge bezels)
+#  11. KHR_materials_specular           (faceted port/starboard navigation lens jewels)
+#  12. KHR_materials_anisotropy         (radially brushed naval bronze hull & screw hub)
+#  13. KHR_materials_sheen              (velvet captain cushion & braided hemp fender)
+#  14. KHR_materials_emissive_strength  (HDR arc floodlight, cabin console, bio-orbs)
+#  15. KHR_materials_unlit              (illuminated depth-gauge & compass dial face)
+#  16. KHR_texture_transform            (UV-scaled brushed bronze & walnut cradle grain)
+#  17. KHR_lights_punctual              (3-point studio + abyssal floodlight)
+#  18. EXT_mesh_gpu_instancing          (136 GPU instances: 72 rivets + 32 bolts + 32 bio-orbs)
+# Plus: 2 Morph Targets, 8ch CUBICSPLINE/LINEAR/STEP animation, 3 Named Cameras,
+#       world(studio=true) museum softbox HDR IBL, 64B-aligned OpenUSD .usdz + QEM LOD0/1/2!
+# =============================================================================
+
+unit("m")
+quantize(true)
+meta(
+    title="Jules Verne Deep-Sea Brass & Crystal Bathyscaphe",
+    creator="Bob-C Autonomous C23 Engine",
+    copyright="Copyright 2026 Bob-C Project",
+    description="Museum-grade Victorian abyssal exploration bathyscaphe featuring all 18 official glTF 2.0 extensions, backlit quartz specimen chambers, articulated manipulator arms, counter-rotating bronze propeller, and 3 collector liveries.",
+    license="MIT"
+)
+
+# Museum gallery studio cyclorama with crisp rectangular softbox HDR catchlights
+world(top="#1c2c3e", horizon="#32465c", bottom="#15202e", studio=true)
+ground(color=(0.24, 0.29, 0.36), roughness=0.52, metallic=0.08)
+
+# Three-point museum lighting + warm floodlight accent
+light("area", at=(3.2, -3.6, 3.8), look=(0.0, 0.0, 0.95), color="#fff4e2", power=150, size=(2.2, 2.2))
+light("area", at=(-3.4, -2.2, 2.5), look=(0.0, 0.0, 0.95), color="#9bc8ff", power=78, size=(2.6, 2.6))
+light("point", at=(-0.4, 3.4, 2.8), color="#ffe0b4", power=85)
+light("spot", at=(2.4, -1.6, 2.1), look=(0.75, 0.0, 1.02), color="#d6f6ff", power=58, angle=38)
+
+# 3 Named Cameras (generous museum framing showing full periscope & cradle!)
+camera(at=(3.05, -2.95, 1.76), look=(-0.02, 0.0, 1.02), fov=38, name="studio_hero")
+add_camera(at=(1.82, -0.92, 1.16), look=(0.64, 0.0, 0.98), fov=28, name="macro_viewport")
+add_camera(at=(-2.65, -2.05, 1.56), look=(-0.30, 0.0, 1.00), fov=36, name="rear_propeller")
+
+# -----------------------------------------------------------------------------
+# 1. MUSEUM WALNUT & BRASS DISPLAY CRADLE (Z = 0.00 .. 0.44, grounds hull solidly)
+# -----------------------------------------------------------------------------
+_plinth_base = box(2.18, 1.16, 0.08) | bevel(0.018) | move(0.0, 0.0, 0.04)
+_plinth_step = box(1.98, 0.98, 0.07) | bevel(0.014) | move(0.0, 0.0, 0.115)
+_cradle_f_l  = box(0.11, 0.14, 0.30) | bevel(0.012) | move(0.46, -0.34, 0.28)
+_cradle_f_r  = box(0.11, 0.14, 0.30) | bevel(0.012) | move(0.46,  0.34, 0.28)
+_cradle_b_l  = box(0.11, 0.14, 0.30) | bevel(0.012) | move(-0.46, -0.34, 0.28)
+_cradle_b_r  = box(0.11, 0.14, 0.30) | bevel(0.012) | move(-0.46,  0.34, 0.28)
+_cradle_bar_f = box(0.12, 0.78, 0.09) | bevel(0.012) | move(0.46, 0.0, 0.195)
+_cradle_bar_b = box(0.12, 0.78, 0.09) | bevel(0.012) | move(-0.46, 0.0, 0.195)
+
+museum_cradle = join(_plinth_base, _plinth_step, _cradle_f_l, _cradle_f_r, _cradle_b_l, _cradle_b_r, _cradle_bar_f, _cradle_bar_b) \
+    | unwrap("box", scale=1.4) | smooth(28) | bake_ao(samples=12, radius=0.45) \
+    | mat("wood", color="#462b1c", color2="#2b190f", roughness=0.34, clearcoat=0.55, clearcoat_roughness=0.14, uv_scale=(2.2, 2.2), bump=0.018) \
+    | mat_variant("Nautilus Brass", "wood", color="#462b1c", color2="#2b190f", roughness=0.34, clearcoat=0.55, clearcoat_roughness=0.14) \
+    | mat_variant("Abyssal Cobalt", "metal", color="#1e2938", color2="#141c28", roughness=0.32, metallic=0.35, clearcoat=0.55, clearcoat_roughness=0.14) \
+    | mat_variant("Bathysphere Crimson", "wood", color="#241918", color2="#140e0d", roughness=0.28, clearcoat=0.68, clearcoat_roughness=0.10) \
+    | pivot("base")
+
+# Brass museum nameplate & cradle trim rails
+_plaque_frame = box(0.42, 0.03, 0.075) | bevel(0.005) | move(0.0, -0.505, 0.115)
+_rail_l = box(1.88, 0.025, 0.022) | bevel(0.004) | move(0.0, -0.47, 0.155)
+_rail_r = box(1.88, 0.025, 0.022) | bevel(0.004) | move(0.0,  0.47, 0.155)
+_pad_fl = box(0.14, 0.17, 0.04) | bevel(0.008) | move(0.46, -0.34, 0.435)
+_pad_fr = box(0.14, 0.17, 0.04) | bevel(0.008) | move(0.46,  0.34, 0.435)
+_pad_bl = box(0.14, 0.17, 0.04) | bevel(0.008) | move(-0.46, -0.34, 0.435)
+_pad_br = box(0.14, 0.17, 0.04) | bevel(0.008) | move(-0.46,  0.34, 0.435)
+cradle_brass_trim = join(_plaque_frame, _rail_l, _rail_r, _pad_fl, _pad_fr, _pad_bl, _pad_br) \
+    | smooth(32) \
+    | mat("brass", color="#cfa04e", metallic=0.94, roughness=0.22, aniso=0.35, aniso_rot=15) \
+    | mat_variant("Nautilus Brass", "brass", color="#cfa04e", metallic=0.94, roughness=0.22) \
+    | mat_variant("Abyssal Cobalt", "steel", color="#aebbc8", metallic=0.95, roughness=0.20) \
+    | mat_variant("Bathysphere Crimson", "brass", color="#e0b454", metallic=0.96, roughness=0.18) \
+    | parent("museum_cradle")
+
+# -----------------------------------------------------------------------------
+# 2. HEAVY KEEL BALLAST SKIDS & DROP-WEIGHT PODS (rests directly on cradle pads Z=0.45)
+# -----------------------------------------------------------------------------
+_skid_prof = [
+    (-0.88, -0.34, 0.47), (-0.52, -0.34, 0.455), (0.0, -0.34, 0.455),
+    (0.52, -0.34, 0.455), (0.86, -0.34, 0.50), (0.98, -0.34, 0.60)
+]
+_skids_both = tube(_skid_prof, r=0.042, segs=16) | mirror("y")
+_cross_f = cylinder(0.036, 0.72, segs=16) | rotate(90, 0, 0) | move(0.46, 0.0, 0.47)
+_cross_m = cylinder(0.038, 0.72, segs=16) | rotate(90, 0, 0) | move(0.0,  0.0, 0.47)
+_cross_b = cylinder(0.036, 0.72, segs=16) | rotate(90, 0, 0) | move(-0.46, 0.0, 0.47)
+_strut_fl = cylinder(0.032, 0.34, segs=14) | rotate(-18, 0, 0) | move(0.40, -0.29, 0.60)
+_strut_fr = cylinder(0.032, 0.34, segs=14) | rotate( 18, 0, 0) | move(0.40,  0.29, 0.60)
+_strut_bl = cylinder(0.032, 0.34, segs=14) | rotate(-18, 0, 0) | move(-0.42, -0.29, 0.60)
+_strut_br = cylinder(0.032, 0.34, segs=14) | rotate( 18, 0, 0) | move(-0.42,  0.29, 0.60)
+_ballast_w1 = sphere(0.105, segs=22, rings=12) | move(-0.20, 0.0, 0.46)
+_ballast_w2 = sphere(0.105, segs=22, rings=12) | move( 0.22, 0.0, 0.46)
+_keel_spine = box(1.18, 0.14, 0.16) | bevel(0.024) | move(-0.02, 0.0, 0.56)
+
+keel_skids = join(_skids_both, _cross_f, _cross_m, _cross_b, _strut_fl, _strut_fr, _strut_bl, _strut_br, _ballast_w1, _ballast_w2, _keel_spine) \
+    | smooth(38) | bake_ao(samples=12, radius=0.35) \
+    | mat("iron", color="#2d343d", metallic=0.86, roughness=0.42, wear=0.22) \
+    | mat_variant("Nautilus Brass", "iron", color="#2d343d", metallic=0.86, roughness=0.42) \
+    | mat_variant("Abyssal Cobalt", "iron", color="#222c38", metallic=0.88, roughness=0.36) \
+    | mat_variant("Bathysphere Crimson", "iron", color="#232022", metallic=0.85, roughness=0.38) \
+    | pivot((0.0, 0.0, 0.98))
+
+# -----------------------------------------------------------------------------
+# 3. MAIN TEARDROP BRONZE PRESSURE HULL (revolve along Z then rotate +90 Y -> X)
+#    Nose viewport opening sits at X=+0.76, max belly R=0.56 at X=+0.18, stern cone at X=-1.08
+# -----------------------------------------------------------------------------
+_hull_rz = [
+    (0.000, -1.08),
+    (0.115, -1.06),
+    (0.175, -0.92),
+    (0.275, -0.74),
+    (0.395, -0.52),
+    (0.495, -0.26),
+    (0.550, -0.02),
+    (0.565,  0.18),
+    (0.542,  0.38),
+    (0.482,  0.55),
+    (0.390,  0.69),
+    (0.315,  0.76),
+    (0.272,  0.76),
+    (0.265,  0.68),
+    (0.000,  0.64)
+]
+pressure_hull = revolve(_hull_rz, segs=48) | rotate(0, 90, 0) | move(0.0, 0.0, 1.02) \
+    | unwrap("cyl", axis="x", scale=2.0) | smooth(48) | bake_ao(samples=16, radius=0.55) \
+    | mat("brass", color="#b8843f", metallic=0.90, roughness=0.26, clearcoat=0.42, clearcoat_roughness=0.14,
+          aniso=0.55, aniso_rot=90, uv_scale=(2.5, 2.0), wear=0.16, bump=0.014) \
+    | mat_variant("Nautilus Brass", "brass", color="#b8843f", metallic=0.90, roughness=0.26, clearcoat=0.42, clearcoat_roughness=0.14) \
+    | mat_variant("Abyssal Cobalt", color="#1b3c64", metallic=0.32, roughness=0.22, clearcoat=0.88, clearcoat_roughness=0.08) \
+    | mat_variant("Bathysphere Crimson", color="#8c1c22", metallic=0.28, roughness=0.20, clearcoat=0.92, clearcoat_roughness=0.06) \
+    | pivot((0.0, 0.0, 1.02)) | parent("keel_skids")
+
+# Forged copper-bronze hull reinforcement bands (exact radius match along pressure_hull!)
+_rib1 = torus(0.568, 0.024, segs=44, rings=14) | rotate(0, 90, 0) | move(0.18, 0.0, 1.02)
+_rib2 = torus(0.548, 0.022, segs=44, rings=14) | rotate(0, 90, 0) | move(-0.04, 0.0, 1.02)
+_rib3 = torus(0.490, 0.020, segs=40, rings=12) | rotate(0, 90, 0) | move(-0.28, 0.0, 1.02)
+_rib4 = torus(0.392, 0.018, segs=36, rings=12) | rotate(0, 90, 0) | move(-0.54, 0.0, 1.02)
+_rib5 = torus(0.482, 0.022, segs=40, rings=14) | rotate(0, 90, 0) | move(0.54, 0.0, 1.02)
+_spine_crest = box(0.92, 0.055, 0.09) | bevel(0.012) | move(-0.42, 0.0, 1.46) | rotate(0, 22, 0)
+hull_bands = join(_rib1, _rib2, _rib3, _rib4, _rib5, _spine_crest) \
+    | smooth(42) | bake_ao(samples=12, radius=0.25) \
+    | mat("copper", color="#b9673c", metallic=0.94, roughness=0.24, aniso=0.45, aniso_rot=0, wear=0.14) \
+    | mat_variant("Nautilus Brass", "copper", color="#b9673c", metallic=0.94, roughness=0.24) \
+    | mat_variant("Abyssal Cobalt", "steel", color="#c6d0da", metallic=0.96, roughness=0.18) \
+    | mat_variant("Bathysphere Crimson", "brass", color="#deb14e", metallic=0.95, roughness=0.19) \
+    | parent("pressure_hull")
+
+# 72x GPU-Instanced Domed Brass Rivets seated flush around ribs 1, 2 & 5 (EXT_mesh_gpu_instancing!)
+_riv_band1 = [
+    ((0.18, 0.590 * cos(radians(i * 15.0)), 1.02 + 0.590 * sin(radians(i * 15.0))), (i * 15.0, 0.0, 0.0), 1.0)
+    for i in range(24)
+]
+_riv_band2 = [
+    ((-0.04, 0.568 * cos(radians(i * 15.0 + 7.5)), 1.02 + 0.568 * sin(radians(i * 15.0 + 7.5))), (i * 15.0, 0.0, 0.0), 0.95)
+    for i in range(24)
+]
+_riv_band3 = [
+    ((0.54, 0.502 * cos(radians(i * 15.0)), 1.02 + 0.502 * sin(radians(i * 15.0))), (i * 15.0, 0.0, 0.0), 0.92)
+    for i in range(24)
+]
+_rivet_tr = _riv_band1 + _riv_band2 + _riv_band3
+
+hull_rivets = sphere(0.013, segs=10, rings=6) | smooth(40) \
+    | mat("brass", color="#e0b55c", metallic=0.96, roughness=0.20) \
+    | mat_variant("Nautilus Brass", "brass", color="#e0b55c", metallic=0.96, roughness=0.20) \
+    | mat_variant("Abyssal Cobalt", "steel", color="#d6dfe8", metallic=0.96, roughness=0.18) \
+    | mat_variant("Bathysphere Crimson", "brass", color="#f0c866", metallic=0.97, roughness=0.16) \
+    | gpu_instances(_rivet_tr) | parent("pressure_hull")
+
+# -----------------------------------------------------------------------------
+# 4. FORWARD CRYSTAL-QUARTZ OBSERVATION VIEWPORT + VICTORIAN COCKPIT INTERIOR
+# -----------------------------------------------------------------------------
+_bezel_outer = torus(0.325, 0.044, segs=44, rings=16) | rotate(0, 90, 0) | move(0.755, 0.0, 1.02)
+_bezel_lip   = torus(0.278, 0.022, segs=40, rings=12) | rotate(0, 90, 0) | move(0.795, 0.0, 1.02)
+_eyebrow     = torus(0.355, 0.024, segs=36, rings=12) | rotate(0, 90, 0) | move(0.735, 0.0, 1.02)
+viewport_bezel = join(_bezel_outer, _bezel_lip, _eyebrow) | smooth(44) | bake_ao(samples=12, radius=0.25) \
+    | mat("brass", color="#d4a44a", metallic=0.95, roughness=0.19, aniso=0.40) \
+    | mat_variant("Nautilus Brass", "brass", color="#d4a44a", metallic=0.95, roughness=0.19) \
+    | mat_variant("Abyssal Cobalt", "steel", color="#b8c6d4", metallic=0.96, roughness=0.17) \
+    | mat_variant("Bathysphere Crimson", "brass", color="#e6ba58", metallic=0.96, roughness=0.17) \
+    | parent("pressure_hull")
+
+# 32x GPU-Instanced Hex Flange Bolts around Viewport Bezel (EXT_mesh_gpu_instancing!)
+_bolt_tr = [
+    ((0.798, 0.326 * cos(radians(i * 11.25)), 1.02 + 0.326 * sin(radians(i * 11.25))), (0.0, 90.0, i * 11.25), 1.0)
+    for i in range(32)
+]
+viewport_bolts = cylinder(0.011, 0.024, segs=6) | smooth(20) \
+    | mat("steel", color="#c8cdd4", metallic=0.96, roughness=0.22) \
+    | gpu_instances(_bolt_tr) | parent("viewport_bezel")
+
+# Thick Refractive Crystal-Quartz Observation Dome (transmission + ior + volume + dispersion!)
+_dome_rz = [
+    (0.000, 0.255),
+    (0.080, 0.246),
+    (0.155, 0.220),
+    (0.220, 0.172),
+    (0.262, 0.105),
+    (0.278, 0.025),
+    (0.274, 0.000),
+    (0.246, 0.000),
+    (0.232, 0.090),
+    (0.190, 0.152),
+    (0.125, 0.195),
+    (0.055, 0.215),
+    (0.000, 0.220)
+]
+viewport_dome = revolve(_dome_rz, segs=44) | rotate(0, 90, 0) | move(0.755, 0.0, 1.02) \
+    | smooth(60) \
+    | mat("glass", color="#ddf6ff", roughness=0.025, transmission=0.95, ior=1.54,
+          thickness=0.14, atten_dist=1.15, atten_color="#72d2e4", dispersion=0.055, clearcoat=0.35, clearcoat_roughness=0.03) \
+    | parent("viewport_bezel")
+
+# Visible Victorian Cockpit Interior behind Crystal Dome: Velvet Captain Chair (KHR_materials_sheen!)
+_seat_base = box(0.18, 0.24, 0.055) | bevel(0.015) | move(0.68, 0.0, 0.855)
+_seat_back = box(0.055, 0.22, 0.20) | bevel(0.015) | move(0.61, 0.0, 0.98)
+_arm_rest  = box(0.14, 0.032, 0.032) | bevel(0.008) | move(0.67, -0.115, 0.92) | mirror("y")
+cabin_velvet_seat = join(_seat_base, _seat_back, _arm_rest) | smooth(42) \
+    | mat("fabric", color="#6d1e2b", roughness=0.82, sheen=0.88, sheen_roughness=0.36, sheen_color="#d47284") \
+    | mat_variant("Nautilus Brass", "fabric", color="#6d1e2b", roughness=0.82, sheen=0.88, sheen_roughness=0.36, sheen_color="#d47284") \
+    | mat_variant("Abyssal Cobalt", "fabric", color="#1f4c6e", roughness=0.82, sheen=0.88, sheen_roughness=0.36, sheen_color="#6eb4e0") \
+    | mat_variant("Bathysphere Crimson", "fabric", color="#2d2622", roughness=0.80, sheen=0.85, sheen_roughness=0.38, sheen_color="#8a7462") \
+    | parent("pressure_hull")
+
+# Brass Cockpit Binnacle Pedestal, Helm Wheel & Compass Bezel
+_bin_ped   = cylinder(0.022, 0.14, segs=14) | move(0.76, 0.0, 0.89)
+_bin_ring  = torus(0.048, 0.009, segs=22, rings=10) | rotate(0, 90, 0) | move(0.768, 0.0, 0.97)
+_helm_rim  = torus(0.068, 0.008, segs=22, rings=8) | rotate(0, 90, 0) | move(0.73, 0.0, 0.97)
+_helm_sp1  = cylinder(0.005, 0.13, segs=8) | rotate(90, 0, 0) | move(0.73, 0.0, 0.97)
+_helm_sp2  = cylinder(0.005, 0.13, segs=8) | move(0.73, 0.0, 0.97)
+_dial_hand = box(0.008, 0.006, 0.036) | rotate(32, 0, 0) | move(0.775, 0.0, 0.978)
+cabin_brass_console = join(_bin_ped, _bin_ring, _helm_rim, _helm_sp1, _helm_sp2, _dial_hand) | smooth(34) \
+    | mat("brass", color="#d8a84e", metallic=0.95, roughness=0.18) \
+    | parent("pressure_hull")
+
+# Illuminated Unlit Depth-Gauge & Compass Instrument Dial Face inside Binnacle Ring (KHR_materials_unlit!)
+cabin_depth_gauge = cylinder(0.044, 0.010, segs=24) | rotate(0, 90, 0) | move(0.765, 0.0, 0.97) \
+    | smooth(30) | mat(color="#ffe6a4", unlit=true, emissive="#ffbe52", emission=1.15) \
+    | parent("pressure_hull")
+
+# -----------------------------------------------------------------------------
+# 5. CONNING TOWER, DOG-WHEEL HATCH, PERISCOPE, SEARCHLIGHT TURRET & MORPH SONAR
+# -----------------------------------------------------------------------------
+_tower_body = cylinder(0.245, 0.34, segs=36) | move(0.06, 0.0, 1.56)
+_tower_base = torus(0.258, 0.032, segs=36, rings=12) | move(0.06, 0.0, 1.44)
+_tower_cap  = cylinder(0.262, 0.055, segs=36) | bevel(0.012) | move(0.06, 0.0, 1.74)
+_port_f     = torus(0.062, 0.014, segs=22, rings=10) | rotate(0, 90, 0) | move(0.302, 0.0, 1.60)
+_ports_side = torus(0.058, 0.013, segs=22, rings=10) | rotate(90, 0, 0) | move(0.06, -0.244, 1.60) | mirror("y")
+_hatch_rim  = torus(0.115, 0.014, segs=26, rings=10) | move(0.06, 0.0, 1.80)
+_hatch_s1   = cylinder(0.009, 0.22, segs=10) | rotate(90, 0, 0) | move(0.06, 0.0, 1.80)
+_hatch_s2   = cylinder(0.009, 0.22, segs=10) | rotate(0, 90, 0) | move(0.06, 0.0, 1.80)
+_hatch_hub  = cylinder(0.026, 0.05, segs=14) | move(0.06, 0.0, 1.785)
+_peri_path  = [(-0.08, 0.0, 1.74), (-0.08, 0.0, 1.98), (-0.04, 0.0, 2.04), (0.06, 0.0, 2.04)]
+_periscope  = tube(_peri_path, r=0.024, segs=16)
+_peri_hood  = cylinder(0.032, 0.05, segs=18) | rotate(0, 90, 0) | move(0.08, 0.0, 2.04)
+
+conning_tower = join(_tower_body, _tower_base, _tower_cap, _port_f, _ports_side,
+                     _hatch_rim, _hatch_s1, _hatch_s2, _hatch_hub, _periscope, _peri_hood) \
+    | smooth(42) | bake_ao(samples=14, radius=0.30) \
+    | mat("brass", color="#c69344", metallic=0.92, roughness=0.23, clearcoat=0.35, clearcoat_roughness=0.14) \
+    | mat_variant("Nautilus Brass", "brass", color="#c69344", metallic=0.92, roughness=0.23) \
+    | mat_variant("Abyssal Cobalt", color="#224a78", metallic=0.36, roughness=0.22, clearcoat=0.82, clearcoat_roughness=0.09) \
+    | mat_variant("Bathysphere Crimson", color="#9a2228", metallic=0.30, roughness=0.20, clearcoat=0.88, clearcoat_roughness=0.07) \
+    | pivot((0.06, 0.0, 1.44)) | parent("pressure_hull")
+
+# Warm glowing cabin porthole lenses on conning tower
+_tglass_f    = cylinder(0.055, 0.018, segs=20) | rotate(0, 90, 0) | move(0.298, 0.0, 1.60)
+_tglass_side = cylinder(0.052, 0.018, segs=20) | rotate(90, 0, 0) | move(0.06, -0.240, 1.60) | mirror("y")
+tower_portholes = join(_tglass_f, _tglass_side) | smooth(30) \
+    | mat(color="#ffd482", roughness=0.12, emissive="#ffaa38", emission=4.2) \
+    | parent("conning_tower")
+
+# Articulated Forward Arc Searchlight Turret (animated yaw sweep!)
+_lamp_ped   = cylinder(0.042, 0.10, segs=18) | move(0.46, 0.0, 1.50)
+_lamp_body  = cone(0.045, 0.095, 0.16, segs=24) | rotate(0, 90, 0) | move(0.50, 0.0, 1.58)
+_lamp_rim   = torus(0.094, 0.014, segs=24, rings=10) | rotate(0, 90, 0) | move(0.58, 0.0, 1.58)
+searchlight_turret = join(_lamp_ped, _lamp_body, _lamp_rim) | smooth(40) \
+    | mat("brass", color="#d8a84e", metallic=0.95, roughness=0.18) \
+    | pivot((0.46, 0.0, 1.50)) | parent("pressure_hull")
+
+searchlight_lens = sphere(0.082, segs=22, rings=12) | scale(0.35, 1.0, 1.0) | move(0.578, 0.0, 1.58) \
+    | smooth(42) \
+    | mat(color="#fff4d6", roughness=0.06, emissive="#ffe298", emission=9.5) \
+    | pivot((0.46, 0.0, 1.50)) | parent("searchlight_turret")
+
+# Dorsal Acoustic Sonar Array — Iridescent Anodized Hydrophone Petals + MORPH TARGET (sonar_array_bloom)!
+_sonar_base = cylinder(0.055, 0.08, segs=20) | move(-0.34, 0.0, 1.48)
+_sp_c0 = box(0.018, 0.065, 0.14) | bevel(0.004) | move(0.068, 0.0, 0.07) | rotate(0, 16,   0) | move(-0.34, 0.0, 1.50)
+_sp_c1 = box(0.018, 0.065, 0.14) | bevel(0.004) | move(0.068, 0.0, 0.07) | rotate(0, 16,  60) | move(-0.34, 0.0, 1.50)
+_sp_c2 = box(0.018, 0.065, 0.14) | bevel(0.004) | move(0.068, 0.0, 0.07) | rotate(0, 16, 120) | move(-0.34, 0.0, 1.50)
+_sp_c3 = box(0.018, 0.065, 0.14) | bevel(0.004) | move(0.068, 0.0, 0.07) | rotate(0, 16, 180) | move(-0.34, 0.0, 1.50)
+_sp_c4 = box(0.018, 0.065, 0.14) | bevel(0.004) | move(0.068, 0.0, 0.07) | rotate(0, 16, 240) | move(-0.34, 0.0, 1.50)
+_sp_c5 = box(0.018, 0.065, 0.14) | bevel(0.004) | move(0.068, 0.0, 0.07) | rotate(0, 16, 300) | move(-0.34, 0.0, 1.50)
+
+_sp_o0 = box(0.018, 0.065, 0.14) | bevel(0.004) | move(0.095, 0.0, 0.06) | rotate(0, 44,   0) | move(-0.34, 0.0, 1.50)
+_sp_o1 = box(0.018, 0.065, 0.14) | bevel(0.004) | move(0.095, 0.0, 0.06) | rotate(0, 44,  60) | move(-0.34, 0.0, 1.50)
+_sp_o2 = box(0.018, 0.065, 0.14) | bevel(0.004) | move(0.095, 0.0, 0.06) | rotate(0, 44, 120) | move(-0.34, 0.0, 1.50)
+_sp_o3 = box(0.018, 0.065, 0.14) | bevel(0.004) | move(0.095, 0.0, 0.06) | rotate(0, 44, 180) | move(-0.34, 0.0, 1.50)
+_sp_o4 = box(0.018, 0.065, 0.14) | bevel(0.004) | move(0.095, 0.0, 0.06) | rotate(0, 44, 240) | move(-0.34, 0.0, 1.50)
+_sp_o5 = box(0.018, 0.065, 0.14) | bevel(0.004) | move(0.095, 0.0, 0.06) | rotate(0, 44, 300) | move(-0.34, 0.0, 1.50)
+
+_sonar_closed = join(_sonar_base, _sp_c0, _sp_c1, _sp_c2, _sp_c3, _sp_c4, _sp_c5)
+_sonar_open   = join(_sonar_base, _sp_o0, _sp_o1, _sp_o2, _sp_o3, _sp_o4, _sp_o5)
+sonar_array = _sonar_closed | smooth(36) \
+    | morph_target(_sonar_open, name="sonar_array_bloom", weight=0.0) \
+    | mat("brass", color="#7ec6d4", metallic=0.88, roughness=0.20, iridescence=0.92, irid_ior=1.42, irid_thickness=440) \
+    | pivot((-0.34, 0.0, 1.48)) | parent("pressure_hull")
+
+# STEP-animated sonar pulse beacon orb at center of sonar array
+sonar_beacon = sphere(0.036, segs=18, rings=10) | move(-0.34, 0.0, 1.56) | smooth(40) \
+    | mat(color="#72ffea", roughness=0.08, emissive="#32f5d8", emission=8.5) \
+    | pivot((-0.34, 0.0, 1.56)) | parent("sonar_array")
+
+# -----------------------------------------------------------------------------
+# 6. TWIN SADDLE BALLAST TANKS, MORPH BALLAST VENTS & BACKLIT QUARTZ SPECIMEN JARS
+# -----------------------------------------------------------------------------
+_tank_rz = [
+    (0.000, -0.58), (0.095, -0.52), (0.145, -0.36), (0.155, 0.0),
+    (0.148,  0.34), (0.110,  0.48), (0.000,  0.54)
+]
+_tanks_both  = revolve(_tank_rz, segs=32) | rotate(0, 90, 0) | move(-0.04, -0.66, 0.90) | mirror("y")
+_tbands_f    = torus(0.158, 0.014, segs=28, rings=10) | rotate(0, 90, 0) | move( 0.22, -0.66, 0.90) | mirror("y")
+_tbands_b    = torus(0.158, 0.014, segs=28, rings=10) | rotate(0, 90, 0) | move(-0.26, -0.66, 0.90) | mirror("y")
+_tbraces_f   = box(0.14, 0.24, 0.06) | bevel(0.010) | move( 0.22, -0.52, 0.93) | mirror("y")
+_tbraces_b   = box(0.14, 0.24, 0.06) | bevel(0.010) | move(-0.26, -0.52, 0.93) | mirror("y")
+
+ballast_tanks = join(_tanks_both, _tbands_f, _tbands_b, _tbraces_f, _tbraces_b) \
+    | smooth(42) | bake_ao(samples=12, radius=0.30) \
+    | mat("copper", color="#9c5c38", metallic=0.88, roughness=0.28, clearcoat=0.45, clearcoat_roughness=0.14, wear=0.18) \
+    | mat_variant("Nautilus Brass", "copper", color="#9c5c38", metallic=0.88, roughness=0.28, clearcoat=0.45) \
+    | mat_variant("Abyssal Cobalt", color="#16304e", metallic=0.38, roughness=0.24, clearcoat=0.82) \
+    | mat_variant("Bathysphere Crimson", color="#76181e", metallic=0.32, roughness=0.22, clearcoat=0.88) \
+    | parent("pressure_hull")
+
+# Morph-Animated Side Ballast Vent Louvers (ballast_vents_open!)
+_vl_c = join(
+    box(0.16, 0.018, 0.075) | bevel(0.003) | move(-0.14, -0.822, 0.92),
+    box(0.16, 0.018, 0.075) | bevel(0.003) | move( 0.08, -0.822, 0.92),
+    box(0.16, 0.018, 0.075) | bevel(0.003) | move(-0.14,  0.822, 0.92),
+    box(0.16, 0.018, 0.075) | bevel(0.003) | move( 0.08,  0.822, 0.92)
+)
+_vl_o = join(
+    box(0.16, 0.018, 0.075) | bevel(0.003) | rotate(0, 0, -24) | move(-0.14, -0.858, 0.92),
+    box(0.16, 0.018, 0.075) | bevel(0.003) | rotate(0, 0, -24) | move( 0.08, -0.858, 0.92),
+    box(0.16, 0.018, 0.075) | bevel(0.003) | rotate(0, 0,  24) | move(-0.14,  0.858, 0.92),
+    box(0.16, 0.018, 0.075) | bevel(0.003) | rotate(0, 0,  24) | move( 0.08,  0.858, 0.92)
+)
+ballast_vents = _vl_c | smooth(28) \
+    | morph_target(_vl_o, name="ballast_vents_open", weight=0.0) \
+    | mat("brass", color="#cfa04e", metallic=0.94, roughness=0.22) \
+    | parent("ballast_tanks")
+
+# Backlit Translucent Frosted-Quartz Deep-Sea Specimen Cylinders (KHR_materials_diffuse_transmission!)
+_jar_l = cylinder(0.068, 0.24, segs=26) | move(0.32, -0.66, 1.13)
+_jar_r = cylinder(0.068, 0.24, segs=26) | move(0.32,  0.66, 1.13)
+specimen_jars = join(_jar_l, _jar_r) | smooth(44) \
+    | mat(color="#b8f4eb", roughness=0.34, metallic=0.0,
+          diffuse_trans=0.78, diffuse_trans_color="#3cf0d6", ior=1.48) \
+    | parent("ballast_tanks")
+
+# Glowing Bioluminescent Specimen Cores + Brass End Caps for Quartz Jars
+_core_l = capsule(0.032, 0.13, segs=16, rings=8) | move(0.32, -0.66, 1.13)
+_core_r = capsule(0.032, 0.13, segs=16, rings=8) | move(0.32,  0.66, 1.13)
+specimen_cores = join(_core_l, _core_r) | smooth(40) \
+    | mat(color="#58ffe8", roughness=0.18, emissive="#22f2d4", emission=7.5) \
+    | parent("ballast_tanks")
+
+_cap_lb = cylinder(0.078, 0.034, segs=24) | move(0.32, -0.66, 1.005)
+_cap_lt = cylinder(0.078, 0.034, segs=24) | move(0.32, -0.66, 1.255)
+_cap_rb = cylinder(0.078, 0.034, segs=24) | move(0.32,  0.66, 1.005)
+_cap_rt = cylinder(0.078, 0.034, segs=24) | move(0.32,  0.66, 1.255)
+specimen_caps = join(_cap_lb, _cap_lt, _cap_rb, _cap_rt) | smooth(36) \
+    | mat("brass", color="#cfa04e", metallic=0.95, roughness=0.20) \
+    | parent("ballast_tanks")
+
+# Faceted Port (Ruby) & Starboard (Emerald) Navigation Lens Jewels (KHR_materials_specular!)
+nav_port_ruby = sphere(0.044, segs=16, rings=10) | move(0.50, -0.66, 0.90) | smooth(24) \
+    | mat(color="#c41628", roughness=0.06, metallic=0.0, ior=1.76, spec_factor=1.0, spec_color="#ff8a96",
+          emissive="#ff243c", emission=4.6) \
+    | parent("ballast_tanks")
+
+nav_stbd_emerald = sphere(0.044, segs=16, rings=10) | move(0.50, 0.66, 0.90) | smooth(24) \
+    | mat(color="#129852", roughness=0.06, metallic=0.0, ior=1.58, spec_factor=1.0, spec_color="#8affbe",
+          emissive="#1ee87a", emission=4.6) \
+    | parent("ballast_tanks")
+
+# -----------------------------------------------------------------------------
+# 7. TWIN ARTICULATED BRASS MANIPULATOR ARMS (independent Port & Starboard!)
+# -----------------------------------------------------------------------------
+_sh_l   = sphere(0.062, segs=18, rings=10) | move(0.52, -0.38, 0.68)
+_boom_l = tube([(0.52, -0.38, 0.68), (0.80, -0.44, 0.58), (1.06, -0.32, 0.66)], r=0.032, segs=16)
+_elb_l  = sphere(0.048, segs=16, rings=10) | move(0.80, -0.44, 0.58)
+_wr_l   = cylinder(0.038, 0.06, segs=16) | rotate(0, 90, 0) | move(1.08, -0.32, 0.66)
+_jaw_l1 = box(0.11, 0.018, 0.028) | bevel(0.004) | rotate(0, -14, 18) | move(1.16, -0.34, 0.685)
+_jaw_l2 = box(0.11, 0.018, 0.028) | bevel(0.004) | rotate(0,  14, 18) | move(1.16, -0.34, 0.635)
+
+arm_port = join(_sh_l, _boom_l, _elb_l, _wr_l, _jaw_l1, _jaw_l2) | smooth(38) \
+    | mat("brass", color="#d2a24c", metallic=0.94, roughness=0.22, aniso=0.35) \
+    | pivot((0.52, -0.38, 0.68)) | parent("pressure_hull")
+
+_sh_r   = sphere(0.062, segs=18, rings=10) | move(0.52, 0.38, 0.68)
+_boom_r = tube([(0.52, 0.38, 0.68), (0.80, 0.44, 0.58), (1.06, 0.32, 0.66)], r=0.032, segs=16)
+_elb_r  = sphere(0.048, segs=16, rings=10) | move(0.80, 0.44, 0.58)
+_wr_r   = cylinder(0.038, 0.06, segs=16) | rotate(0, 90, 0) | move(1.08, 0.32, 0.66)
+_jaw_r1 = box(0.11, 0.018, 0.028) | bevel(0.004) | rotate(0, -14, -18) | move(1.16, 0.34, 0.685)
+_jaw_r2 = box(0.11, 0.018, 0.028) | bevel(0.004) | rotate(0,  14, -18) | move(1.16, 0.34, 0.635)
+
+arm_stbd = join(_sh_r, _boom_r, _elb_r, _wr_r, _jaw_r1, _jaw_r2) | smooth(38) \
+    | mat("brass", color="#d2a24c", metallic=0.94, roughness=0.22, aniso=0.35) \
+    | pivot((0.52, 0.38, 0.68)) | parent("pressure_hull")
+
+# -----------------------------------------------------------------------------
+# 8. SHROUDED KORT-NOZZLE 5-BLADE BRONZE PROPELLER, RUDDER & DIVING PLANES
+# -----------------------------------------------------------------------------
+_nozzle_ring = pipe(0.285, 0.245, 0.20, segs=40) | rotate(0, 90, 0) | move(-1.14, 0.0, 1.02)
+_nozzle_lip  = torus(0.265, 0.022, segs=40, rings=12) | rotate(0, 90, 0) | move(-1.04, 0.0, 1.02)
+_nozzle_s1   = box(0.12, 0.024, 0.54) | bevel(0.004) | move(-1.06, 0.0, 1.02)
+_nozzle_s2   = box(0.12, 0.54, 0.024) | bevel(0.004) | move(-1.06, 0.0, 1.02)
+_rudder_fin  = box(0.24, 0.028, 0.42) | bevel(0.008) | move(-1.32, 0.0, 1.02)
+_dorsal_fin  = box(0.42, 0.028, 0.24) | bevel(0.008) | move(-0.78, 0.0, 1.38)
+tail_shroud = join(_nozzle_ring, _nozzle_lip, _nozzle_s1, _nozzle_s2, _rudder_fin, _dorsal_fin) \
+    | smooth(40) | bake_ao(samples=12, radius=0.30) \
+    | mat("copper", color="#b06238", metallic=0.92, roughness=0.25) \
+    | mat_variant("Nautilus Brass", "copper", color="#b06238", metallic=0.92, roughness=0.25) \
+    | mat_variant("Abyssal Cobalt", color="#224a78", metallic=0.45, roughness=0.24, clearcoat=0.75) \
+    | mat_variant("Bathysphere Crimson", color="#8c1c22", metallic=0.35, roughness=0.22, clearcoat=0.82) \
+    | parent("pressure_hull")
+
+# Articulated Stern Hydroplanes / Diving Planes (CUBICSPLINE pitch!)
+_dp_shaft = cylinder(0.022, 0.88, segs=16) | rotate(90, 0, 0) | move(-0.82, 0.0, 1.02)
+_dp_l     = box(0.24, 0.30, 0.028) | bevel(0.008) | move(-0.82, -0.38, 1.02)
+_dp_r     = box(0.24, 0.30, 0.028) | bevel(0.008) | move(-0.82,  0.38, 1.02)
+diving_planes = join(_dp_shaft, _dp_l, _dp_r) | smooth(34) \
+    | mat("brass", color="#cfa04e", metallic=0.94, roughness=0.22) \
+    | pivot((-0.82, 0.0, 1.02)) | parent("pressure_hull")
+
+# 5-Blade Skewed Marine Bronze Screw Propeller (continuous 360-deg LINEAR spin!)
+_prop_hub = cone(0.068, 0.028, 0.20, segs=22) | rotate(0, -90, 0) | move(-1.14, 0.0, 1.02)
+_pb0 = box(0.018, 0.105, 0.185) | bevel(0.005) | rotate(0, 0, 32) | move(0.0, 0.0, 0.13) | rotate(  0, 0, 0) | move(-1.14, 0.0, 1.02)
+_pb1 = box(0.018, 0.105, 0.185) | bevel(0.005) | rotate(0, 0, 32) | move(0.0, 0.0, 0.13) | rotate( 72, 0, 0) | move(-1.14, 0.0, 1.02)
+_pb2 = box(0.018, 0.105, 0.185) | bevel(0.005) | rotate(0, 0, 32) | move(0.0, 0.0, 0.13) | rotate(144, 0, 0) | move(-1.14, 0.0, 1.02)
+_pb3 = box(0.018, 0.105, 0.185) | bevel(0.005) | rotate(0, 0, 32) | move(0.0, 0.0, 0.13) | rotate(216, 0, 0) | move(-1.14, 0.0, 1.02)
+_pb4 = box(0.018, 0.105, 0.185) | bevel(0.005) | rotate(0, 0, 32) | move(0.0, 0.0, 0.13) | rotate(288, 0, 0) | move(-1.14, 0.0, 1.02)
+stern_propeller = join(_prop_hub, _pb0, _pb1, _pb2, _pb3, _pb4) \
+    | smooth(42) \
+    | mat("brass", color="#e4b858", metallic=0.96, roughness=0.16, aniso=0.65, aniso_rot=45) \
+    | pivot((-1.14, 0.0, 1.02)) | parent("pressure_hull")
+
+# -----------------------------------------------------------------------------
+# 9. 32x GPU-INSTANCED CRADLE BRASS DECK STUDS (100% physically seated on plinth rail!)
+# -----------------------------------------------------------------------------
+_stud_l = [((-0.88 + i * 0.117, -0.47, 0.168), (0.0, 0.0, 0.0), 1.0) for i in range(16)]
+_stud_r = [((-0.88 + i * 0.117,  0.47, 0.168), (0.0, 0.0, 0.0), 1.0) for i in range(16)]
+cradle_rail_studs = sphere(0.013, segs=10, rings=6) | smooth(36) \
+    | mat("brass", color="#e2b75c", metallic=0.96, roughness=0.18) \
+    | mat_variant("Nautilus Brass", "brass", color="#e2b75c", metallic=0.96, roughness=0.18) \
+    | mat_variant("Abyssal Cobalt", "steel", color="#cad4de", metallic=0.96, roughness=0.18) \
+    | mat_variant("Bathysphere Crimson", "brass", color="#f0c866", metallic=0.97, roughness=0.16) \
+    | gpu_instances(_stud_l + _stud_r) | parent("museum_cradle")
+
+# -----------------------------------------------------------------------------
+# 10. 8-CHANNEL ARTICULATED ABYSSAL DIVE ANIMATION (LINEAR + CUBICSPLINE + STEP + WEIGHTS)
+# -----------------------------------------------------------------------------
+anim_track("stern_propeller",    clip="abyssal_dive", interp="linear",
+           rot=[(0.0, (0, 0, 0)), (0.6, (180, 0, 0)), (1.2, (360, 0, 0)), (1.8, (540, 0, 0)), (2.4, (720, 0, 0))])
+anim_track("arm_port",           clip="abyssal_dive", interp="cubic",
+           rot=[(0.0, (0, 0, 0)), (0.6, (8, -16, 14)), (1.2, (14, -24, 22)), (1.8, (6, -10, 8)), (2.4, (0, 0, 0))])
+anim_track("arm_stbd",           clip="abyssal_dive", interp="cubic",
+           rot=[(0.0, (0, 0, 0)), (0.6, (-8, -12, -12)), (1.2, (-12, -22, -20)), (1.8, (-5, -8, -8)), (2.4, (0, 0, 0))])
+anim_track("searchlight_turret", clip="abyssal_dive", interp="cubic",
+           rot=[(0.0, (0, 0, 0)), (0.6, (0, 6, 26)), (1.2, (0, 10, -24)), (1.8, (0, 4, 14)), (2.4, (0, 0, 0))])
+anim_track("diving_planes",      clip="abyssal_dive", interp="cubic",
+           rot=[(0.0, (0, 0, 0)), (0.6, (0, -22, 0)), (1.2, (0, 20, 0)), (1.8, (0, -14, 0)), (2.4, (0, 0, 0))])
+anim_track("ballast_vents",      clip="abyssal_dive", interp="cubic",
+           weights=[(0.0, [0.0]), (0.6, [0.95]), (1.2, [1.0]), (1.8, [0.4]), (2.4, [0.0])])
+anim_track("sonar_array",        clip="abyssal_dive", interp="cubic",
+           weights=[(0.0, [0.0]), (0.6, [0.75]), (1.2, [1.0]), (1.8, [0.5]), (2.4, [0.0])])
+anim_track("sonar_beacon",       clip="abyssal_dive", interp="step",
+           scale=[(0.0, (1.0, 1.0, 1.0)), (0.6, (1.35, 1.35, 1.35)), (1.2, (0.95, 0.95, 0.95)), (1.8, (1.35, 1.35, 1.35)), (2.4, (1.0, 1.0, 1.0))])

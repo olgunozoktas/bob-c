@@ -2075,10 +2075,145 @@ def check_ornithopter_glb(glb_path: Path):
           f"ground_y={b_plinth[1]:.4f}m EXT={len(exts)} QNT=ok vars={len(root_vars)} cams={len(cams)} gpu_inst={total_gpu_inst} flap={wing_d:.3f}m{usd_tag}")
 
 
+def check_bathyscaphe_glb(glb_path: Path):
+    gltf, bin_data = parse_glb(glb_path)
+    nodes = gltf.get("nodes", [])
+    name_to_idx = {nd.get("name"): i for i, nd in enumerate(nodes)}
+    for req in [
+        "museum_cradle", "cradle_brass_trim", "keel_skids", "pressure_hull",
+        "hull_bands", "hull_rivets", "viewport_bezel", "viewport_bolts", "viewport_dome",
+        "cabin_velvet_seat", "cabin_brass_console", "cabin_depth_gauge",
+        "conning_tower", "tower_portholes", "searchlight_turret", "searchlight_lens",
+        "sonar_array", "sonar_beacon", "ballast_tanks", "ballast_vents",
+        "specimen_jars", "specimen_cores", "specimen_caps",
+        "nav_port_ruby", "nav_stbd_emerald", "arm_port", "arm_stbd",
+        "tail_shroud", "diving_planes", "stern_propeller", "cradle_rail_studs",
+    ]:
+        assert req in name_to_idx, f"{glb_path}: missing bathyscaphe node '{req}'"
+
+    # Verify ALL 18 Official Khronos/EXT glTF 2.0 Extensions + extensionsRequired!
+    exts = set(gltf.get("extensionsUsed", []))
+    req_exts = {
+        "KHR_materials_clearcoat", "KHR_materials_transmission", "KHR_materials_ior",
+        "KHR_materials_volume", "KHR_materials_iridescence", "KHR_materials_dispersion",
+        "KHR_materials_specular", "KHR_materials_anisotropy", "KHR_materials_sheen",
+        "KHR_materials_emissive_strength", "KHR_materials_diffuse_transmission",
+        "KHR_materials_unlit", "KHR_texture_transform", "KHR_lights_punctual",
+        "EXT_mesh_gpu_instancing", "KHR_materials_variants", "KHR_xmp_json_ld",
+        "KHR_mesh_quantization",
+    }
+    assert req_exts.issubset(exts), f"{glb_path}: missing extensions {req_exts - exts}"
+    assert "KHR_mesh_quantization" in gltf.get("extensionsRequired", []), f"{glb_path}: missing KHR_mesh_quantization in extensionsRequired"
+
+    # Verify Phase 22 KHR_xmp_json_ld provenance packet + asset.extensions.KHR_xmp_json_ld.packet == 0
+    asset = gltf.get("asset", {})
+    assert asset.get("extensions", {}).get("KHR_xmp_json_ld", {}).get("packet") == 0, f"{glb_path}: missing asset XMP packet ref"
+    assert "Bob-C" in asset.get("copyright", ""), f"{glb_path}: missing asset copyright"
+    xmp_pkts = gltf.get("extensions", {}).get("KHR_xmp_json_ld", {}).get("packets", [])
+    assert len(xmp_pkts) == 1, f"{glb_path}: expected 1 XMP packet"
+    pkt = xmp_pkts[0]
+    assert "Bathyscaphe" in pkt.get("dc:title", ""), f"{glb_path}: bad XMP dc:title"
+    assert pkt.get("dc:creator") == ["Bob-C Autonomous C23 Engine"], f"{glb_path}: bad XMP dc:creator"
+    assert pkt.get("xmpRights:UsageTerms") == "MIT", f"{glb_path}: bad XMP UsageTerms"
+
+    # Verify quantized NORMAL (5122 + byteStride=8) & TEXCOORD_0/COLOR_0 (5123)
+    q_norms = 0
+    for mesh in gltf.get("meshes", []):
+        for prim in mesh.get("primitives", []):
+            attrs = prim.get("attributes", {})
+            if "NORMAL" in attrs:
+                acc = gltf["accessors"][attrs["NORMAL"]]
+                if acc["componentType"] == 5122 and acc.get("normalized") is True:
+                    bv = gltf["bufferViews"][acc["bufferView"]]
+                    assert bv.get("byteStride") == 8
+                    q_norms += 1
+    assert q_norms >= 20, f"{glb_path}: expected >=20 quantized NORMAL primitives, got {q_norms}"
+
+    # Verify 3 collector liveries
+    root_vars = [v["name"] for v in gltf.get("extensions", {}).get("KHR_materials_variants", {}).get("variants", [])]
+    for vn in ("Nautilus Brass", "Abyssal Cobalt", "Bathysphere Crimson"):
+        assert vn in root_vars, f"{glb_path}: missing livery '{vn}'"
+
+    # Verify 136x GPU instances (72 hull rivets + 32 viewport bolts + 32 cradle rail studs)
+    total_gpu_inst = 0
+    for nd in nodes:
+        gi = nd.get("extensions", {}).get("EXT_mesh_gpu_instancing")
+        if gi:
+            total_gpu_inst += gltf["accessors"][gi["attributes"]["TRANSLATION"]]["count"]
+    assert total_gpu_inst == 136, f"{glb_path}: expected 136 GPU instances, got {total_gpu_inst}"
+
+    # Verify 3 named cameras
+    cams = gltf.get("cameras", [])
+    assert len(cams) == 3, f"{glb_path}: expected 3 cameras, got {len(cams)}"
+
+    # Verify exact ground seating on museum_cradle
+    rest_x = compute_world_transforms(gltf)
+    cradle_v = get_node_world_verts(gltf, bin_data, rest_x["museum_cradle"][0], rest_x["museum_cradle"][2])
+    b_cradle, _, _ = bbox_and_center(cradle_v)
+    tol = 0.005 if "_LOD" in glb_path.name else 0.002
+    assert abs(b_cradle[1]) < tol, f"{glb_path}: museum_cradle ground Y={b_cradle[1]:.5f}m"
+
+    # Verify 8-channel 'abyssal_dive' animation at t=1.2s
+    posed_t, n_ch = verify_and_sample_animation(
+        gltf, bin_data, "abyssal_dive", 1.2,
+        ["stern_propeller", "arm_port", "arm_stbd", "searchlight_turret", "diving_planes", "ballast_vents", "sonar_array", "sonar_beacon"],
+    )
+    assert n_ch == 8, f"{glb_path}: expected 8 channels, got {n_ch}"
+    arm_rest = get_node_world_verts(gltf, bin_data, rest_x["arm_port"][0], rest_x["arm_port"][2])
+    arm_posed = get_node_world_verts(gltf, bin_data, posed_t["arm_port"][0], posed_t["arm_port"][2])
+    arm_d = max_vert_delta(arm_rest, arm_posed)
+    assert arm_d > 0.25, f"{glb_path}: arm_port reach sweep too small ({arm_d:.4f}m)"
+
+    # Independently verify 64-byte-aligned deep_bathyscaphe.usdz with customLayerData + Astronaut UsdSkel USDZ
+    usd_tag = ""
+    usdz_path = glb_path.with_suffix(".usdz")
+    if "_LOD" not in glb_path.name and usdz_path.exists():
+        raw_z = usdz_path.read_bytes()
+        nlen = struct.unpack_from("<H", raw_z, 26)[0]
+        xlen = struct.unpack_from("<H", raw_z, 28)[0]
+        doff = 30 + nlen + xlen
+        assert (doff % 64) == 0, f"{usdz_path}: payload offset {doff} not 64-byte aligned!"
+        with zipfile.ZipFile(usdz_path, "r") as zf:
+            assert "scene.usda" in zf.namelist()
+            usda_txt = zf.read("scene.usda").decode("utf-8")
+            for tok in (
+                "#usda 1.0", "defaultPrim = \"World\"", "customLayerData = {",
+                "string creator = \"Bob-C Autonomous C23 Engine\"", "UsdPreviewSurface",
+                "def Xform \"pressure_hull\"", "def Xform \"arm_port\"",
+                "xformOp:orient.timeSamples", "def PointInstancer \"hull_rivets_Instancer\"",
+                "def Camera \"studio_hero\"", "def Camera \"macro_viewport\"",
+                "variantSet \"livery\"", "\"Abyssal Cobalt\"", "\"Bathysphere Crimson\"",
+            ):
+                assert tok in usda_txt, f"{usdz_path}: missing OpenUSD token '{tok}'"
+        usd_tag = " USDZ=64B-ok"
+        astro_usdz = Path("deliverables/astronaut_explorer/astronaut_explorer.usdz")
+        if astro_usdz.exists():
+            araw = astro_usdz.read_bytes()
+            adoff = 30 + struct.unpack_from("<H", araw, 26)[0] + struct.unpack_from("<H", araw, 28)[0]
+            assert (adoff % 64) == 0, f"{astro_usdz}: payload offset {adoff} not 64-byte aligned!"
+            with zipfile.ZipFile(astro_usdz, "r") as zf:
+                atxt = zf.read("scene.usda").decode("utf-8")
+                for tok in (
+                    "def SkelRoot \"Scene\"", "def Skeleton \"Rig\"", "SkelBindingAPI",
+                    "int[] primvars:skel:jointIndices", "float[] primvars:skel:jointWeights",
+                    "def SkelAnimation \"Anim\"", "quatf[] rotations.timeSamples",
+                ):
+                    assert tok in atxt, f"{astro_usdz}: missing UsdSkel token '{tok}'"
+            usd_tag += "+UsdSkel-ok"
+
+    total_tris = sum(
+        gltf["accessors"][p["indices"]]["count"] // 3
+        for m in gltf.get("meshes", [])
+        for p in m.get("primitives", [])
+    )
+    print(f"  [PASS] {glb_path.name:34s} nodes={len(nodes):2d} tris={total_tris:5d} "
+          f"ground_y={b_cradle[1]:.4f}m EXT={len(exts)} XMP+QNT=ok vars={len(root_vars)} cams={len(cams)} gpu_inst={total_gpu_inst} arm={arm_d:.3f}m{usd_tag}")
+
+
 def main():
     args = sys.argv[1:]
     if not args:
-        print("usage: test_articulation.py [--tractor <glb...>] [--lamp <glb...>] [--robot <glb...>] [--espresso <glb...>] [--watch <glb...>] [--skinned <glb...>] [--rover <glb...>] [--tourer <glb...>] [--camera <glb...>] [--telescope <glb...>] [--microscope <glb...>] [--windmill <glb...>] [--spectrometer <glb...>] [--turbofan <glb...>] [--orrery <glb...>] [--piano <glb...>] [--locomotive <glb...>] [--pagoda <glb...>] [--galleon <glb...>] [--ornithopter <glb...>]")
+        print("usage: test_articulation.py [--tractor <glb...>] [--lamp <glb...>] [--robot <glb...>] [--espresso <glb...>] [--watch <glb...>] [--skinned <glb...>] [--rover <glb...>] [--tourer <glb...>] [--camera <glb...>] [--telescope <glb...>] [--microscope <glb...>] [--windmill <glb...>] [--spectrometer <glb...>] [--turbofan <glb...>] [--orrery <glb...>] [--piano <glb...>] [--locomotive <glb...>] [--pagoda <glb...>] [--galleon <glb...>] [--ornithopter <glb...>] [--bathyscaphe <glb...>]")
         sys.exit(2)
     i = 0
     while i < len(args):
@@ -2183,6 +2318,11 @@ def main():
             i += 1
             while i < len(args) and not args[i].startswith("--"):
                 check_ornithopter_glb(Path(args[i]))
+                i += 1
+        elif args[i] == "--bathyscaphe":
+            i += 1
+            while i < len(args) and not args[i].startswith("--"):
+                check_bathyscaphe_glb(Path(args[i]))
                 i += 1
         else:
             check_tractor_glb(Path(args[i]))

@@ -266,6 +266,7 @@ typedef struct bobc_world {
     bool has_sun;
     bool has_custom;
     bool photo_mode;
+    bool studio_softbox;
 } bobc_world_t;
 
 /* Skeleton & Rigging */
@@ -647,6 +648,14 @@ typedef struct bobc_named_camera {
     bobc_camera_t cam;
 } bobc_named_camera_t;
 
+typedef struct bobc_asset_meta {
+    char title[128];
+    char creator[128];
+    char copyright[128];
+    char description[256];
+    char license[128];
+} bobc_asset_meta_t;
+
 struct bobc_scene {
     bobc_ctx_t *ctx;
     uint64_t revision;
@@ -680,6 +689,8 @@ struct bobc_scene {
     bobc_render_opts_t render_cfg;
     bool has_render_cfg;
     bool quantize_glb;
+    bobc_asset_meta_t meta;
+    bool has_meta;
 
     uint32_t anim_frames;
     double anim_fps;
