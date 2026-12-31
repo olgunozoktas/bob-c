@@ -1563,6 +1563,65 @@ static void test_phase16_unlit_uv_transform_and_morph_roundtrip(void) {
     bobc_ctx_destroy(ctx);
 }
 
+static void test_phase17_cubicspline_step_and_multicamera(void) {
+    printf("Testing Phase 17: glTF 2.0 CUBICSPLINE & STEP interpolation + Named Multi-Camera export...\n");
+    bobc_ctx_t *ctx = bobc_ctx_create(NULL, NULL);
+    assert(ctx != NULL);
+    bobc_doc_t *doc = bobc_doc_create(ctx);
+    assert(doc != NULL);
+
+    const char *src =
+        "_base = box(0.4, 0.3, 0.08) | move(0, 0, 0.04)\n"
+        "_vib  = box(0.42, 0.32, 0.09) | move(0, 0, 0.045)\n"
+        "lid = _base | morph_target(_vib, name=\"resonance\", weight=0.0) | pivot(0, 0.15, 0.08) | mat(\"black_plastic\", clearcoat=1.0)\n"
+        "key = box(0.03, 0.12, 0.02) | move(0, -0.20, 0.01) | pivot(0, -0.14, 0.02) | mat(color=(0.95, 0.94, 0.90))\n"
+        "anim_track(\"lid\", clip=\"recital\", interp=\"cubic\", rot=[(0, (0,0,0)), (1.0, (-35,0,0)), (2.0, (-35,0,0)), (3.0, (0,0,0))], weights=[(0, [0.0]), (1.5, [0.85]), (3.0, [0.0])])\n"
+        "anim_track(\"key\", clip=\"recital\", interp=\"step\", rot=[(0, (0,0,0)), (0.5, (6,0,0)), (1.0, (0,0,0))])\n"
+        "camera(at=(1.2, -1.5, 0.9), look=(0, 0, 0.2), fov=38, name=\"studio_camera\")\n"
+        "camera(at=(0.0, -0.9, 0.35), look=(0, -0.15, 0.05), fov=32, name=\"macro_keys\")\n"
+        "add_camera(at=(0.0, 0.0, 1.8), look=(0, 0, 0.05), fov=45, name=\"overhead_plan\", ortho=true)\n";
+
+    assert(bobc_doc_set_source(doc, src, strlen(src)) == BOBC_OK);
+    bobc_eval_opts_t ev = bobc_eval_opts_default();
+    assert(bobc_doc_eval(doc, &ev, NULL) == BOBC_OK);
+    const bobc_scene_t *scene = bobc_doc_scene(doc);
+    assert(scene != NULL && bobc_scene_part_count(scene) == 2);
+    assert(scene->extra_camera_count == 3u);
+    assert(scene->camera.valid);
+
+    mem_sink_t glb = {0};
+    bobc_writer_t gw = { &glb, mem_write_fn, 0, 0 };
+    bobc_export_opts_t eo = bobc_export_opts_default();
+    eo.format = BOBC_FMT_GLB;
+    eo.scene_all = true;
+    assert(bobc_scene_export(ctx, scene, &eo, &gw) == BOBC_OK);
+
+    uint32_t jlen = bobc_read_le32(glb.buf + 12);
+    char *jcopy = (char *)malloc((size_t)jlen + 1);
+    assert(jcopy != NULL);
+    memcpy(jcopy, glb.buf + 20, jlen);
+    jcopy[jlen] = '\0';
+
+    /* Verify CUBICSPLINE & STEP samplers and 3*N tangent-packed accessors */
+    assert(strstr(jcopy, "\"interpolation\":\"CUBICSPLINE\"") != NULL);
+    assert(strstr(jcopy, "\"interpolation\":\"STEP\"") != NULL);
+    /* lid rot has 4 keyframes -> 3*4 = 12 VEC4 entries; lid weights has 3 keyframes * 1 morph -> 3*3 = 9 SCALAR entries */
+    assert(strstr(jcopy, "\"count\":12,\"type\":\"VEC4\"") != NULL);
+    assert(strstr(jcopy, "\"count\":9,\"type\":\"SCALAR\"") != NULL);
+    /* Verify all 3 named cameras (2 perspective + 1 orthographic) and their camera nodes */
+    assert(strstr(jcopy, "\"name\":\"studio_camera\",\"type\":\"perspective\"") != NULL);
+    assert(strstr(jcopy, "\"name\":\"macro_keys\",\"type\":\"perspective\"") != NULL);
+    assert(strstr(jcopy, "\"name\":\"overhead_plan\",\"type\":\"orthographic\"") != NULL);
+    assert(strstr(jcopy, "\"camera\":0") != NULL);
+    assert(strstr(jcopy, "\"camera\":1") != NULL);
+    assert(strstr(jcopy, "\"camera\":2") != NULL);
+
+    free(jcopy);
+    free(glb.buf);
+    bobc_doc_destroy(doc);
+    bobc_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_first_milestone_and_error_recovery();
     test_kernel_closed_and_glb_bounds();
@@ -1586,6 +1645,7 @@ int main(void) {
     test_phase14_dispersion_specular_and_instancing_roundtrip();
     test_phase15_morph_targets();
     test_phase16_unlit_uv_transform_and_morph_roundtrip();
+    test_phase17_cubicspline_step_and_multicamera();
     printf("ALL UNIT TESTS PASSED!\n");
     return 0;
 }

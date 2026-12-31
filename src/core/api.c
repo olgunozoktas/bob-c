@@ -52,7 +52,8 @@ void bobc_scene_destroy(bobc_scene_t *s) {
 
 bool bobc_scene_add_anim_track_ex(
     bobc_scene_t *s, const char *clip, const char *target, bobc_anim_path_t path,
-    const float *times, const double *vals, uint32_t count, uint32_t val_stride, bool relative)
+    const float *times, const double *vals, uint32_t count, uint32_t val_stride, bool relative,
+    bobc_anim_interp_t interp)
 {
     if (!s || !target || !target[0] || !times || !vals || count < 2u || val_stride == 0u || val_stride > BOBC_MAX_MORPH_TARGETS) {
         return false;
@@ -98,6 +99,7 @@ bool bobc_scene_add_anim_track_ex(
     snprintf(tr->clip, sizeof(tr->clip), "%s", (clip && clip[0]) ? clip : "default");
     snprintf(tr->target, sizeof(tr->target), "%s", target);
     tr->path = path;
+    tr->interp = interp;
     tr->times = ts;
     tr->vals = vs;
     tr->count = count;
@@ -110,7 +112,24 @@ bool bobc_scene_add_anim_track(
     bobc_scene_t *s, const char *clip, const char *target, bobc_anim_path_t path,
     const float *times, const double *vals3, uint32_t count, bool relative)
 {
-    return bobc_scene_add_anim_track_ex(s, clip, target, path, times, vals3, count, 3u, relative);
+    return bobc_scene_add_anim_track_ex(s, clip, target, path, times, vals3, count, 3u, relative, BOBC_ANIM_INTERP_LINEAR);
+}
+
+bool bobc_scene_add_camera(bobc_scene_t *s, const char *name, const bobc_camera_t *cam) {
+    if (!s || !cam || !cam->valid) return false;
+    const char *cname = (name && name[0]) ? name : "camera";
+    for (uint32_t i = 0; i < s->extra_camera_count; ++i) {
+        if (strcmp(s->extra_cameras[i].name, cname) == 0) {
+            s->extra_cameras[i].cam = *cam;
+            return true;
+        }
+    }
+    if (s->extra_camera_count >= BOBC_MAX_CAMERAS) return false;
+    bobc_named_camera_t *nc = &s->extra_cameras[s->extra_camera_count++];
+    memset(nc, 0, sizeof(*nc));
+    snprintf(nc->name, sizeof(nc->name), "%s", cname);
+    nc->cam = *cam;
+    return true;
 }
 
 bool bobc_scene_add_drop(bobc_scene_t *s, const bobc_drop_spec_t *spec) {

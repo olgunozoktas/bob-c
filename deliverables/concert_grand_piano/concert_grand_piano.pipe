@@ -1,0 +1,340 @@
+# =============================================================================
+# Bob-C Hero Asset #18: 9-Foot Concert Grand Piano (Phase 17 Showcase)
+# =============================================================================
+# Demonstrates EVERY Phase 1-17 engine capability in ONE 100/100 watertight GLB:
+#   - ALL 14 Official Khronos/EXT glTF 2.0 Extensions:
+#     EXT_mesh_gpu_instancing, KHR_materials_{clearcoat,transmission,ior,volume,
+#     iridescence,dispersion,specular,anisotropy,sheen,emissive_strength,unlit},
+#     KHR_texture_transform, KHR_lights_punctual
+#   - glTF 2.0 CUBICSPLINE (monotone Fritsch-Carlson Hermite) & STEP interpolation
+#   - 3 Named Embedded Cameras (studio_camera, macro_keyboard, overhead_harp)
+#   - glTF 2.0 Morph Targets (string_vibration, harmonic_swell) + CUBICSPLINE weights
+#   - Concave S-curve bentside rim via polygon() + CSR crease normals + BVH bake_ao
+# =============================================================================
+
+units("m")
+
+# --- Material Helpers ---
+def m_ebony_gloss(x)  = x | mat("black_plastic", color=(0.036, 0.036, 0.042), roughness=0.048, metallic=0.0, clearcoat=1.0, clearcoat_roughness=0.020, spec_factor=0.95)
+def m_ebony_satin(x)  = x | mat("black_plastic", color=(0.058, 0.058, 0.066), roughness=0.22, metallic=0.0, clearcoat=0.35, clearcoat_roughness=0.12)
+def m_spruce_board(x) = x | mat("wood", color=(0.86, 0.69, 0.44), color2=(0.72, 0.54, 0.30), roughness=0.24, clearcoat=0.32, uv_scale=(3.2, 2.0), uv_offset=(0.08, 0.04), uv_rot=24)
+def m_harp_bronze(x)  = x | mat("brass", color=(0.78, 0.60, 0.26), metallic=0.92, roughness=0.22, aniso=0.68, clearcoat=0.25)
+def m_brass_polish(x) = x | mat("brass", color=(0.90, 0.74, 0.33), metallic=0.96, roughness=0.13, aniso=0.55)
+def m_steel_string(x) = x | mat("steel", color=(0.84, 0.86, 0.90), metallic=0.95, roughness=0.16, aniso=0.80)
+def m_ivory_key(x)    = x | mat("ceramic", color=(0.96, 0.94, 0.88), roughness=0.14, clearcoat=0.65, clearcoat_roughness=0.06)
+def m_ebony_key(x)    = x | mat("black_plastic", color=(0.06, 0.055, 0.06), roughness=0.26, clearcoat=0.20)
+def m_crimson_felt(x) = x | mat("fabric", color=(0.58, 0.04, 0.07), roughness=0.88, sheen=0.94, sheen_roughness=0.45)
+def m_velvet_bench(x) = x | mat("fabric", color=(0.07, 0.055, 0.085), roughness=0.86, sheen=0.90, sheen_roughness=0.42)
+def m_sheet_paper(x)  = x | mat("ceramic", color=(0.95, 0.92, 0.85), roughness=0.72, bump=0.004)
+def m_crystal_shade(x)= x | mat("glass", color=(0.96, 0.98, 1.0), transmission=0.92, ior=1.54, roughness=0.025, thickness=0.038, atten_dist=0.35, atten_color=(0.96, 0.92, 0.80), iridescence=0.45, irid_ior=1.36, irid_thickness=360, dispersion=0.08, spec_factor=1.0, spec_color=(1.0, 0.98, 0.92))
+def m_lamp_glow(x)    = x | mat("neon", color=(1.0, 0.88, 0.62), emissive=(1.0, 0.82, 0.48), emission=3.6, roughness=0.15)
+def m_tuner_unlit(x)  = x | mat(color=(0.22, 0.96, 0.64), unlit=true)
+
+# --- Iconic Concert Grand S-Curve Rim Profile (2D XY, CCW) ---
+_outer_pts = [
+    (-0.74, -0.50),
+    ( 0.74, -0.50),
+    ( 0.74, -0.26),
+    ( 0.72, -0.06),
+    ( 0.62,  0.10),
+    ( 0.42,  0.26),
+    ( 0.24,  0.48),
+    ( 0.15,  0.72),
+    ( 0.12,  0.96),
+    ( 0.08,  1.18),
+    (-0.02,  1.34),
+    (-0.18,  1.45),
+    (-0.38,  1.48),
+    (-0.56,  1.42),
+    (-0.69,  1.28),
+    (-0.74,  1.10),
+    (-0.74,  0.70),
+    (-0.74,  0.10)
+]
+
+_inner_pts = [
+    (-0.68, -0.45),
+    ( 0.68, -0.45),
+    ( 0.68, -0.27),
+    ( 0.66, -0.09),
+    ( 0.56,  0.06),
+    ( 0.36,  0.23),
+    ( 0.18,  0.45),
+    ( 0.09,  0.70),
+    ( 0.06,  0.94),
+    ( 0.02,  1.15),
+    (-0.06,  1.29),
+    (-0.20,  1.39),
+    (-0.37,  1.42),
+    (-0.52,  1.36),
+    (-0.63,  1.24),
+    (-0.68,  1.08),
+    (-0.68,  0.70),
+    (-0.68,  0.10)
+]
+
+_harp_pts = [
+    (-0.64, -0.41),
+    ( 0.64, -0.41),
+    ( 0.64, -0.26),
+    ( 0.62, -0.10),
+    ( 0.51,  0.05),
+    ( 0.32,  0.22),
+    ( 0.14,  0.44),
+    ( 0.05,  0.69),
+    ( 0.02,  0.92),
+    (-0.02,  1.11),
+    (-0.09,  1.24),
+    (-0.21,  1.34),
+    (-0.36,  1.36),
+    (-0.49,  1.31),
+    (-0.59,  1.20),
+    (-0.64,  1.05),
+    (-0.64,  0.70),
+    (-0.64,  0.10)
+]
+
+# 1. Main Lacquered Ebony Case & Keybed (concave S-curve rim via polygon() + hole!)
+_rim_wall = polygon(_outer_pts, z0=0.67, z1=0.985, holes=_inner_pts)
+_bottom_floor = polygon(_outer_pts, z0=0.65, z1=0.725)
+_keybed_deck = box(1.52, 0.42, 0.075) | move(0.0, -0.68, 0.6875)
+_cheek_l = box(0.08, 0.39, 0.165) | move(-0.72, -0.675, 0.785)
+_cheek_r = box(0.08, 0.39, 0.165) | move( 0.72, -0.675, 0.785)
+_keyslip = box(1.36, 0.025, 0.045) | move(0.0, -0.875, 0.735)
+_nameboard_beam = box(1.44, 0.06, 0.14) | move(0.0, -0.47, 0.855)
+piano_case_rim = m_ebony_gloss(
+    join(_rim_wall, _bottom_floor, _keybed_deck, _cheek_l, _cheek_r, _keyslip, _nameboard_beam)
+    | smooth(32)
+    | bake_ao(samples=24, radius=0.45, strength=0.45)
+)
+
+# 2. Sitka Spruce Soundboard (with KHR_texture_transform wood grain)
+_soundboard_slab = polygon(_inner_pts, z0=0.735, z1=0.785)
+_bridge_treble = tube([(-0.42, 0.96, 0.805), (-0.24, 0.62, 0.805), (0.04, 0.24, 0.805), (0.44, -0.10, 0.805)], r=0.014, segs=12)
+_bridge_bass = tube([(-0.52, 1.18, 0.812), (-0.34, 1.16, 0.812), (-0.14, 1.06, 0.812)], r=0.015, segs=12)
+soundboard = m_spruce_board(join(_soundboard_slab, _bridge_treble, _bridge_bass) | smooth(30))
+
+# 3. Bronzed Cast-Iron Harp Plate with Acoustic Sound Holes & Structural Struts
+_harp_base = polygon(_harp_pts, z0=0.805, z1=0.842)
+_hole1 = cyl(0.072, 0.09, 24) | move(-0.36, 1.16, 0.824)
+_hole2 = cyl(0.062, 0.09, 24) | move(-0.18, 0.94, 0.824)
+_hole3 = cyl(0.056, 0.09, 24) | move(-0.08, 0.62, 0.824)
+_hole4 = cyl(0.048, 0.09, 24) | move( 0.14, 0.28, 0.824)
+_harp_cut = _harp_base - _hole1 - _hole2 - _hole3 - _hole4
+_strut1 = tube([(-0.56, -0.32, 0.855), (-0.54, 1.24, 0.855)], r=0.017, segs=12)
+_strut2 = tube([(-0.16, -0.32, 0.855), (-0.36, 1.32, 0.855)], r=0.018, segs=12)
+_strut3 = tube([( 0.22, -0.32, 0.855), (-0.06, 1.16, 0.855)], r=0.016, segs=12)
+_strut4 = tube([( 0.52, -0.32, 0.855), ( 0.36,  0.18, 0.855)], r=0.015, segs=12)
+_cross_bar = box(1.24, 0.045, 0.032) | move(0.0, -0.30, 0.856)
+cast_iron_harp = m_harp_bronze(
+    join(_harp_cut, _strut1, _strut2, _strut3, _strut4, _cross_bar)
+    | smooth(32)
+    | bake_ao(samples=20, radius=0.35, strength=0.38)
+)
+
+# 4. Crimson Felt Damper Rail & Hitch-Pin Ribbon (KHR_materials_sheen)
+_felt_front = box(1.22, 0.028, 0.022) | move(0.0, -0.22, 0.872)
+_felt_damper_bar = box(1.16, 0.042, 0.026) | move(-0.02, -0.10, 0.888)
+_felt_tail = tube([(-0.58, 1.12, 0.852), (-0.42, 1.34, 0.852), (-0.16, 1.30, 0.852), (0.04, 0.96, 0.852), (0.28, 0.34, 0.852), (0.58, -0.06, 0.852)], r=0.012, segs=10)
+damper_felt = m_crimson_felt(join(_felt_front, _felt_damper_bar, _felt_tail) | smooth(30))
+
+# 5. Piano Strings (with 2 Morph Targets: string_vibration & harmonic_swell)
+_str_parts = [
+    tube([(-0.58 + i * 0.052, -0.34, 0.874),
+          (-0.46 + i * 0.042,  1.20 - i * 0.048, 0.874)], r=0.0042, segs=8)
+    for i in range(22)
+]
+_bass_over = [
+    tube([(-0.56 + i * 0.044, -0.34, 0.892),
+          (-0.14 + i * 0.036,  1.18 - i * 0.035, 0.892)], r=0.0052, segs=8)
+    for i in range(7)
+]
+_strings_rest = join(_str_parts + _bass_over) | smooth(25)
+_strings_vib  = _strings_rest | deform("noise", amount=0.008, scale=8.0, seed=7)
+_strings_swell = _strings_rest | scale(1.0, 1.0, 1.04) | move(0.0, 0.0, 0.006)
+piano_strings = m_steel_string(
+    _strings_rest
+    | morph_target(_strings_vib, name="string_vibration", weight=0.0)
+    | morph_target(_strings_swell, name="harmonic_swell", weight=0.0)
+)
+
+# 6. GPU-Instanced Tuning Pins (64 steel pins along the wrestplank)
+_pin_proto = cyl(0.0042, 0.034, 10)
+_pin_list = [
+    (-0.58 + (i % 32) * 0.037, -0.39 + (i // 32) * 0.042, 0.865, 0.0, 1.0)
+    for i in range(64)
+]
+tuning_pins = m_steel_string(_pin_proto | gpu_instances(_pin_list))
+
+# 7. 88-Key Concert Keyboard (49 GPU-Instanced White Keys + 3 Articulated Chord Keys + 36 GPU-Instanced Black Keys)
+_wkey_proto = box(0.0226, 0.146, 0.022) | bevel("top_rim", 0.0018, 1)
+_wkey_insts = [
+    (-0.6273 + i * 0.0246, -0.785, 0.738, 0.0, 1.0)
+    for i in range(52) if i != 24 and i != 26 and i != 28
+]
+white_keys = m_ivory_key(_wkey_proto | gpu_instances(_wkey_insts))
+
+# 3 Individually Articulated Hero Chord Keys (STEP escapement animation!)
+hero_c4_key = m_ivory_key(box(0.0226, 0.146, 0.022) | bevel("top_rim", 0.0018, 1) | move(-0.6273 + 24 * 0.0246, -0.785, 0.738) | pivot(-0.6273 + 24 * 0.0246, -0.712, 0.738))
+hero_e4_key = m_ivory_key(box(0.0226, 0.146, 0.022) | bevel("top_rim", 0.0018, 1) | move(-0.6273 + 26 * 0.0246, -0.785, 0.738) | pivot(-0.6273 + 26 * 0.0246, -0.712, 0.738))
+hero_g4_key = m_ivory_key(box(0.0226, 0.146, 0.022) | bevel("top_rim", 0.0018, 1) | move(-0.6273 + 28 * 0.0246, -0.785, 0.738) | pivot(-0.6273 + 28 * 0.0246, -0.712, 0.738))
+
+# 36 Ebony Black Keys in authentic 2-3-2-3 piano octave pattern
+_bkey_proto = box(0.0128, 0.092, 0.022) | bevel("top_rim", 0.0016, 1)
+_bkey_insts = [
+    (-0.6273 + (i + 0.5) * 0.0246, -0.752, 0.756, 0.0, 1.0)
+    for i in range(51) if (i % 7) != 1 and (i % 7) != 4
+]
+black_keys = m_ebony_key(_bkey_proto | gpu_instances(_bkey_insts))
+
+# Red keybed felt strip behind keys
+keybed_felt = m_crimson_felt(box(1.34, 0.012, 0.012) | move(0.0, -0.706, 0.756))
+
+# 8. Fallboard (Open Keyboard Cover) & Filigree Music Desk + Sheet Music
+fallboard = m_ebony_gloss(box(1.36, 0.032, 0.175) | bevel("all", 0.004, 1) | rot(-14, 0, 0) | move(0.0, -0.68, 0.855))
+
+_desk_shelf = box(0.92, 0.065, 0.018) | move(0.0, -0.50, 0.965)
+_desk_frame_t = box(0.88, 0.018, 0.022) | move(0.0, -0.42, 1.195)
+_desk_frame_b = box(0.88, 0.018, 0.022) | move(0.0, -0.48, 0.985)
+_desk_bars = [
+    box(0.020, 0.014, 0.215) | rot(-16, 0, 0) | move(-0.42 + i * 0.105, -0.45, 1.090)
+    for i in range(9)
+]
+music_desk = m_ebony_gloss(join([_desk_shelf, _desk_frame_t, _desk_frame_b] + _desk_bars) | smooth(25))
+
+_page_l = box(0.24, 0.006, 0.30) | rot(-16, 0, 5)  | move(-0.125, -0.465, 1.115)
+_page_r = box(0.24, 0.006, 0.30) | rot(-16, 0, -5) | move( 0.125, -0.465, 1.115)
+sheet_music = m_sheet_paper(join(_page_l, _page_r))
+
+# 9. Articulated Concert Grand Lid (propped open 34 deg along straight bass spine X=-0.74, CUBICSPLINE animated!)
+_lid_slab = polygon(_outer_pts, z0=0.988, z1=1.018)
+_lid_hinges = [
+    cyl(0.010, 0.065, 12, axis="y") | move(-0.746, -0.15 + i * 0.45, 0.992)
+    for i in range(3)
+]
+piano_lid = m_ebony_gloss(
+    join([_lid_slab] + _lid_hinges)
+    | rot(0, -34, 0, origin=(-0.74, 0.25, 0.995))
+    | smooth(28)
+    | pivot(-0.74, 0.25, 0.995)
+)
+
+# Solid Brass Lid Prop Stick rising from treble rim socket (0.58, -0.02, 0.96) directly to open lid underside!
+# Under rot(0, -34, 0) around (-0.74, 0.25, 0.995): (0.58, -0.02, 0.988) -> (0.350, -0.02, 1.727)
+_prop_shaft = tube([(0.58, -0.02, 0.960), (0.354, -0.02, 1.720)], r=0.0115, segs=14)
+_prop_cup_b = cyl(0.020, 0.026, 16) | move(0.58, -0.02, 0.972)
+_prop_cup_t = sphere(0.016, 16, 10) | move(0.354, -0.02, 1.718)
+lid_prop_stick = m_brass_polish(join(_prop_shaft, _prop_cup_b, _prop_cup_t) | smooth(30))
+
+# 10. Three Tapered Concert Legs + Dual-Wheel Solid Brass Casters (grounded at Z = 0.0000m!)
+def make_leg(lx, ly) = join(
+    box(0.145, 0.145, 0.045) | move(lx, ly, 0.642),
+    cone(0.042, 0.062, 0.495, 16) | move(lx, ly, 0.375),
+    cyl(0.048, 0.032, 16) | move(lx, ly, 0.125)
+)
+
+def make_caster(lx, ly) = join(
+    cyl(0.038, 0.044, 16) | move(lx, ly, 0.095),
+    box(0.042, 0.032, 0.048) | move(lx, ly, 0.056),
+    cyl(0.030, 0.014, 18, axis="x") | move(lx - 0.014, ly, 0.030),
+    cyl(0.030, 0.014, 18, axis="x") | move(lx + 0.014, ly, 0.030),
+    cyl(0.007, 0.050, 10, axis="x") | move(lx, ly, 0.030)
+)
+
+piano_legs = m_ebony_gloss(
+    join(make_leg(-0.60, -0.52), make_leg(0.60, -0.52), make_leg(-0.34, 1.20))
+    | smooth(28)
+    | bake_ao(samples=20, radius=0.40, strength=0.42)
+)
+
+brass_casters = m_brass_polish(
+    join(make_caster(-0.60, -0.52), make_caster(0.60, -0.52), make_caster(-0.34, 1.20))
+    | smooth(30)
+)
+
+# 11. Pedal Lyre Assembly + 3 Brass Pedals (Sustain Pedal CUBICSPLINE animated!)
+_lyre_box = box(0.25, 0.085, 0.085) | bevel("all", 0.006, 1) | move(0.0, -0.42, 0.125)
+_lyre_col_l = cyl(0.019, 0.505, 14) | move(-0.088, -0.42, 0.415)
+_lyre_col_r = cyl(0.019, 0.505, 14) | move( 0.088, -0.42, 0.415)
+_lyre_cap = box(0.28, 0.10, 0.042) | move(0.0, -0.42, 0.652)
+_lyre_brace_l = tube([(-0.088, -0.39, 0.155), (-0.18, 0.12, 0.658)], r=0.010, segs=10)
+_lyre_brace_r = tube([( 0.088, -0.39, 0.155), ( 0.18, 0.12, 0.658)], r=0.010, segs=10)
+pedal_lyre = m_ebony_satin(join(_lyre_box, _lyre_col_l, _lyre_col_r, _lyre_cap, _lyre_brace_l, _lyre_brace_r) | smooth(28))
+
+_rod_l = cyl(0.0045, 0.50, 8) | move(-0.052, -0.42, 0.41)
+_rod_m = cyl(0.0045, 0.50, 8) | move( 0.000, -0.42, 0.41)
+_rod_r = cyl(0.0045, 0.50, 8) | move( 0.052, -0.42, 0.41)
+_pedal_una = join(box(0.024, 0.115, 0.012) | move(-0.068, -0.485, 0.105), cyl(0.016, 0.012, 14) | move(-0.068, -0.542, 0.105))
+_pedal_sost = join(box(0.024, 0.115, 0.012) | move( 0.000, -0.485, 0.105), cyl(0.016, 0.012, 14) | move( 0.000, -0.542, 0.105))
+pedal_hardware = m_brass_polish(join(_rod_l, _rod_m, _rod_r, _pedal_una, _pedal_sost) | smooth(25))
+
+sustain_pedal = m_brass_polish(
+    join(
+        box(0.024, 0.115, 0.012) | move(0.068, -0.485, 0.105),
+        cyl(0.016, 0.012, 14) | move(0.068, -0.542, 0.105)
+    ) | smooth(25) | pivot(0.068, -0.425, 0.110)
+)
+
+# 12. Concert Pianist's Bench (Grounded at Z = 0.0000m, velvet sheen cushion!)
+_bench_frame = box(0.76, 0.36, 0.065) | bevel("all", 0.005, 1) | move(0.0, -1.32, 0.435)
+_bench_legs = [
+    cone(0.018, 0.026, 0.415, 14) | move(sx * 0.335, -1.32 + sy * 0.135, 0.2075)
+    for sx in [-1, 1] for sy in [-1, 1]
+]
+piano_bench_frame = m_ebony_gloss(join([_bench_frame] + _bench_legs) | smooth(28))
+piano_bench_cushion = m_velvet_bench(box(0.74, 0.34, 0.068) | bevel("top_rim", 0.018, 3) | move(0.0, -1.32, 0.495) | smooth(35))
+bench_knobs = m_brass_polish(
+    join(
+        cyl(0.024, 0.028, 16, axis="x") | move(-0.395, -1.32, 0.435),
+        cyl(0.024, 0.028, 16, axis="x") | move( 0.395, -1.32, 0.435)
+    ) | smooth(28)
+)
+
+# 13. Art-Deco Crystal & Brass Piano Lamp seated FLUSH on left keybed cheek block (Z = 0.8675) + Unlit Stage Tuner LED
+_lamp_base = join(
+    cyl(0.036, 0.016, 20) | move(-0.715, -0.62, 0.8755),
+    cyl(0.009, 0.25, 14) | move(-0.715, -0.62, 1.005),
+    tube([(-0.715, -0.62, 1.125), (-0.635, -0.62, 1.175), (-0.515, -0.62, 1.155)], r=0.008, segs=12)
+)
+lamp_brass_stand = m_brass_polish(_lamp_base | smooth(30))
+
+# Optical cut-crystal lamp shade (transmission + ior + volume + iridescence + dispersion + specular!)
+crystal_lamp_shade = m_crystal_shade(
+    join(
+        cyl(0.034, 0.18, 24, axis="x") | move(-0.515, -0.62, 1.135),
+        sphere(0.034, 20, 12) | move(-0.605, -0.62, 1.135),
+        sphere(0.034, 20, 12) | move(-0.425, -0.62, 1.135)
+    ) | smooth(35)
+)
+
+# Warm emissive filament inside crystal shade (KHR_materials_emissive_strength)
+lamp_glow_filament = m_lamp_glow(cyl(0.010, 0.125, 14, axis="x") | move(-0.515, -0.62, 1.135))
+
+# Unlit emerald concert-tuner status jewel on front cheek bezel (KHR_materials_unlit)
+tuner_led_unlit = m_tuner_unlit(sphere(0.0075, 14, 10) | move(-0.67, -0.84, 0.775))
+
+# --- Animations: CUBICSPLINE (smooth concert lid, sustain pedal & string morph resonance) + STEP (crisp chord key presses!) ---
+anim_track("piano_lid", clip="concert_recital", interp="cubic",
+    rot=[(0.0, (0, 0, 0)), (1.5, (0, 12, 0)), (3.0, (0, -6, 0)), (4.5, (0, 0, 0))])
+anim_track("sustain_pedal", clip="concert_recital", interp="cubic",
+    rot=[(0.0, (0, 0, 0)), (0.8, (-11, 0, 0)), (2.4, (-11, 0, 0)), (3.2, (0, 0, 0)), (4.5, (0, 0, 0))])
+anim_track("piano_strings", clip="concert_recital", interp="cubic",
+    weights=[(0.0, [0.0, 0.0]), (0.9, [1.0, 0.45]), (2.2, [0.35, 0.90]), (3.5, [0.85, 0.30]), (4.5, [0.0, 0.0])])
+anim_track("hero_c4_key", clip="concert_recital", interp="step",
+    rot=[(0.0, (0, 0, 0)), (0.5, (5.5, 0, 0)), (1.5, (0, 0, 0)), (2.5, (5.5, 0, 0)), (4.0, (0, 0, 0))])
+anim_track("hero_e4_key", clip="concert_recital", interp="step",
+    rot=[(0.0, (0, 0, 0)), (1.0, (5.5, 0, 0)), (2.0, (0, 0, 0)), (3.0, (5.5, 0, 0)), (4.2, (0, 0, 0))])
+anim_track("hero_g4_key", clip="concert_recital", interp="step",
+    rot=[(0.0, (0, 0, 0)), (1.5, (5.5, 0, 0)), (2.5, (0, 0, 0)), (3.5, (5.5, 0, 0)), (4.4, (0, 0, 0))])
+
+# --- Studio Concert Stage Lighting (KHR_lights_punctual) ---
+world(top=(0.24, 0.28, 0.36), horizon=(0.38, 0.36, 0.34), bottom=(0.14, 0.13, 0.12))
+ground(color=(0.22, 0.19, 0.17), roughness=0.36, metallic=0.04)
+light("area", at=(3.0, -2.8, 3.4), look=(0.0, 0.0, 0.85), color=(1.0, 0.95, 0.88), power=55, size=1.8)
+light("spot", at=(-2.4, -1.9, 2.9), look=(-0.1, 0.1, 0.85), color=(0.84, 0.92, 1.0), power=34, angle=50)
+light("point", at=(0.5, 1.8, 2.6), color=(1.0, 0.90, 0.76), power=28)
+
+# --- 3 Named Embedded Cameras exported into glTF 2.0 cameras[] ---
+camera(at=(2.92, -2.88, 1.80), look=(-0.05, -0.06, 0.72), fov=36, name="studio_camera")
+camera(at=(0.76, -1.48, 1.08), look=(-0.08, -0.52, 0.84), fov=36, name="macro_keyboard")
+add_camera(at=(0.0, 0.18, 3.50), look=(0.0, 0.18, 0.80), fov=40, name="overhead_harp")

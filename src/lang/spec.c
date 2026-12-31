@@ -27,9 +27,9 @@ static const char SPEC_CORE[] =
   "  window_frame(w=1.2,h=1.5,depth=0.14,mullions_x=2,mullions_y=2,split=false) door_frame(w=0.95,h=2.1,depth=0.14,open_deg=0,panels=2,split=false)\n"
   "  remesh(voxel_size=) decimate(ratio|faces=) unwrap() bake_ao(samples=32,radius=,strength=0.72) vcol_grad(axis=\"z\",low=,high=,contrast=) morph_target(target,name=,weight=0) repair() deform(bend|twist|taper|shear|noise,...) displace(amp=,freq=,seed=) slice(z) split_parts() join(...) scatter(part,n,seed=,faces=) gpu_scatter(surface,n=24,seed=1,scale_min=,scale_max=,min_dist=,max_slope=,exclude_r=) gpu_instances(list) units(\"mm\") del(\"name\")\n"
   "Hierarchy: pivot(\"center\"|\"base\"|(x,y,z)) parent(\"name\") node_rot(rx,ry,rz) anchor(at=(x,y,z),parent=,rot=)\n"
-  "Animation: anim_track(target, clip=\"name\", rot=[(t,(rx,ry,rz)),...], pos=[(t,(dx,dy,dz)),...], scale=[(t,(sx,sy,sz)),...], weights=[(t,[w0,w1]),...]) rig_clip(rig, \"walk\"|\"run\"|\"wave\"|\"idle\"|\"flap\", clip=, duration=, samples=)\n"
+  "Animation: anim_track(target, clip=\"name\", interp=\"linear\"|\"step\"|\"cubic\", rot=[(t,(rx,ry,rz)),...], pos=[(t,(dx,dy,dz)),...], scale=[(t,(sx,sy,sz)),...], weights=[(t,[w0,w1]),...]) rig_clip(rig, \"walk\"|\"run\"|\"wave\"|\"idle\"|\"flap\", clip=, duration=, samples=)\n"
   "2D sketches: rect2d circle2d ellipse2d slot2d regpoly2d | fillet2d chamfer2d offset2d union2d cut2d\n"
-  "Look: mat(\"preset\"|color=(r,g,b),texture=\"img.png|.jpg\",bump=,metallic=,roughness=,transmission=,ior=,thickness=,atten_dist=,atten_color=,iridescence=,irid_ior=,irid_thickness=,dispersion=,spec_factor=,spec_color=,unlit=,uv_scale=,uv_offset=,uv_rot=,clearcoat=,sheen=,aniso=,wear=,dirt=,grime=,emissive=) ground(...) light(...) camera(at,look,fov=) render(size=(w,h),spp=) clips(...)\n"
+  "Look: mat(\"preset\"|color=(r,g,b),texture=\"img.png|.jpg\",bump=,metallic=,roughness=,transmission=,ior=,thickness=,atten_dist=,atten_color=,iridescence=,irid_ior=,irid_thickness=,dispersion=,spec_factor=,spec_color=,unlit=,uv_scale=,uv_offset=,uv_rot=,clearcoat=,sheen=,aniso=,wear=,dirt=,grime=,emissive=) ground(...) light(...) camera(at,look,fov=,name=) add_camera(at,look,fov=,name=) render(size=(w,h),spp=) clips(...)\n"
   "Checks & Kinematics: volume(p) bbox(p) clearance(a,b) swing_clear(a,b,origin=,axis=,deg=) slide_clear(a,b,dir=,dist=) section(p,z) features(p) assert <cond>[, \"msg\"]\n";
 
 static const char SPEC_MATERIALS[] =
@@ -42,7 +42,7 @@ static const char SPEC_MATERIALS[] =
 static const char SPEC_SCENE[] =
 "Scene & Lighting:\n"
 "  light(\"area\"|\"point\"|\"spot\"|\"sun\", at=, look=|dir=, color=, power=W, size=)\n"
-"  camera(at, look, fov=40, aperture=, focus=, ortho=false)\n"
+"  camera(at, look, fov=40, aperture=, focus=, ortho=false, name=, active=) / add_camera(at, look, fov=40, name=)\n"
 "  world(top=, horizon=, bottom=, sun=, sun_strength=, fog=, physical=)\n"
 "  ground(preset|color=, color2=, roughness=, metallic=, shader=, scale=)\n"
 "  render(size=(w,h), spp=32, bounces=6, denoise=true, ground=true, transparent=false, fast=false, view=iso|quad|front|right|top)\n"

@@ -861,6 +861,16 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
         const char *clip = (cv && cv->kind == VAL_STR && cv->u.str && cv->u.str[0]) ? cv->u.str : "default";
         const val_t *absv = arg_kw(&eff, "abs", "absolute");
         bool relative = !(absv && val_truthy(absv));
+        bobc_anim_interp_t interp = BOBC_ANIM_INTERP_LINEAR;
+        const val_t *iv = arg_kw(&eff, "interp", "interpolation");
+        if (iv && iv->kind == VAL_STR && iv->u.str) {
+            if (strcmp(iv->u.str, "step") == 0 || strcmp(iv->u.str, "STEP") == 0) {
+                interp = BOBC_ANIM_INTERP_STEP;
+            } else if (strcmp(iv->u.str, "cubic") == 0 || strcmp(iv->u.str, "cubicspline") == 0 ||
+                       strcmp(iv->u.str, "CUBICSPLINE") == 0 || strcmp(iv->u.str, "spline") == 0) {
+                interp = BOBC_ANIM_INTERP_CUBICSPLINE;
+            }
+        }
 
         const val_t *ch_vals[3] = {
             arg_kw(&eff, "pos", "translation"),
@@ -900,7 +910,8 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
                     valid_n++;
                 }
                 if (valid_n >= 2u) {
-                    bobc_scene_add_anim_track(ev->scene, clip, tv->u.str, ch_paths[ch], ts, vs, valid_n, relative);
+                    bobc_scene_add_anim_track_ex(ev->scene, clip, tv->u.str, ch_paths[ch],
+                                                 ts, vs, valid_n, 3u, relative, interp);
                 }
             }
             if (ts) bobc_free(ev->ctx, ts, (size_t)kc * sizeof(float));
@@ -946,7 +957,7 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
                 }
                 if (valid_n >= 2u) {
                     bobc_scene_add_anim_track_ex(ev->scene, clip, tv->u.str, BOBC_ANIM_PATH_WEIGHTS,
-                                                 ts, vs, valid_n, stride, false);
+                                                 ts, vs, valid_n, stride, false, interp);
                 }
             }
             if (ts) bobc_free(ev->ctx, ts, (size_t)kc * sizeof(float));
@@ -1342,18 +1353,38 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
     }
 
     /* ==================== SCENE / CAMERA / LIGHT / RENDER ==================== */
-    if (strcmp(name, "camera") == 0) {
+    if (strcmp(name, "camera") == 0 || strcmp(name, "add_camera") == 0) {
         bobc_v3 eye, look;
         if (val_as_v3(arg_get(&eff, 0, "at", "eye"), &eye) && val_as_v3(arg_get(&eff, 1, "look", "target"), &look)) {
-            ev->scene->camera.eye[0] = eye.x; ev->scene->camera.eye[1] = eye.y; ev->scene->camera.eye[2] = eye.z;
-            ev->scene->camera.look[0] = look.x; ev->scene->camera.look[1] = look.y; ev->scene->camera.look[2] = look.z;
-            ev->scene->camera.up[0] = 0.0; ev->scene->camera.up[1] = 0.0; ev->scene->camera.up[2] = 1.0;
-            ev->scene->camera.fov_deg = val_as_num(arg_get(&eff, 2, "fov", NULL), 40.0);
-            ev->scene->camera.aperture = val_as_num(arg_kw(&eff, "aperture", NULL), 0.0);
-            ev->scene->camera.focus_dist = val_as_num(arg_kw(&eff, "focus", NULL), 0.0);
+            bobc_camera_t cm;
+            memset(&cm, 0, sizeof(cm));
+            cm.eye[0] = eye.x; cm.eye[1] = eye.y; cm.eye[2] = eye.z;
+            cm.look[0] = look.x; cm.look[1] = look.y; cm.look[2] = look.z;
+            cm.up[0] = 0.0; cm.up[1] = 0.0; cm.up[2] = 1.0;
+            cm.fov_deg = val_as_num(arg_get(&eff, 2, "fov", NULL), 40.0);
+            cm.aperture = val_as_num(arg_kw(&eff, "aperture", NULL), 0.0);
+            cm.focus_dist = val_as_num(arg_kw(&eff, "focus", NULL), 0.0);
             const val_t *ov = arg_kw(&eff, "ortho", NULL);
-            ev->scene->camera.ortho = ov ? val_truthy(ov) : false;
-            ev->scene->camera.valid = true;
+            cm.ortho = ov ? val_truthy(ov) : false;
+            cm.valid = true;
+            const val_t *nv = arg_kw(&eff, "name", "id");
+            const val_t *av = arg_kw(&eff, "active", "primary");
+            bool is_add_cam = (strcmp(name, "add_camera") == 0);
+            if (nv && nv->kind == VAL_STR && nv->u.str && nv->u.str[0]) {
+                bobc_scene_add_camera(ev->scene, nv->u.str, &cm);
+                if (!ev->scene->camera.valid || (av && val_truthy(av))) {
+                    ev->scene->camera = cm;
+                }
+            } else if (is_add_cam) {
+                char cname[48];
+                snprintf(cname, sizeof(cname), "camera_%u", ev->scene->extra_camera_count + 1u);
+                bobc_scene_add_camera(ev->scene, cname, &cm);
+                if (!ev->scene->camera.valid || (av && val_truthy(av))) {
+                    ev->scene->camera = cm;
+                }
+            } else {
+                ev->scene->camera = cm;
+            }
         }
         return val_none();
     }

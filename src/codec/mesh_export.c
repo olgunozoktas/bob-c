@@ -1585,11 +1585,12 @@ static bobc_status_t export_glb(
                 if (target_ni < 0) continue;
                 if (tr->path == BOBC_ANIM_PATH_WEIGHTS && target_morph_n == 0u) continue;
 
-                /* Compute expanded keyframe count (auto-subdivide rotation steps > 120 deg for continuous 360-deg spin) */
+                /* Compute expanded keyframe count (auto-subdivide non-STEP rotation steps > 120 deg for continuous 360-deg spin) */
+                bool do_rot_subdiv = (tr->path == BOBC_ANIM_PATH_ROTATION && tr->interp != BOBC_ANIM_INTERP_STEP);
                 uint32_t out_n = 1u;
                 for (uint32_t k = 0; k + 1u < tr->count; ++k) {
                     uint32_t steps = 1u;
-                    if (tr->path == BOBC_ANIM_PATH_ROTATION) {
+                    if (do_rot_subdiv) {
                         double dx = fabs(tr->vals[(k+1u)*3u+0] - tr->vals[k*3u+0]);
                         double dy = fabs(tr->vals[(k+1u)*3u+1] - tr->vals[k*3u+1]);
                         double dz = fabs(tr->vals[(k+1u)*3u+2] - tr->vals[k*3u+2]);
@@ -1629,7 +1630,7 @@ static bobc_status_t export_glb(
                         continue;
                     }
                     uint32_t steps = 1u;
-                    if (k + 1u < tr->count && tr->path == BOBC_ANIM_PATH_ROTATION) {
+                    if (k + 1u < tr->count && do_rot_subdiv) {
                         double dx = fabs(tr->vals[(k+1u)*3u+0] - tr->vals[k*3u+0]);
                         double dy = fabs(tr->vals[(k+1u)*3u+1] - tr->vals[k*3u+1]);
                         double dz = fabs(tr->vals[(k+1u)*3u+2] - tr->vals[k*3u+2]);
@@ -1674,6 +1675,21 @@ static bobc_status_t export_glb(
                     }
                 }
 
+                /* Enforce quaternion hemisphere continuity for shortest-arc & smooth CUBICSPLINE */
+                if (tr->path == BOBC_ANIM_PATH_ROTATION) {
+                    for (uint32_t k = 1u; k < wi; ++k) {
+                        float *pq = &k_vals[(size_t)(k - 1u) * 4u];
+                        float *cq = &k_vals[(size_t)k * 4u];
+                        double qdot = (double)pq[0]*cq[0] + (double)pq[1]*cq[1] + (double)pq[2]*cq[2] + (double)pq[3]*cq[3];
+                        if (qdot < 0.0) {
+                            cq[0] = glb_norm_zero(-cq[0]);
+                            cq[1] = glb_norm_zero(-cq[1]);
+                            cq[2] = glb_norm_zero(-cq[2]);
+                            cq[3] = glb_norm_zero(-cq[3]);
+                        }
+                    }
+                }
+
                 bool ok = true;
                 while (ok && (bin.len & 3u)) { uint8_t z0 = 0; ok = bobc_buf_append(&bin, &z0, 1); }
                 size_t t_off = bin.len;
@@ -1681,8 +1697,49 @@ static bobc_status_t export_glb(
                 if (ok) ok = bobc_buf_append(&bin, k_times, t_len);
                 while (ok && (bin.len & 3u)) { uint8_t z0 = 0; ok = bobc_buf_append(&bin, &z0, 1); }
                 size_t v_off = bin.len;
-                size_t v_len = (size_t)wi * (size_t)vcomps * sizeof(float);
-                if (ok) ok = bobc_buf_append(&bin, k_vals, v_len);
+                size_t v_len = 0u;
+                bool is_cubic = (tr->interp == BOBC_ANIM_INTERP_CUBICSPLINE);
+                if (is_cubic) {
+                    size_t cubic_bytes = (size_t)wi * 3u * (size_t)vcomps * sizeof(float);
+                    float *k_cubic = (float *)bobc_alloc(ctx, cubic_bytes);
+                    if (!k_cubic) {
+                        ok = false;
+                    } else {
+                        for (uint32_t k = 0u; k < wi; ++k) {
+                            size_t cbase = (size_t)k * 3u * (size_t)vcomps;
+                            for (uint32_t c = 0u; c < vcomps; ++c) {
+                                float in_t = 0.0f, out_t = 0.0f;
+                                if (k > 0u && k + 1u < wi) {
+                                    double vp = (double)k_vals[(size_t)(k - 1u) * vcomps + c];
+                                    double vc = (double)k_vals[(size_t)k * vcomps + c];
+                                    double vn = (double)k_vals[(size_t)(k + 1u) * vcomps + c];
+                                    double dt0 = (double)k_times[k] - (double)k_times[k - 1u];
+                                    double dt1 = (double)k_times[k + 1u] - (double)k_times[k];
+                                    double m0 = (dt0 > 1e-5) ? ((vc - vp) / dt0) : 0.0;
+                                    double m1 = (dt1 > 1e-5) ? ((vn - vc) / dt1) : 0.0;
+                                    double slope = 0.0;
+                                    if (m0 * m1 > 0.0) {
+                                        /* Fritsch-Carlson monotone Hermite slope: C1 smooth & overshoot-free */
+                                        double w1 = 2.0 * dt1 + dt0;
+                                        double w2 = dt1 + 2.0 * dt0;
+                                        slope = (w1 + w2) / (w1 / m0 + w2 / m1);
+                                    }
+                                    in_t = glb_norm_zero((float)slope);
+                                    out_t = in_t;
+                                }
+                                k_cubic[cbase + c] = in_t;
+                                k_cubic[cbase + (size_t)vcomps + c] = glb_norm_zero(k_vals[(size_t)k * vcomps + c]);
+                                k_cubic[cbase + 2u * (size_t)vcomps + c] = out_t;
+                            }
+                        }
+                        v_len = cubic_bytes;
+                        if (ok) ok = bobc_buf_append(&bin, k_cubic, v_len);
+                        bobc_free(ctx, k_cubic, cubic_bytes);
+                    }
+                } else {
+                    v_len = (size_t)wi * (size_t)vcomps * sizeof(float);
+                    if (ok) ok = bobc_buf_append(&bin, k_vals, v_len);
+                }
                 while (ok && (bin.len & 3u)) { uint8_t z0 = 0; ok = bobc_buf_append(&bin, &z0, 1); }
 
                 float t_min = k_times[0], t_max = k_times[wi - 1u];
@@ -1703,7 +1760,10 @@ static bobc_status_t export_glb(
                 const char *pname = (tr->path == BOBC_ANIM_PATH_ROTATION) ? "rotation"
                                   : (tr->path == BOBC_ANIM_PATH_TRANSLATION ? "translation"
                                   : (tr->path == BOBC_ANIM_PATH_WEIGHTS ? "weights" : "scale"));
-                uint32_t v_acc_count = (tr->path == BOBC_ANIM_PATH_WEIGHTS) ? (wi * vcomps) : wi;
+                const char *interp_str = (tr->interp == BOBC_ANIM_INTERP_STEP) ? "STEP"
+                                       : (is_cubic ? "CUBICSPLINE" : "LINEAR");
+                uint32_t mult = is_cubic ? 3u : 1u;
+                uint32_t v_acc_count = (tr->path == BOBC_ANIM_PATH_WEIGHTS) ? (wi * mult * vcomps) : (wi * mult);
                 snprintf(abuf, sizeof(abuf),
                     "%s{\"bufferView\":%u,\"componentType\":5126,\"count\":%u,\"type\":\"SCALAR\",\"min\":[%.7g],\"max\":[%.7g]},"
                     "{\"bufferView\":%u,\"componentType\":5126,\"count\":%u,\"type\":\"%s\"}",
@@ -1711,8 +1771,8 @@ static bobc_status_t export_glb(
                 if (ok) ok = bobc_buf_append(&accs_json, abuf, strlen(abuf));
 
                 snprintf(abuf, sizeof(abuf),
-                    "%s{\"input\":%u,\"interpolation\":\"LINEAR\",\"output\":%u}",
-                    clip_ch ? "," : "", t_acc, v_acc);
+                    "%s{\"input\":%u,\"interpolation\":\"%s\",\"output\":%u}",
+                    clip_ch ? "," : "", t_acc, interp_str, v_acc);
                 if (ok) ok = bobc_buf_append(&smp_json, abuf, strlen(abuf));
 
                 snprintf(abuf, sizeof(abuf),
@@ -1757,7 +1817,7 @@ static bobc_status_t export_glb(
 
     /* Pass 3.5: emit KHR_lights_punctual & glTF 2.0 cameras[] for full-scene exports */
     uint32_t next_node_idx = n_nodes + ((skin_emitted > 0u && skin_rig) ? skin_rig->bone_count : 0u);
-    uint32_t extra_root_nodes[36];
+    uint32_t extra_root_nodes[64];
     uint32_t extra_root_count = 0u;
     uint32_t lights_emitted = 0u;
     uint32_t cams_emitted = 0u;
@@ -1822,42 +1882,83 @@ static bobc_status_t export_glb(
                     (nodes_json.len > 0u) ? "," : "", lights_emitted, tx, ty, tz, lights_emitted);
             }
             if (!bobc_buf_append(&nodes_json, lbuf, strlen(lbuf))) { st = BOBC_ERR_OOM; goto cleanup; }
-            if (extra_root_count < 36u) extra_root_nodes[extra_root_count++] = next_node_idx;
+            if (extra_root_count < 64u) extra_root_nodes[extra_root_count++] = next_node_idx;
             next_node_idx++;
             lights_emitted++;
             used_ext_lights = true;
         }
     }
-    if (opts->scene_all && scene->camera.valid) {
-        double fov = (scene->camera.fov_deg > 5.0 && scene->camera.fov_deg < 170.0) ? scene->camera.fov_deg : 42.0;
-        double yfov = bobc_deg2rad(fov);
-        char cbuf[320];
-        if (scene->camera.ortho) {
-            snprintf(cbuf, sizeof(cbuf),
-                "{\"name\":\"studio_camera\",\"type\":\"orthographic\",\"orthographic\":{\"xmag\":2,\"ymag\":2,\"znear\":0.01,\"zfar\":500}}");
-        } else {
-            snprintf(cbuf, sizeof(cbuf),
-                "{\"name\":\"studio_camera\",\"type\":\"perspective\",\"perspective\":{\"yfov\":%.6g,\"znear\":0.01,\"zfar\":500}}",
-                yfov);
+    if (opts->scene_all && (scene->camera.valid || scene->extra_camera_count > 0u)) {
+        bobc_named_camera_t exp_cams[BOBC_MAX_CAMERAS + 1u];
+        uint32_t exp_cam_n = 0u;
+        if (scene->camera.valid) {
+            bool dup_in_extras = false;
+            for (uint32_t ei = 0; ei < scene->extra_camera_count; ++ei) {
+                const bobc_camera_t *ec = &scene->extra_cameras[ei].cam;
+                if (ec->valid &&
+                    fabs(ec->eye[0] - scene->camera.eye[0]) < 1e-5 &&
+                    fabs(ec->eye[1] - scene->camera.eye[1]) < 1e-5 &&
+                    fabs(ec->eye[2] - scene->camera.eye[2]) < 1e-5 &&
+                    fabs(ec->look[0] - scene->camera.look[0]) < 1e-5 &&
+                    fabs(ec->look[1] - scene->camera.look[1]) < 1e-5 &&
+                    fabs(ec->look[2] - scene->camera.look[2]) < 1e-5 &&
+                    fabs(ec->fov_deg - scene->camera.fov_deg) < 1e-4 &&
+                    ec->ortho == scene->camera.ortho) {
+                    dup_in_extras = true;
+                    break;
+                }
+            }
+            if (!dup_in_extras) {
+                snprintf(exp_cams[exp_cam_n].name, sizeof(exp_cams[exp_cam_n].name), "studio_camera");
+                exp_cams[exp_cam_n].cam = scene->camera;
+                exp_cam_n++;
+            }
         }
-        if (!bobc_buf_append(&cams_json, cbuf, strlen(cbuf))) { st = BOBC_ERR_OOM; goto cleanup; }
-        float cx = glb_norm_zero((float)(scene->camera.eye[0] * to_m));
-        float cy = glb_norm_zero((float)(scene->camera.eye[2] * to_m));
-        float cz = glb_norm_zero((float)(-scene->camera.eye[1] * to_m));
-        double cdir_yup[3] = {
-            scene->camera.look[0] - scene->camera.eye[0],
-            scene->camera.look[2] - scene->camera.eye[2],
-            -(scene->camera.look[1] - scene->camera.eye[1])
-        };
-        float cq[4];
-        glb_look_quat_yup(cdir_yup, cq);
-        snprintf(cbuf, sizeof(cbuf),
-            "%s{\"name\":\"studio_camera\",\"camera\":0,\"translation\":[%.7g,%.7g,%.7g],\"rotation\":[%.7g,%.7g,%.7g,%.7g]}",
-            (nodes_json.len > 0u) ? "," : "", cx, cy, cz, cq[0], cq[1], cq[2], cq[3]);
-        if (!bobc_buf_append(&nodes_json, cbuf, strlen(cbuf))) { st = BOBC_ERR_OOM; goto cleanup; }
-        if (extra_root_count < 36u) extra_root_nodes[extra_root_count++] = next_node_idx;
-        next_node_idx++;
-        cams_emitted = 1u;
+        for (uint32_t ei = 0; ei < scene->extra_camera_count && exp_cam_n < (BOBC_MAX_CAMERAS + 1u); ++ei) {
+            if (!scene->extra_cameras[ei].cam.valid) continue;
+            exp_cams[exp_cam_n++] = scene->extra_cameras[ei];
+        }
+        for (uint32_t ci = 0; ci < exp_cam_n; ++ci) {
+            const bobc_camera_t *cm = &exp_cams[ci].cam;
+            const char *cname = exp_cams[ci].name[0] ? exp_cams[ci].name : "studio_camera";
+            double fov = (cm->fov_deg > 5.0 && cm->fov_deg < 170.0) ? cm->fov_deg : 42.0;
+            double yfov = bobc_deg2rad(fov);
+            char cbuf[320];
+            bool ok = true;
+            if (cams_emitted > 0u) ok = bobc_buf_append(&cams_json, ",", 1);
+            ok = ok && bobc_buf_append(&cams_json, "{\"name\":", 8) && append_json_escaped(&cams_json, cname);
+            if (cm->ortho) {
+                snprintf(cbuf, sizeof(cbuf),
+                    ",\"type\":\"orthographic\",\"orthographic\":{\"xmag\":2,\"ymag\":2,\"znear\":0.01,\"zfar\":500}}");
+            } else {
+                snprintf(cbuf, sizeof(cbuf),
+                    ",\"type\":\"perspective\",\"perspective\":{\"yfov\":%.6g,\"znear\":0.01,\"zfar\":500}}",
+                    yfov);
+            }
+            ok = ok && bobc_buf_append(&cams_json, cbuf, strlen(cbuf));
+            if (!ok) { st = BOBC_ERR_OOM; goto cleanup; }
+
+            float cx = glb_norm_zero((float)(cm->eye[0] * to_m));
+            float cy = glb_norm_zero((float)(cm->eye[2] * to_m));
+            float cz = glb_norm_zero((float)(-cm->eye[1] * to_m));
+            double cdir_yup[3] = {
+                cm->look[0] - cm->eye[0],
+                cm->look[2] - cm->eye[2],
+                -(cm->look[1] - cm->eye[1])
+            };
+            float cq[4];
+            glb_look_quat_yup(cdir_yup, cq);
+            if (nodes_json.len > 0u) ok = bobc_buf_append(&nodes_json, ",", 1);
+            ok = ok && bobc_buf_append(&nodes_json, "{\"name\":", 8) && append_json_escaped(&nodes_json, cname);
+            snprintf(cbuf, sizeof(cbuf),
+                ",\"camera\":%u,\"translation\":[%.7g,%.7g,%.7g],\"rotation\":[%.7g,%.7g,%.7g,%.7g]}",
+                cams_emitted, cx, cy, cz, cq[0], cq[1], cq[2], cq[3]);
+            ok = ok && bobc_buf_append(&nodes_json, cbuf, strlen(cbuf));
+            if (!ok) { st = BOBC_ERR_OOM; goto cleanup; }
+            if (extra_root_count < 64u) extra_root_nodes[extra_root_count++] = next_node_idx;
+            next_node_idx++;
+            cams_emitted++;
+        }
     }
 
     /* Assemble glTF 2.0 JSON chunk (scenes[0].nodes lists only root nodes + skeleton root + lights/camera) */

@@ -297,6 +297,11 @@ static int export_lod_chain(bobc_ctx_t *ctx, const bobc_scene_t *scene, const bo
             if (!lsc) return 1;
             lsc->unit = scene->unit;
             lsc->camera = scene->camera;
+            lsc->extra_camera_count = scene->extra_camera_count;
+            if (scene->extra_camera_count > 0u) {
+                memcpy(lsc->extra_cameras, scene->extra_cameras,
+                       scene->extra_camera_count * sizeof(bobc_named_camera_t));
+            }
             if (scene->light_count > 0u && scene->lights) {
                 lsc->lights = (bobc_light_t *)bobc_alloc(ctx, scene->light_count * sizeof(bobc_light_t));
                 if (lsc->lights) {
@@ -308,7 +313,7 @@ static int export_lod_chain(bobc_ctx_t *ctx, const bobc_scene_t *scene, const bo
             for (size_t ai = 0; ai < scene->anim_track_count; ++ai) {
                 const bobc_anim_track_t *tr = &scene->anim_tracks[ai];
                 bobc_scene_add_anim_track_ex(lsc, tr->clip, tr->target, tr->path, tr->times, tr->vals, tr->count,
-                                             tr->val_stride ? tr->val_stride : 3u, tr->relative);
+                                             tr->val_stride ? tr->val_stride : 3u, tr->relative, tr->interp);
             }
             uint64_t orig_tris = 0, out_tris = 0;
             size_t fallback_parts = 0, written_parts = 0;

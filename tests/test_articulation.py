@@ -207,6 +207,9 @@ def verify_and_sample_animation(gltf, bin_data, clip_name, sample_t, expected_ta
         nname = nodes[ni].get("name", f"node_{ni}")
         found_targets.add(nname)
 
+        interp = smp.get("interpolation", "LINEAR")
+        assert interp in ("LINEAR", "STEP", "CUBICSPLINE"), f"clip '{clip_name}'/{nname}: invalid interpolation {interp}"
+        is_cubic = (interp == "CUBICSPLINE")
         t_acc, times = unpack_accessor_f32(gltf, bin_data, smp["input"])
         v_acc, vals = unpack_accessor_f32(gltf, bin_data, smp["output"])
         assert len(times) >= 2
@@ -220,51 +223,88 @@ def verify_and_sample_animation(gltf, bin_data, clip_name, sample_t, expected_ta
             assert "mesh" in nodes[ni], f"clip '{clip_name}'/{nname}: weights target node has no mesh"
             m_targets = gltf["meshes"][nodes[ni]["mesh"]]["primitives"][0].get("targets", [])
             n_morphs = len(m_targets)
-            assert n_morphs >= 1 and len(vals) == len(times) * n_morphs, (
-                f"clip '{clip_name}'/{nname}: weights len {len(vals)} != {len(times)} * {n_morphs}"
+            mult = 3 if is_cubic else 1
+            assert n_morphs >= 1 and len(vals) == len(times) * mult * n_morphs, (
+                f"clip '{clip_name}'/{nname}: weights len {len(vals)} != {len(times)} * {mult} * {n_morphs}"
             )
+            def w_val(ki, slot=1):
+                if is_cubic:
+                    base = (ki * 3 + slot) * n_morphs
+                else:
+                    base = ki * n_morphs
+                return tuple(vals[base + c] for c in range(n_morphs))
             if sample_t <= times[0]:
-                sv = tuple(vals[:n_morphs])
+                sv = w_val(0, 1)
             elif sample_t >= times[-1]:
-                sv = tuple(vals[-n_morphs:])
+                sv = w_val(len(times) - 1, 1)
             else:
                 idx = 0
                 while idx + 1 < len(times) and times[idx + 1] < sample_t:
                     idx += 1
-                u = (sample_t - times[idx]) / (times[idx + 1] - times[idx])
-                sv = tuple(
-                    vals[idx * n_morphs + c] + (vals[(idx + 1) * n_morphs + c] - vals[idx * n_morphs + c]) * u
-                    for c in range(n_morphs)
-                )
+                dt = times[idx + 1] - times[idx]
+                u = (sample_t - times[idx]) / dt
+                if interp == "STEP":
+                    sv = w_val(idx, 1)
+                elif is_cubic:
+                    v0, b0 = w_val(idx, 1), w_val(idx, 2)
+                    a1, v1 = w_val(idx + 1, 0), w_val(idx + 1, 1)
+                    u2, u3 = u * u, u * u * u
+                    h00 = 2*u3 - 3*u2 + 1
+                    h10 = (u3 - 2*u2 + u) * dt
+                    h01 = -2*u3 + 3*u2
+                    h11 = (u3 - u2) * dt
+                    sv = tuple(h00*v0[c] + h10*b0[c] + h01*v1[c] + h11*a1[c] for c in range(n_morphs))
+                else:
+                    v0, v1 = w_val(idx), w_val(idx + 1)
+                    sv = tuple(v0[c] + (v1[c] - v0[c]) * u for c in range(n_morphs))
             overrides.setdefault(nname, {})[path] = sv
             continue
 
-        assert len(times) == len(vals)
+        mult = 3 if is_cubic else 1
+        assert len(vals) == len(times) * mult, f"clip '{clip_name}'/{nname}: vals len {len(vals)} != {len(times)} * {mult}"
+        kvals = [vals[k * 3 + 1] for k in range(len(times))] if is_cubic else vals
         if path == "rotation":
             assert v_acc["type"] == "VEC4"
-            for k, q in enumerate(vals):
+            for k, q in enumerate(kvals):
                 ql = math.sqrt(sum(c * c for c in q))
                 assert abs(ql - 1.0) < 1e-3, f"clip '{clip_name}'/{nname}[{k}]: non-unit quaternion len={ql}"
                 if k > 0:
-                    dp = sum(a * b for a, b in zip(vals[k - 1], q))
+                    dp = sum(a * b for a, b in zip(kvals[k - 1], q))
                     assert dp > 0.0, f"clip '{clip_name}'/{nname}[{k}]: quaternion hemisphere jump dot={dp:.4f}"
         else:
             assert v_acc["type"] == "VEC3"
 
         # Sample at sample_t
         if sample_t <= times[0]:
-            sv = vals[0]
+            sv = kvals[0]
         elif sample_t >= times[-1]:
-            sv = vals[-1]
+            sv = kvals[-1]
         else:
             idx = 0
             while idx + 1 < len(times) and times[idx + 1] < sample_t:
                 idx += 1
-            u = (sample_t - times[idx]) / (times[idx + 1] - times[idx])
-            if path == "rotation":
-                sv = quat_slerp(vals[idx], vals[idx + 1], u)
+            dt = times[idx + 1] - times[idx]
+            u = (sample_t - times[idx]) / dt
+            if interp == "STEP":
+                sv = kvals[idx]
+            elif is_cubic:
+                v0, b0 = vals[idx * 3 + 1], vals[idx * 3 + 2]
+                a1, v1 = vals[(idx + 1) * 3 + 0], vals[(idx + 1) * 3 + 1]
+                u2, u3 = u * u, u * u * u
+                h00 = 2*u3 - 3*u2 + 1
+                h10 = (u3 - 2*u2 + u) * dt
+                h01 = -2*u3 + 3*u2
+                h11 = (u3 - u2) * dt
+                nc = len(v0)
+                sv = tuple(h00*v0[c] + h10*b0[c] + h01*v1[c] + h11*a1[c] for c in range(nc))
+                if path == "rotation":
+                    ql = math.sqrt(sum(c * c for c in sv))
+                    if ql > 1e-8:
+                        sv = tuple(c / ql for c in sv)
+            elif path == "rotation":
+                sv = quat_slerp(kvals[idx], kvals[idx + 1], u)
             else:
-                sv = tuple(vals[idx][c] + (vals[idx + 1][c] - vals[idx][c]) * u for c in range(3))
+                sv = tuple(kvals[idx][c] + (kvals[idx + 1][c] - kvals[idx][c]) * u for c in range(3))
         overrides.setdefault(nname, {})[path] = sv
 
     for req_t in expected_targets:
@@ -1426,10 +1466,107 @@ def check_orrery_glb(glb_path: Path):
           f"ground_y={b_arch[1]:.4f}m EXT={len(exts)} morphs=2 gpu_inst={total_gpu_inst} orbit_e={earth_d:.3f}m")
 
 
+def check_piano_glb(glb_path: Path):
+    gltf, bin_data = parse_glb(glb_path)
+    nodes = gltf.get("nodes", [])
+    names = {n.get("name"): i for i, n in enumerate(nodes)}
+    for req in [
+        "piano_case_rim", "soundboard", "cast_iron_harp", "damper_felt", "piano_strings",
+        "tuning_pins", "white_keys", "black_keys", "hero_c4_key", "hero_e4_key", "hero_g4_key",
+        "fallboard", "music_desk", "sheet_music", "piano_lid", "lid_prop_stick",
+        "piano_legs", "brass_casters", "pedal_lyre", "pedal_hardware", "sustain_pedal",
+        "piano_bench_frame", "piano_bench_cushion", "crystal_lamp_shade", "lamp_glow_filament", "tuner_led_unlit",
+    ]:
+        assert req in names, f"{glb_path}: missing piano node '{req}'"
+
+    # Verify ALL 14 official Khronos/EXT glTF 2.0 extensions!
+    exts = set(gltf.get("extensionsUsed", []))
+    for req_ext in [
+        "EXT_mesh_gpu_instancing",
+        "KHR_materials_clearcoat",
+        "KHR_materials_transmission",
+        "KHR_materials_ior",
+        "KHR_materials_volume",
+        "KHR_materials_iridescence",
+        "KHR_materials_dispersion",
+        "KHR_materials_specular",
+        "KHR_materials_anisotropy",
+        "KHR_materials_sheen",
+        "KHR_materials_emissive_strength",
+        "KHR_materials_unlit",
+        "KHR_texture_transform",
+        "KHR_lights_punctual",
+    ]:
+        assert req_ext in exts, f"{glb_path}: missing extension '{req_ext}' (got {sorted(exts)})"
+
+    # Verify 3 Named Embedded Cameras (studio_camera, macro_keyboard, overhead_harp)
+    cams = gltf.get("cameras", [])
+    cam_names = [c.get("name") for c in cams]
+    assert cam_names == ["studio_camera", "macro_keyboard", "overhead_harp"], f"{glb_path}: cameras={cam_names}"
+    for cn in cam_names:
+        assert cn in names and "camera" in nodes[names[cn]], f"{glb_path}: missing camera node '{cn}'"
+
+    # Verify 149 GPU instances preserved across LOD0/1/2 (64 tuning_pins + 49 white_keys + 36 black_keys)
+    total_gpu_inst = 0
+    for nm, exp_n in [("tuning_pins", 64), ("white_keys", 49), ("black_keys", 36)]:
+        nd = nodes[names[nm]]
+        attrs = nd.get("extensions", {}).get("EXT_mesh_gpu_instancing", {}).get("attributes", {})
+        assert "TRANSLATION" in attrs and "ROTATION" in attrs and "SCALE" in attrs
+        _, t_vals = unpack_accessor_f32(gltf, bin_data, attrs["TRANSLATION"])
+        assert len(t_vals) == exp_n, f"{glb_path}: {nm} expected {exp_n} instances, got {len(t_vals)}"
+        total_gpu_inst += len(t_vals)
+    assert total_gpu_inst == 149
+
+    # Verify glTF 2.0 Morph Targets on piano_strings across LOD0/1/2
+    st_nd = nodes[names["piano_strings"]]
+    st_mesh = gltf["meshes"][st_nd["mesh"]]
+    st_prim = st_mesh["primitives"][0]
+    targets = st_prim.get("targets", [])
+    assert len(targets) == 2
+    assert st_mesh.get("extras", {}).get("targetNames") == ["string_vibration", "harmonic_swell"]
+    base_pos_acc = gltf["accessors"][st_prim["attributes"]["POSITION"]]
+    for ti, tgt in enumerate(targets):
+        m_acc, m_deltas = unpack_accessor_f32(gltf, bin_data, tgt["POSITION"])
+        assert m_acc["type"] == "VEC3" and m_acc["count"] == base_pos_acc["count"]
+        md = max(math.sqrt(d[0]*d[0] + d[1]*d[1] + d[2]*d[2]) for d in m_deltas)
+        assert md > 0.002, f"{glb_path}: piano_strings morph {ti} delta too small ({md:.5f}m)"
+
+    # Verify exact ground seating on brass_casters & piano_bench_frame
+    rest_x = compute_world_transforms(gltf)
+    rest_v = {nm: get_node_world_verts(gltf, bin_data, rest_x[nm][0], rest_x[nm][2])
+              for nm in ["brass_casters", "piano_bench_frame", "piano_lid", "sustain_pedal", "hero_c4_key"]}
+    b_cast, _, _ = bbox_and_center(rest_v["brass_casters"])
+    b_bench, _, _ = bbox_and_center(rest_v["piano_bench_frame"])
+    tol = 0.005 if "_LOD" in glb_path.name else 0.002
+    assert abs(b_cast[1]) < tol and abs(b_bench[1]) < tol, f"{glb_path}: ground Y cast={b_cast[1]:.5f} bench={b_bench[1]:.5f}"
+
+    # Verify 6-channel 'concert_recital' animation with BOTH CUBICSPLINE and STEP samplers!
+    clip = next(a for a in gltf["animations"] if a["name"] == "concert_recital")
+    interps = {s.get("interpolation", "LINEAR") for s in clip["samplers"]}
+    assert "CUBICSPLINE" in interps and "STEP" in interps, f"{glb_path}: expected CUBICSPLINE+STEP, got {interps}"
+    posed_t, n_ch = verify_and_sample_animation(
+        gltf, bin_data, "concert_recital", 1.2,
+        ["piano_lid", "sustain_pedal", "piano_strings", "hero_c4_key", "hero_e4_key", "hero_g4_key"],
+    )
+    assert n_ch == 6
+    lid_d = max_vert_delta(rest_v["piano_lid"], get_node_world_verts(gltf, bin_data, posed_t["piano_lid"][0], posed_t["piano_lid"][2]))
+    ped_d = max_vert_delta(rest_v["sustain_pedal"], get_node_world_verts(gltf, bin_data, posed_t["sustain_pedal"][0], posed_t["sustain_pedal"][2]))
+    key_d = max_vert_delta(rest_v["hero_c4_key"], get_node_world_verts(gltf, bin_data, posed_t["hero_c4_key"][0], posed_t["hero_c4_key"][2]))
+    assert lid_d > 0.12 and ped_d > 0.015 and key_d > 0.010, f"{glb_path}: anim deltas lid={lid_d:.3f} ped={ped_d:.4f} key={key_d:.4f}"
+
+    total_tris = sum(
+        gltf["accessors"][p["indices"]]["count"] // 3
+        for m in gltf.get("meshes", [])
+        for p in m.get("primitives", [])
+    )
+    print(f"  [PASS] {glb_path.name:34s} nodes={len(nodes):2d} tris={total_tris:5d} "
+          f"ground_y={b_cast[1]:.4f}m EXT={len(exts)} cams={len(cams)} interp=CUBIC+STEP gpu_inst={total_gpu_inst} lid={lid_d:.3f}m")
+
+
 def main():
     args = sys.argv[1:]
     if not args:
-        print("usage: test_articulation.py [--tractor <glb...>] [--lamp <glb...>] [--robot <glb...>] [--espresso <glb...>] [--watch <glb...>] [--skinned <glb...>] [--rover <glb...>] [--tourer <glb...>] [--camera <glb...>] [--telescope <glb...>] [--microscope <glb...>] [--windmill <glb...>] [--spectrometer <glb...>] [--turbofan <glb...>] [--orrery <glb...>]")
+        print("usage: test_articulation.py [--tractor <glb...>] [--lamp <glb...>] [--robot <glb...>] [--espresso <glb...>] [--watch <glb...>] [--skinned <glb...>] [--rover <glb...>] [--tourer <glb...>] [--camera <glb...>] [--telescope <glb...>] [--microscope <glb...>] [--windmill <glb...>] [--spectrometer <glb...>] [--turbofan <glb...>] [--orrery <glb...>] [--piano <glb...>]")
         sys.exit(2)
     i = 0
     while i < len(args):
@@ -1509,6 +1646,11 @@ def main():
             i += 1
             while i < len(args) and not args[i].startswith("--"):
                 check_orrery_glb(Path(args[i]))
+                i += 1
+        elif args[i] == "--piano":
+            i += 1
+            while i < len(args) and not args[i].startswith("--"):
+                check_piano_glb(Path(args[i]))
                 i += 1
         else:
             check_tractor_glb(Path(args[i]))

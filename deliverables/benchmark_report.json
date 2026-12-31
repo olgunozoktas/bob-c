@@ -4,9 +4,9 @@
       "channel": "cold_cli",
       "warmup": 5,
       "runs": 30,
-      "median_ms": 5.638,
-      "p95_ms": 7.682,
-      "peak_rss_mb": 13.93,
+      "median_ms": 5.428,
+      "p95_ms": 6.06,
+      "peak_rss_mb": 14.18,
       "calls": 30,
       "bytes_transferred": 174240,
       "valid_rate_pct": 100.0
@@ -15,9 +15,9 @@
       "channel": "warm_batch_ndjson",
       "warmup": 5,
       "runs": 30,
-      "median_ms": 2.502,
-      "p95_ms": 2.78,
-      "peak_rss_mb": 3.89,
+      "median_ms": 2.397,
+      "p95_ms": 2.711,
+      "peak_rss_mb": 3.97,
       "calls": 30,
       "bytes_transferred": 167666,
       "valid_rate_pct": 100.0
@@ -26,16 +26,16 @@
       "channel": "persistent_mcp",
       "warmup": 5,
       "runs": 30,
-      "median_ms": 2.559,
-      "p95_ms": 3.764,
-      "peak_rss_mb": 3.99,
+      "median_ms": 2.442,
+      "p95_ms": 2.788,
+      "peak_rss_mb": 4.16,
       "calls": 30,
       "bytes_transferred": 171108,
       "valid_rate_pct": 100.0
     }
   ],
-  "speedup_batch_vs_cli": 2.25,
-  "speedup_mcp_vs_cli": 2.2,
+  "speedup_batch_vs_cli": 2.26,
+  "speedup_mcp_vs_cli": 2.22,
   "determinism_3x": {
     "tractor_photoreal.pipe": {
       "deterministic_3x": true,
@@ -155,6 +155,13 @@
       "glb_nodes": 22,
       "glb_tris": 17312,
       "glb_bytes": 1235508
+    },
+    "concert_grand_piano.pipe": {
+      "deterministic_3x": true,
+      "parts": 29,
+      "glb_nodes": 35,
+      "glb_tris": 12312,
+      "glb_bytes": 826908
     }
   }
 }

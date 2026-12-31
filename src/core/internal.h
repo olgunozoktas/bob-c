@@ -603,16 +603,30 @@ typedef enum {
     BOBC_ANIM_PATH_WEIGHTS     = 3
 } bobc_anim_path_t;
 
+typedef enum {
+    BOBC_ANIM_INTERP_LINEAR      = 0,
+    BOBC_ANIM_INTERP_STEP        = 1,
+    BOBC_ANIM_INTERP_CUBICSPLINE = 2
+} bobc_anim_interp_t;
+
 typedef struct bobc_anim_track {
     char clip[64];
     char target[128];
     bobc_anim_path_t path;
+    bobc_anim_interp_t interp;
     float *times;
     double *vals;      /* count * val_stride doubles (3 for TRS, n_weights for WEIGHTS) */
     uint32_t count;
     uint32_t val_stride;
     bool relative;
 } bobc_anim_track_t;
+
+#define BOBC_MAX_CAMERAS 16u
+
+typedef struct bobc_named_camera {
+    char name[48];
+    bobc_camera_t cam;
+} bobc_named_camera_t;
 
 struct bobc_scene {
     bobc_ctx_t *ctx;
@@ -639,6 +653,8 @@ struct bobc_scene {
     size_t anim_track_cap;
 
     bobc_camera_t camera;
+    bobc_named_camera_t extra_cameras[BOBC_MAX_CAMERAS];
+    uint32_t extra_camera_count;
     bobc_world_t world;
     bobc_material_t ground_mat;
     bool has_ground_mat;
@@ -667,7 +683,9 @@ bool bobc_scene_add_anim_track(
     const float *times, const double *vals3, uint32_t count, bool relative);
 bool bobc_scene_add_anim_track_ex(
     bobc_scene_t *s, const char *clip, const char *target, bobc_anim_path_t path,
-    const float *times, const double *vals, uint32_t count, uint32_t val_stride, bool relative);
+    const float *times, const double *vals, uint32_t count, uint32_t val_stride, bool relative,
+    bobc_anim_interp_t interp);
+bool bobc_scene_add_camera(bobc_scene_t *s, const char *name, const bobc_camera_t *cam);
 void bobc_scene_solve_physics(bobc_scene_t *s, double sim_t, bool settle_still);
 bool bobc_scene_autofix(
     bobc_ctx_t *ctx, bobc_scene_t *s, double ground_tol,
