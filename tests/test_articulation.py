@@ -1667,10 +1667,150 @@ def check_locomotive_glb(glb_path: Path):
           f"ground_y={min_tie_y:.4f}m EXT={len(exts)} vars={len(root_vars)} cams={len(cams)} gpu_inst={total_gpu_inst} wh={wh_d:.3f}m")
 
 
+def check_pagoda_glb(glb_path: Path):
+    import zipfile
+    gltf, bin_data = parse_glb(glb_path)
+    nodes = gltf.get("nodes", [])
+    name_to_idx = {nd.get("name"): i for i, nd in enumerate(nodes)}
+    for req in [
+        "stone_plinth", "pond_rim", "koi_pond_water", "pagoda_pillars",
+        "tier_walls", "verandah_decks", "eave_roofs", "shoji_windows",
+        "raden_inlays", "brocade_banners", "sorin_spire", "stone_lantern",
+        "jade_lantern_glass", "lantern_flame", "belfry_frame", "temple_bell",
+        "prayer_wheel_stand", "prayer_wheel", "incense_censer", "incense_plume",
+        "tokyo_brackets", "roof_finials", "zen_cobbles", "lantern_fireflies",
+    ]:
+        assert req in name_to_idx, f"{glb_path}: missing pagoda node '{req}'"
+
+    # Verify ALL 15 official glTF 2.0 extensions!
+    exts = set(gltf.get("extensionsUsed", []))
+    for need in (
+        "KHR_materials_variants",
+        "EXT_mesh_gpu_instancing",
+        "KHR_materials_clearcoat",
+        "KHR_materials_transmission",
+        "KHR_materials_ior",
+        "KHR_materials_volume",
+        "KHR_materials_iridescence",
+        "KHR_materials_dispersion",
+        "KHR_materials_specular",
+        "KHR_materials_anisotropy",
+        "KHR_materials_sheen",
+        "KHR_materials_emissive_strength",
+        "KHR_materials_unlit",
+        "KHR_texture_transform",
+        "KHR_lights_punctual",
+    ):
+        assert need in exts, f"{glb_path}: missing extension '{need}' (got {sorted(exts)})"
+
+    # Verify Phase 19 fine PBR controls: explicit clearcoatRoughness, sheenColor/Roughness, non-zero anisotropyRotation!
+    mats = gltf.get("materials", [])
+    has_cc_fine = any(
+        "KHR_materials_clearcoat" in m.get("extensions", {}) and
+        abs(m["extensions"]["KHR_materials_clearcoat"].get("clearcoatRoughnessFactor", 1.0) - 0.028) < 0.005
+        for m in mats
+    )
+    has_sheen_fine = any(
+        "KHR_materials_sheen" in m.get("extensions", {}) and
+        abs(m["extensions"]["KHR_materials_sheen"].get("sheenRoughnessFactor", 0.45) - 0.22) < 0.01
+        for m in mats
+    )
+    has_aniso_rot = any(
+        "KHR_materials_anisotropy" in m.get("extensions", {}) and
+        abs(m["extensions"]["KHR_materials_anisotropy"].get("anisotropyRotation", 0.0)) > 0.5
+        for m in mats
+    )
+    assert has_cc_fine, f"{glb_path}: missing explicit clearcoatRoughnessFactor=0.028"
+    assert has_sheen_fine, f"{glb_path}: missing explicit sheenRoughnessFactor=0.22"
+    assert has_aniso_rot, f"{glb_path}: missing non-zero anisotropyRotation (aniso_rot)"
+
+    # Verify KHR_materials_variants root variants & primitive mappings preserved across LOD0/1/2
+    root_vars = gltf.get("extensions", {}).get("KHR_materials_variants", {}).get("variants", [])
+    var_names = [v.get("name") for v in root_vars]
+    assert var_names == ["Vermilion Imperial", "Golden Kinkaku", "Moonlit Cedar"], (
+        f"{glb_path}: unexpected variants={var_names}"
+    )
+    mapped_meshes = 0
+    for mesh in gltf.get("meshes", []):
+        for p in mesh.get("primitives", []):
+            mv = p.get("extensions", {}).get("KHR_materials_variants", {}).get("mappings", [])
+            if len(mv) == 3:
+                mapped_meshes += 1
+    assert mapped_meshes >= 4, f"{glb_path}: expected >= 4 multi-livery meshes, got {mapped_meshes}"
+
+    # Verify 3 named cameras
+    cams = gltf.get("cameras", [])
+    cam_names = [c.get("name") for c in cams]
+    assert cam_names == ["studio_camera", "macro_sanctuary", "spire_detail"], f"{glb_path}: cameras={cam_names}"
+
+    # Verify 120 GPU instances (64 brackets + 20 finials + 36 cobbles)
+    total_gpu_inst = 0
+    for iname in ("tokyo_brackets", "roof_finials", "zen_cobbles"):
+        nd = nodes[name_to_idx[iname]]
+        attrs = nd.get("extensions", {}).get("EXT_mesh_gpu_instancing", {}).get("attributes", {})
+        assert "TRANSLATION" in attrs and "ROTATION" in attrs and "SCALE" in attrs
+        total_gpu_inst += gltf["accessors"][attrs["TRANSLATION"]]["count"]
+    assert total_gpu_inst == 120, f"{glb_path}: expected 120 GPU instances, got {total_gpu_inst}"
+
+    # Verify 2 morph targets on incense_plume
+    plume_mesh = gltf["meshes"][nodes[name_to_idx["incense_plume"]]["mesh"]]
+    assert len(plume_mesh["primitives"][0].get("targets", [])) == 2
+    assert plume_mesh.get("extras", {}).get("targetNames") == ["incense_sway", "incense_curl"]
+
+    # Verify exact ground seating on stone_plinth
+    rest_x = compute_world_transforms(gltf)
+    plinth_v = get_node_world_verts(gltf, bin_data, rest_x["stone_plinth"][0], rest_x["stone_plinth"][2])
+    b_plinth, _, _ = bbox_and_center(plinth_v)
+    tol = 0.006 if "_LOD" in glb_path.name else 0.002
+    assert abs(b_plinth[1]) < tol, f"{glb_path}: stone_plinth ground Y={b_plinth[1]:.5f}m"
+
+    # Verify 5-channel CUBICSPLINE + STEP kyoto_twilight animation
+    posed_t, n_ch = verify_and_sample_animation(
+        gltf, bin_data, "kyoto_twilight", 0.9,
+        ["temple_bell", "prayer_wheel", "incense_plume", "lantern_fireflies"],
+    )
+    assert n_ch == 5
+    bell_rest = get_node_world_verts(gltf, bin_data, rest_x["temple_bell"][0], rest_x["temple_bell"][2])
+    bell_posed = get_node_world_verts(gltf, bin_data, posed_t["temple_bell"][0], posed_t["temple_bell"][2])
+    bell_d = max_vert_delta(bell_rest, bell_posed)
+    assert bell_d > 0.025, f"{glb_path}: temple_bell CUBICSPLINE swing too small ({bell_d:.4f}m)"
+
+    # If sibling kyoto_pagoda.usdz exists (LOD0 check), independently verify 64-byte USDZ alignment & OpenUSD structure!
+    usd_tag = ""
+    usdz_path = glb_path.with_suffix(".usdz")
+    if "_LOD" not in glb_path.name and usdz_path.exists():
+        raw_z = usdz_path.read_bytes()
+        nlen = struct.unpack_from("<H", raw_z, 26)[0]
+        xlen = struct.unpack_from("<H", raw_z, 28)[0]
+        doff = 30 + nlen + xlen
+        assert (doff % 64) == 0, f"{usdz_path}: payload offset {doff} not 64-byte aligned!"
+        with zipfile.ZipFile(usdz_path, "r") as zf:
+            assert "scene.usda" in zf.namelist()
+            usda_txt = zf.read("scene.usda").decode("utf-8")
+            for tok in (
+                "#usda 1.0", "defaultPrim = \"World\"", "UsdPreviewSurface",
+                "float inputs:clearcoatRoughness = 0.028",
+                "def Xform \"temple_bell\"", "xformOp:orient.timeSamples",
+                "def PointInstancer \"tokyo_brackets_Instancer\"",
+                "def Camera \"studio_camera\"", "def Camera \"macro_sanctuary\"",
+                "variantSet \"livery\"", "\"Golden Kinkaku\"", "\"Moonlit Cedar\"",
+            ):
+                assert tok in usda_txt, f"{usdz_path}: missing OpenUSD token '{tok}'"
+        usd_tag = " USDZ=64B-ok"
+
+    total_tris = sum(
+        gltf["accessors"][p["indices"]]["count"] // 3
+        for m in gltf.get("meshes", [])
+        for p in m.get("primitives", [])
+    )
+    print(f"  [PASS] {glb_path.name:34s} nodes={len(nodes):2d} tris={total_tris:5d} "
+          f"ground_y={b_plinth[1]:.4f}m EXT={len(exts)} vars={len(root_vars)} cams={len(cams)} gpu_inst={total_gpu_inst} bell={bell_d:.3f}m{usd_tag}")
+
+
 def main():
     args = sys.argv[1:]
     if not args:
-        print("usage: test_articulation.py [--tractor <glb...>] [--lamp <glb...>] [--robot <glb...>] [--espresso <glb...>] [--watch <glb...>] [--skinned <glb...>] [--rover <glb...>] [--tourer <glb...>] [--camera <glb...>] [--telescope <glb...>] [--microscope <glb...>] [--windmill <glb...>] [--spectrometer <glb...>] [--turbofan <glb...>] [--orrery <glb...>] [--piano <glb...>] [--locomotive <glb...>]")
+        print("usage: test_articulation.py [--tractor <glb...>] [--lamp <glb...>] [--robot <glb...>] [--espresso <glb...>] [--watch <glb...>] [--skinned <glb...>] [--rover <glb...>] [--tourer <glb...>] [--camera <glb...>] [--telescope <glb...>] [--microscope <glb...>] [--windmill <glb...>] [--spectrometer <glb...>] [--turbofan <glb...>] [--orrery <glb...>] [--piano <glb...>] [--locomotive <glb...>] [--pagoda <glb...>]")
         sys.exit(2)
     i = 0
     while i < len(args):
@@ -1760,6 +1900,11 @@ def main():
             i += 1
             while i < len(args) and not args[i].startswith("--"):
                 check_locomotive_glb(Path(args[i]))
+                i += 1
+        elif args[i] == "--pagoda":
+            i += 1
+            while i < len(args) and not args[i].startswith("--"):
+                check_pagoda_glb(Path(args[i]))
                 i += 1
         else:
             check_tractor_glb(Path(args[i]))

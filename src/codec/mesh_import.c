@@ -765,111 +765,236 @@ static bobc_status_t import_glb(bobc_ctx_t *ctx, const uint8_t *data, size_t len
         }
     }
 
-    /* Import first PBR material with gamma-exact sRGB conversion & full 11-KHR extension round-trip */
-    uint32_t tex_idx = UINT32_MAX;
+    /* Helper-inline style: collect all top-level material objects from "materials":[...] */
+    typedef struct { const char *s; const char *e; } glb_slice_t;
+    glb_slice_t mat_slices[128];
+    uint32_t nmat_slices = 0u;
     const char *mats_s = strstr(jstr, "\"materials\"");
     if (mats_s && mats_s < jend) {
         const char *mat_end = find_json_array_end(mats_s, jend);
-        const char *m0 = strchr(mats_s, '{');
-        if (m0 && m0 < mat_end) {
-            int depth = 0;
-            const char *m0_end = mat_end;
-            for (const char *s = m0; s < mat_end; ++s) {
-                if (*s == '{') depth++;
-                else if (*s == '}') { if (--depth == 0) { m0_end = s + 1; break; } }
-            }
-            float bc[4] = { 1, 1, 1, 1 };
-            if (find_json_vec4(m0, m0_end, "baseColorFactor", bc)) {
-                for (int k = 0; k < 3; ++k) {
-                    double v = bobc_clamp((double)bc[k], 0.0, 1.0);
-                    double sv = (v <= 0.0031308) ? (12.92 * v) : (1.055 * pow(v, 1.0 / 2.4) - 0.055);
-                    m->mat.color[k] = (float)bobc_clamp(sv, 0.0, 1.0);
+        const char *p = strchr(mats_s, '[');
+        if (p && p < mat_end) {
+            p++;
+            while (p < mat_end && nmat_slices < 128u) {
+                const char *o = strchr(p, '{');
+                if (!o || o >= mat_end) break;
+                int depth = 0;
+                const char *oe = mat_end;
+                for (const char *s = o; s < mat_end; ++s) {
+                    if (*s == '{') depth++;
+                    else if (*s == '}') { if (--depth == 0) { oe = s + 1; break; } }
                 }
-                m->mat.color[3] = bc[3];
-                m->mat.is_set = true;
-            }
-            float mf = 0.0f, rf = 0.5f, cf = 0.0f, tf = 0.0f, iorf = 1.5f, af = 0.0f, ef = 1.0f;
-            if (find_json_f32(m0, m0_end, "metallicFactor", &mf)) { m->mat.metallic = mf; m->mat.is_set = true; }
-            if (find_json_f32(m0, m0_end, "roughnessFactor", &rf)) { m->mat.roughness = rf; m->mat.is_set = true; }
-            if (find_json_f32(m0, m0_end, "clearcoatFactor", &cf)) { m->mat.clearcoat = cf; m->mat.is_set = true; }
-            if (find_json_f32(m0, m0_end, "transmissionFactor", &tf)) { m->mat.transmission = tf; m->mat.is_set = true; }
-            if (find_json_f32(m0, m0_end, "ior", &iorf)) { m->mat.ior = iorf; m->mat.is_set = true; }
-            float thf = 0.0f, adf = 0.0f, irf = 0.0f, irior = 1.3f, irnm = 380.0f, dispf = 0.0f, spf = 1.0f;
-            if (find_json_f32(m0, m0_end, "thicknessFactor", &thf)) { m->mat.thickness = thf; m->mat.is_set = true; }
-            if (find_json_f32(m0, m0_end, "attenuationDistance", &adf)) { m->mat.atten_dist = adf; m->mat.is_set = true; }
-            float ac[3] = { 1, 1, 1 };
-            if (find_json_vec3(m0, m0_end, "attenuationColor", ac)) {
-                for (int k = 0; k < 3; ++k) {
-                    double v = bobc_clamp((double)ac[k], 0.0, 1.0);
-                    double sv = (v <= 0.0031308) ? (12.92 * v) : (1.055 * pow(v, 1.0 / 2.4) - 0.055);
-                    m->mat.atten_color[k] = (float)bobc_clamp(sv, 0.0, 1.0);
-                }
-                m->mat.is_set = true;
-            }
-            if (find_json_f32(m0, m0_end, "iridescenceFactor", &irf)) { m->mat.iridescence = irf; m->mat.is_set = true; }
-            if (find_json_f32(m0, m0_end, "iridescenceIor", &irior)) { m->mat.irid_ior = irior; m->mat.is_set = true; }
-            if (find_json_f32(m0, m0_end, "iridescenceThicknessMaximum", &irnm)) { m->mat.irid_thickness = irnm; m->mat.is_set = true; }
-            if (find_json_f32(m0, m0_end, "dispersion", &dispf)) { m->mat.dispersion = dispf; m->mat.is_set = true; }
-            if (find_json_f32(m0, m0_end, "specularFactor", &spf)) { m->mat.spec_factor = spf; m->mat.is_set = true; }
-            float spc[3] = { 1, 1, 1 };
-            if (find_json_vec3(m0, m0_end, "specularColorFactor", spc)) {
-                for (int k = 0; k < 3; ++k) {
-                    double v = bobc_clamp((double)spc[k], 0.0, 1.0);
-                    double sv = (v <= 0.0031308) ? (12.92 * v) : (1.055 * pow(v, 1.0 / 2.4) - 0.055);
-                    m->mat.spec_color[k] = (float)bobc_clamp(sv, 0.0, 1.0);
-                }
-                m->mat.is_set = true;
-            }
-            if (find_json_f32(m0, m0_end, "anisotropyStrength", &af)) { m->mat.aniso = af; m->mat.is_set = true; }
-            float sc[3] = { 0, 0, 0 };
-            if (find_json_vec3(m0, m0_end, "sheenColorFactor", sc)) {
-                float smax = sc[0] > sc[1] ? sc[0] : sc[1];
-                if (sc[2] > smax) smax = sc[2];
-                if (smax > 0.001f) { m->mat.sheen = smax; m->mat.is_set = true; }
-            }
-            float em[3] = { 0, 0, 0 };
-            if (find_json_vec3(m0, m0_end, "emissiveFactor", em)) {
-                float emax = em[0] > em[1] ? em[0] : em[1];
-                if (em[2] > emax) emax = em[2];
-                if (emax > 0.001f) {
-                    for (int k = 0; k < 3; ++k) {
-                        double v = bobc_clamp((double)em[k], 0.0, 1.0);
-                        double sv = (v <= 0.0031308) ? (12.92 * v) : (1.055 * pow(v, 1.0 / 2.4) - 0.055);
-                        m->mat.emissive[k] = (float)bobc_clamp(sv, 0.0, 1.0);
-                    }
-                    m->mat.emission = find_json_f32(m0, m0_end, "emissiveStrength", &ef) ? ef : 1.0f;
-                    m->mat.is_set = true;
-                }
-            }
-            const char *unlit_s = strstr(m0, "\"KHR_materials_unlit\"");
-            if (unlit_s && unlit_s < m0_end) {
-                m->mat.unlit = true;
-                m->mat.is_set = true;
-            }
-            const char *ktt = strstr(m0, "\"KHR_texture_transform\"");
-            if (ktt && ktt < m0_end) {
-                const char *kb = strchr(ktt + 23, '{');
-                const char *ke = kb ? strchr(kb, '}') : NULL;
-                if (kb && ke && ke < m0_end) {
-                    float off2[2] = { 0.0f, 0.0f }, sc2[2] = { 1.0f, 1.0f }, rotr = 0.0f;
-                    if (find_json_vec2(kb, ke, "offset", off2)) {
-                        m->mat.uv_offset[0] = off2[0]; m->mat.uv_offset[1] = off2[1];
-                    }
-                    if (find_json_vec2(kb, ke, "scale", sc2)) {
-                        m->mat.uv_scale[0] = sc2[0]; m->mat.uv_scale[1] = sc2[1];
-                    }
-                    if (find_json_f32(kb, ke, "rotation", &rotr)) {
-                        m->mat.uv_rot_deg = (float)((double)rotr * (180.0 / BOBC_PI));
-                    }
-                    m->mat.is_set = true;
-                }
-            }
-            const char *bct = strstr(m0, "\"baseColorTexture\"");
-            if (bct && bct < m0_end) {
-                find_json_u32(bct, m0_end, "index", &tex_idx);
+                mat_slices[nmat_slices].s = o;
+                mat_slices[nmat_slices].e = oe;
+                nmat_slices++;
+                p = oe;
             }
         }
     }
+
+    /* Decode a GLB material slice into a bobc_material_t (gamma-exact sRGB + full 15-extension round-trip) */
+    uint32_t tex_idx = UINT32_MAX;
+    #define BOBC_PARSE_GLB_MAT(MS_, ME_, DST_, TEX_OUT_) do { \
+        const char *_ms = (MS_), *_me = (ME_); \
+        bobc_material_t *_dm = (DST_); \
+        float _bc[4] = { 1, 1, 1, 1 }; \
+        if (find_json_vec4(_ms, _me, "baseColorFactor", _bc)) { \
+            for (int _k = 0; _k < 3; ++_k) { \
+                double _v = bobc_clamp((double)_bc[_k], 0.0, 1.0); \
+                double _sv = (_v <= 0.0031308) ? (12.92 * _v) : (1.055 * pow(_v, 1.0 / 2.4) - 0.055); \
+                _dm->color[_k] = (float)bobc_clamp(_sv, 0.0, 1.0); \
+            } \
+            _dm->color[3] = _bc[3]; \
+            _dm->is_set = true; \
+        } \
+        float _mf = 0.0f, _rf = 0.5f, _cf = 0.0f, _ccr = -1.0f, _tf = 0.0f, _iorf = 1.5f, _af = 0.0f, _arot = 0.0f, _ef = 1.0f; \
+        if (find_json_f32(_ms, _me, "metallicFactor", &_mf)) { _dm->metallic = _mf; _dm->is_set = true; } \
+        if (find_json_f32(_ms, _me, "roughnessFactor", &_rf)) { _dm->roughness = _rf; _dm->is_set = true; } \
+        if (find_json_f32(_ms, _me, "clearcoatFactor", &_cf)) { _dm->clearcoat = _cf; _dm->is_set = true; } \
+        if (find_json_f32(_ms, _me, "clearcoatRoughnessFactor", &_ccr)) { _dm->clearcoat_roughness = _ccr; _dm->is_set = true; } \
+        if (find_json_f32(_ms, _me, "transmissionFactor", &_tf)) { _dm->transmission = _tf; _dm->is_set = true; } \
+        if (find_json_f32(_ms, _me, "ior", &_iorf)) { _dm->ior = _iorf; _dm->is_set = true; } \
+        float _thf = 0.0f, _adf = 0.0f, _irf = 0.0f, _irior = 1.3f, _irnm = 380.0f, _dispf = 0.0f, _spf = 1.0f, _shr = -1.0f; \
+        if (find_json_f32(_ms, _me, "thicknessFactor", &_thf)) { _dm->thickness = _thf; _dm->is_set = true; } \
+        if (find_json_f32(_ms, _me, "attenuationDistance", &_adf)) { _dm->atten_dist = _adf; _dm->is_set = true; } \
+        float _ac[3] = { 1, 1, 1 }; \
+        if (find_json_vec3(_ms, _me, "attenuationColor", _ac)) { \
+            for (int _k = 0; _k < 3; ++_k) { \
+                double _v = bobc_clamp((double)_ac[_k], 0.0, 1.0); \
+                double _sv = (_v <= 0.0031308) ? (12.92 * _v) : (1.055 * pow(_v, 1.0 / 2.4) - 0.055); \
+                _dm->atten_color[_k] = (float)bobc_clamp(_sv, 0.0, 1.0); \
+            } \
+            _dm->is_set = true; \
+        } \
+        if (find_json_f32(_ms, _me, "iridescenceFactor", &_irf)) { _dm->iridescence = _irf; _dm->is_set = true; } \
+        if (find_json_f32(_ms, _me, "iridescenceIor", &_irior)) { _dm->irid_ior = _irior; _dm->is_set = true; } \
+        if (find_json_f32(_ms, _me, "iridescenceThicknessMaximum", &_irnm)) { _dm->irid_thickness = _irnm; _dm->is_set = true; } \
+        if (find_json_f32(_ms, _me, "dispersion", &_dispf)) { _dm->dispersion = _dispf; _dm->is_set = true; } \
+        if (find_json_f32(_ms, _me, "specularFactor", &_spf)) { _dm->spec_factor = _spf; _dm->is_set = true; } \
+        float _spc[3] = { 1, 1, 1 }; \
+        if (find_json_vec3(_ms, _me, "specularColorFactor", _spc)) { \
+            for (int _k = 0; _k < 3; ++_k) { \
+                double _v = bobc_clamp((double)_spc[_k], 0.0, 1.0); \
+                double _sv = (_v <= 0.0031308) ? (12.92 * _v) : (1.055 * pow(_v, 1.0 / 2.4) - 0.055); \
+                _dm->spec_color[_k] = (float)bobc_clamp(_sv, 0.0, 1.0); \
+            } \
+            _dm->is_set = true; \
+        } \
+        if (find_json_f32(_ms, _me, "anisotropyStrength", &_af)) { _dm->aniso = _af; _dm->is_set = true; } \
+        if (find_json_f32(_ms, _me, "anisotropyRotation", &_arot)) { _dm->aniso_rot_deg = (float)((double)_arot * (180.0 / BOBC_PI)); _dm->is_set = true; } \
+        float _sc[3] = { 0, 0, 0 }; \
+        if (find_json_vec3(_ms, _me, "sheenColorFactor", _sc)) { \
+            float _smax = _sc[0] > _sc[1] ? _sc[0] : _sc[1]; \
+            if (_sc[2] > _smax) _smax = _sc[2]; \
+            if (_smax > 0.001f) { \
+                _dm->sheen = _smax; \
+                for (int _k = 0; _k < 3; ++_k) { \
+                    double _v = bobc_clamp((double)_sc[_k] / (double)_smax, 0.0, 1.0); \
+                    double _sv = (_v <= 0.0031308) ? (12.92 * _v) : (1.055 * pow(_v, 1.0 / 2.4) - 0.055); \
+                    _dm->sheen_color[_k] = (float)bobc_clamp(_sv, 0.0, 1.0); \
+                } \
+                _dm->has_sheen_color = true; \
+                _dm->is_set = true; \
+            } \
+        } \
+        if (find_json_f32(_ms, _me, "sheenRoughnessFactor", &_shr)) { _dm->sheen_roughness = _shr; _dm->is_set = true; } \
+        float _em[3] = { 0, 0, 0 }; \
+        if (find_json_vec3(_ms, _me, "emissiveFactor", _em)) { \
+            float _emax = _em[0] > _em[1] ? _em[0] : _em[1]; \
+            if (_em[2] > _emax) _emax = _em[2]; \
+            if (_emax > 0.001f) { \
+                for (int _k = 0; _k < 3; ++_k) { \
+                    double _v = bobc_clamp((double)_em[_k], 0.0, 1.0); \
+                    double _sv = (_v <= 0.0031308) ? (12.92 * _v) : (1.055 * pow(_v, 1.0 / 2.4) - 0.055); \
+                    _dm->emissive[_k] = (float)bobc_clamp(_sv, 0.0, 1.0); \
+                } \
+                _dm->emission = find_json_f32(_ms, _me, "emissiveStrength", &_ef) ? _ef : 1.0f; \
+                _dm->is_set = true; \
+            } \
+        } \
+        const char *_unlit_s = strstr(_ms, "\"KHR_materials_unlit\""); \
+        if (_unlit_s && _unlit_s < _me) { _dm->unlit = true; _dm->is_set = true; } \
+        const char *_ktt = strstr(_ms, "\"KHR_texture_transform\""); \
+        if (_ktt && _ktt < _me) { \
+            const char *_kb = strchr(_ktt + 23, '{'); \
+            const char *_ke = _kb ? strchr(_kb, '}') : NULL; \
+            if (_kb && _ke && _ke < _me) { \
+                float _off2[2] = { 0.0f, 0.0f }, _sc2[2] = { 1.0f, 1.0f }, _rotr = 0.0f; \
+                if (find_json_vec2(_kb, _ke, "offset", _off2)) { _dm->uv_offset[0] = _off2[0]; _dm->uv_offset[1] = _off2[1]; } \
+                if (find_json_vec2(_kb, _ke, "scale", _sc2)) { _dm->uv_scale[0] = _sc2[0]; _dm->uv_scale[1] = _sc2[1]; } \
+                if (find_json_f32(_kb, _ke, "rotation", &_rotr)) { _dm->uv_rot_deg = (float)((double)_rotr * (180.0 / BOBC_PI)); } \
+                _dm->is_set = true; \
+            } \
+        } \
+        if ((TEX_OUT_) != NULL) { \
+            const char *_bct = strstr(_ms, "\"baseColorTexture\""); \
+            if (_bct && _bct < _me) find_json_u32(_bct, _me, "index", (TEX_OUT_)); \
+        } \
+    } while (0)
+
+    if (nmat_slices > 0u) {
+        BOBC_PARSE_GLB_MAT(mat_slices[0].s, mat_slices[0].e, &m->mat, &tex_idx);
+    }
+
+    /* Lossless KHR_materials_variants import: root variants[] + primitive mappings[] */
+    if (nmat_slices > 0u) {
+        char var_names[BOBC_MAX_MAT_VARIANTS][64];
+        uint32_t nvars = 0u;
+        /* Root "variants" array contains objects {"name":...}, whereas primitive mappings have "variants":[0,1] */
+        for (const char *scan = jstr; scan && scan < jend && nvars == 0u; ) {
+            const char *vs_s = strstr(scan, "\"variants\"");
+            if (!vs_s || vs_s >= jend) break;
+            const char *va_s = strchr(vs_s + 10, '[');
+            const char *va_e = va_s ? find_json_array_end(va_s, jend) : NULL;
+            if (va_s && va_e && va_e <= jend) {
+                const char *first_nonws = va_s + 1;
+                while (first_nonws < va_e && (*first_nonws == ' ' || *first_nonws == '\t' || *first_nonws == '\n' || *first_nonws == '\r')) first_nonws++;
+                if (first_nonws < va_e && *first_nonws == '{') {
+                    const char *vp = first_nonws;
+                    while (vp < va_e && nvars < BOBC_MAX_MAT_VARIANTS) {
+                        const char *vo = strchr(vp, '{');
+                        if (!vo || vo >= va_e) break;
+                        const char *ve = strchr(vo, '}');
+                        if (!ve || ve > va_e) break;
+                        const char *nk = strstr(vo, "\"name\"");
+                        if (nk && nk < ve) {
+                            const char *col = strchr(nk + 6, ':');
+                            const char *q1 = col ? strchr(col + 1, '"') : NULL;
+                            const char *q2 = q1 ? strchr(q1 + 1, '"') : NULL;
+                            if (q1 && q2 && q2 < ve) {
+                                size_t nl = (size_t)(q2 - (q1 + 1));
+                                if (nl >= 64u) nl = 63u;
+                                memcpy(var_names[nvars], q1 + 1, nl);
+                                var_names[nvars][nl] = '\0';
+                                nvars++;
+                            }
+                        }
+                        vp = ve + 1;
+                    }
+                    break;
+                }
+            }
+            scan = vs_s + 10;
+        }
+        const char *mp_s = (nvars > 0u) ? strstr(jstr, "\"mappings\"") : NULL;
+        if (mp_s && mp_s < jend) {
+            const char *ma_s = strchr(mp_s + 10, '[');
+            const char *ma_e = ma_s ? find_json_array_end(ma_s, jend) : NULL;
+            if (ma_s && ma_e && ma_e <= jend) {
+                const char *mp = ma_s + 1;
+                while (mp < ma_e && m->mat_variant_count < BOBC_MAX_MAT_VARIANTS) {
+                    const char *mo = strchr(mp, '{');
+                    if (!mo || mo >= ma_e) break;
+                    int depth = 0;
+                    const char *me = ma_e;
+                    for (const char *s = mo; s < ma_e; ++s) {
+                        if (*s == '{') depth++;
+                        else if (*s == '}') { if (--depth == 0) { me = s + 1; break; } }
+                    }
+                    uint32_t mat_i = UINT32_MAX;
+                    const char *mvar_s = strstr(mo, "\"variants\"");
+                    if (find_json_u32(mo, me, "material", &mat_i) && mat_i < nmat_slices && mvar_s && mvar_s < me) {
+                        const char *vb = strchr(mvar_s + 10, '[');
+                        const char *ve = vb ? strchr(vb, ']') : NULL;
+                        if (vb && ve && ve < me) {
+                            const char *np = vb + 1;
+                            while (np < ve && m->mat_variant_count < BOBC_MAX_MAT_VARIANTS) {
+                                while (np < ve && (*np == ' ' || *np == ',' || *np == '\t' || *np == '\n')) np++;
+                                if (np >= ve || *np < '0' || *np > '9') break;
+                                uint32_t vi = 0u;
+                                while (np < ve && *np >= '0' && *np <= '9') {
+                                    vi = vi * 10u + (uint32_t)(*np - '0');
+                                    np++;
+                                }
+                                if (vi < nvars) {
+                                    bool dup = false;
+                                    for (uint32_t k = 0; k < m->mat_variant_count; ++k) {
+                                        if (strcmp(m->mat_variants[k].name, var_names[vi]) == 0) { dup = true; break; }
+                                    }
+                                    if (!dup) {
+                                        bobc_mat_variant_t *nv = (bobc_mat_variant_t *)bobc_realloc(
+                                            ctx, m->mat_variants,
+                                            (size_t)m->mat_variant_count * sizeof(bobc_mat_variant_t),
+                                            (size_t)(m->mat_variant_count + 1u) * sizeof(bobc_mat_variant_t));
+                                        if (nv) {
+                                            m->mat_variants = nv;
+                                            bobc_mat_variant_t *dstv = &m->mat_variants[m->mat_variant_count++];
+                                            memset(dstv, 0, sizeof(*dstv));
+                                            snprintf(dstv->name, sizeof(dstv->name), "%s", var_names[vi]);
+                                            bobc_material_default(&dstv->mat);
+                                            BOBC_PARSE_GLB_MAT(mat_slices[mat_i].s, mat_slices[mat_i].e, &dstv->mat, (uint32_t *)NULL);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    mp = me;
+                }
+            }
+        }
+    }
+    #undef BOBC_PARSE_GLB_MAT
 
     /* Decode embedded GLB PNG/JPEG texture via images[] / textures[] */
     uint32_t img_idx = UINT32_MAX;

@@ -21,6 +21,11 @@ void bobc_material_default(bobc_material_t *m) {
     m->uv_offset[0] = 0.0f; m->uv_offset[1] = 0.0f;
     m->uv_scale[0] = 1.0f; m->uv_scale[1] = 1.0f;
     m->uv_rot_deg = 0.0f;
+    m->clearcoat_roughness = -1.0f;
+    m->sheen_roughness = -1.0f;
+    m->sheen_color[0] = 1.0f; m->sheen_color[1] = 1.0f; m->sheen_color[2] = 1.0f;
+    m->has_sheen_color = false;
+    m->aniso_rot_deg = 0.0f;
     m->scale = 1.0f;
     m->is_set = false;
 }

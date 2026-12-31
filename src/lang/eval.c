@@ -3155,8 +3155,16 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
             dm->uv_rot_deg = (float)val_as_num(kv, 0.0);
         }
         if ((kv = arg_kw(&eff, "clearcoat", NULL)))    dm->clearcoat = (float)val_as_num(kv, 0.0);
+        if ((kv = arg_kw(&eff, "clearcoat_roughness", "cc_roughness"))) dm->clearcoat_roughness = (float)bobc_clamp(val_as_num(kv, 0.05), 0.0, 1.0);
         if ((kv = arg_kw(&eff, "sheen", NULL)))        dm->sheen = (float)val_as_num(kv, 0.0);
+        if ((kv = arg_kw(&eff, "sheen_roughness", NULL))) dm->sheen_roughness = (float)bobc_clamp(val_as_num(kv, 0.45), 0.0, 1.0);
+        if (parse_color_val(arg_kw(&eff, "sheen_color", NULL), col4)) {
+            for (int k = 0; k < 3; ++k) dm->sheen_color[k] = col4[k];
+            dm->has_sheen_color = true;
+            if (dm->sheen <= 0.0f) dm->sheen = 1.0f;
+        }
         if ((kv = arg_kw(&eff, "aniso", "anisotropy"))) dm->aniso = (float)val_as_num(kv, 0.0);
+        if ((kv = arg_kw(&eff, "aniso_rot", "anisotropy_rotation"))) dm->aniso_rot_deg = (float)val_as_num(kv, 0.0);
         if ((kv = arg_kw(&eff, "wear", NULL)))         dm->wear = (float)val_as_num(kv, 0.0);
         if ((kv = arg_kw(&eff, "dirt", NULL)))         dm->dirt = (float)val_as_num(kv, 0.0);
         if ((kv = arg_kw(&eff, "grime", NULL)))        dm->grime = (float)val_as_num(kv, 0.0);

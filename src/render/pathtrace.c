@@ -716,7 +716,9 @@ static inline bobc_v3 eval_thin_film_rgb(double cos_i, double irid_ior, double t
 /* Energy-conserving Cook-Torrance GGX dual-lobe BRDF (isotropic/anisotropic metallic + clearcoat + sheen + thin-film iridescence) */
 static bobc_v3 eval_direct_brdf(
     bobc_v3 n, bobc_v3 v, bobc_v3 l, bobc_v3 albedo,
-    double metallic, double roughness, double clearcoat, double sheen, double aniso, bobc_v3 f0_diel,
+    double metallic, double roughness, double clearcoat, double cc_roughness,
+    double sheen, bobc_v3 sheen_col, double sheen_roughness,
+    double aniso, double aniso_rot_rad, bobc_v3 f0_diel,
     double iridescence, double irid_ior, double irid_nm)
 {
     double ndl = v3_dot(n, l);
@@ -730,14 +732,20 @@ static bobc_v3 eval_direct_brdf(
     if (a < 0.025) a = 0.025;
     double D;
     if (aniso > 0.02) {
-        /* Burley/GGX anisotropic microfacet distribution stretched along surface tangent */
+        /* Burley/GGX anisotropic microfacet distribution stretched along rotated surface tangent */
         double aspect = sqrt(1.0 - 0.85 * bobc_clamp(aniso, 0.0, 0.98));
         double ax = a / aspect;
         double ay = a * aspect;
         if (ax < 0.02) ax = 0.02;
         if (ay < 0.015) ay = 0.015;
-        bobc_v3 t = fabs(n.z) < 0.92 ? v3_norm(v3_cross(v3(0, 0, 1), n)) : v3_norm(v3_cross(v3(1, 0, 0), n));
-        bobc_v3 b = v3_cross(n, t);
+        bobc_v3 t0 = fabs(n.z) < 0.92 ? v3_norm(v3_cross(v3(0, 0, 1), n)) : v3_norm(v3_cross(v3(1, 0, 0), n));
+        bobc_v3 b0 = v3_cross(n, t0);
+        bobc_v3 t = t0, b = b0;
+        if (fabs(aniso_rot_rad) > 1e-4) {
+            double ca = cos(aniso_rot_rad), sa = sin(aniso_rot_rad);
+            t = v3_add(v3_mul(t0, ca), v3_mul(b0, sa));
+            b = v3_add(v3_mul(b0, ca), v3_mul(t0, -sa));
+        }
         double hdt = v3_dot(h, t) / ax;
         double hdb = v3_dot(h, b) / ay;
         double denom_a = hdt * hdt + hdb * hdb + ndh * ndh;
@@ -777,16 +785,19 @@ static bobc_v3 eval_direct_brdf(
                      (kd * (1.0 - F.z) * albedo.z + spec_s * F.z) * ndl);
 
     if (sheen > 0.01) {
-        double mv = 1.0 - ndv;
-        double mv4 = mv * mv * mv * mv;
-        double sh = sheen * mv4 * (1.0 / BOBC_PI) * ndl * 0.65;
-        out.x += sh * (0.65 + 0.35 * albedo.x);
-        out.y += sh * (0.65 + 0.35 * albedo.y);
-        out.z += sh * (0.65 + 0.35 * albedo.z);
+        double mv = bobc_clamp(1.0 - ndv, 0.0, 1.0);
+        double sr = bobc_clamp(sheen_roughness, 0.08, 1.0);
+        /* Low sheen_roughness produces tighter silk/velvet rim highlight; higher gives broader felt scatter */
+        double exp_s = 5.2 - 3.0 * sr;
+        double mv_pow = pow(mv, exp_s);
+        double sh = sheen * mv_pow * (1.0 / BOBC_PI) * ndl * (0.85 - 0.35 * sr);
+        out.x += sh * sheen_col.x;
+        out.y += sh * sheen_col.y;
+        out.z += sh * sheen_col.z;
     }
 
     if (clearcoat > 0.02) {
-        double rc = bobc_clamp(roughness * 0.25, 0.03, 0.20);
+        double rc = (cc_roughness >= 0.0) ? bobc_clamp(cc_roughness, 0.02, 0.85) : bobc_clamp(roughness * 0.25, 0.03, 0.20);
         double ac = rc * rc;
         if (ac < 0.008) ac = 0.008;
         double ac2 = ac * ac;
@@ -905,11 +916,13 @@ static bobc_v3 trace_ray(
         if (bounce == 0) *out_hit_any = true;
 
         bobc_v3 albedo;
-        double metallic = 0.0, roughness = 0.6, trans = 0.0, ior = 1.5, clearcoat = 0.0, sheen = 0.0, aniso = 0.0;
+        double metallic = 0.0, roughness = 0.6, trans = 0.0, ior = 1.5, clearcoat = 0.0, cc_rough = -1.0;
+        double sheen = 0.0, sheen_rough = 0.45, aniso = 0.0, aniso_rot_rad = 0.0;
         double vol_thick = 0.0, vol_adist = 0.0, irid = 0.0, irid_ior = 1.3, irid_nm = 380.0;
         double dispersion = 0.0, spec_fac = 1.0;
         bobc_v3 vol_acol = v3(1.0, 1.0, 1.0);
         bobc_v3 spec_col = v3(1.0, 1.0, 1.0);
+        bobc_v3 sheen_col = v3(1.0, 1.0, 1.0);
         if (hit_ground) {
             /* Seamless soft studio cyclorama backdrop floor */
             double r2 = p.x * p.x + p.y * p.y;
@@ -950,8 +963,18 @@ static bobc_v3 trace_ray(
                           pow(bobc_clamp((double)mat->spec_color[1], 0.0, 1.0), 2.2),
                           pow(bobc_clamp((double)mat->spec_color[2], 0.0, 1.0), 2.2));
             clearcoat = bobc_clamp(mat->clearcoat, 0.0, 1.0);
+            cc_rough = (mat->clearcoat_roughness >= 0.0f) ? (double)mat->clearcoat_roughness : -1.0;
             sheen = bobc_clamp(mat->sheen, 0.0, 1.0);
+            sheen_rough = (mat->sheen_roughness >= 0.0f) ? (double)mat->sheen_roughness : 0.45;
+            if (mat->has_sheen_color) {
+                sheen_col = v3(pow(bobc_clamp((double)mat->sheen_color[0], 0.0, 1.0), 2.2),
+                               pow(bobc_clamp((double)mat->sheen_color[1], 0.0, 1.0), 2.2),
+                               pow(bobc_clamp((double)mat->sheen_color[2], 0.0, 1.0), 2.2));
+            } else {
+                sheen_col = v3(0.65 + 0.35 * albedo.x, 0.65 + 0.35 * albedo.y, 0.65 + 0.35 * albedo.z);
+            }
             aniso = bobc_clamp(mat->aniso, 0.0, 0.98);
+            aniso_rot_rad = bobc_deg2rad((double)mat->aniso_rot_deg);
 
             /* Physical surface weathering: wear (scuffed bare metal), dirt (ground/upward dust), grime (oil/soot) */
             if (mat->wear > 0.01f) {
@@ -1040,8 +1063,9 @@ static bobc_v3 trace_ray(
                 if (!pt_shadow_occluded(scene, acc, v3_add(p, v3_mul(n, 2e-4)), key_dir, 1e15)) {
                     bobc_v3 brdf = eval_direct_brdf(n, view_dir, key_dir, nee_alb,
                                                     clear_glass ? 0.0 : metallic, roughness,
-                                                    clear_glass ? 0.0 : clearcoat,
-                                                    clear_glass ? 0.0 : sheen, aniso, f0_diel_rgb,
+                                                    clear_glass ? 0.0 : clearcoat, cc_rough,
+                                                    clear_glass ? 0.0 : sheen, sheen_col, sheen_rough,
+                                                    aniso, aniso_rot_rad, f0_diel_rgb,
                                                     irid, irid_ior, irid_nm);
                     double lstr = scene->world.has_sun ? (0.85 + 0.35 * scene->world.sun_strength) : 1.45;
                     double att = clear_glass ? (lstr * 0.65) : (lstr * (1.0 - trans * 0.8));
@@ -1083,8 +1107,9 @@ static bobc_v3 trace_ray(
                     if (!pt_shadow_occluded(scene, acc, v3_add(p, v3_mul(n, 2e-4)), ldir, ldist - 1e-3)) {
                         bobc_v3 brdf = eval_direct_brdf(n, view_dir, ldir, nee_alb,
                                                         clear_glass ? 0.0 : metallic, roughness,
-                                                        clear_glass ? 0.0 : clearcoat,
-                                                        clear_glass ? 0.0 : sheen, aniso, f0_diel_rgb,
+                                                        clear_glass ? 0.0 : clearcoat, cc_rough,
+                                                        clear_glass ? 0.0 : sheen, sheen_col, sheen_rough,
+                                                        aniso, aniso_rot_rad, f0_diel_rgb,
                                                         irid, irid_ior, irid_nm);
                         double att = l_weight * (clear_glass ? (atten * 0.55) : (atten * (1.0 - trans * 0.8)));
                         radiance.x += throughput.x * brdf.x * lt->color[0] * att;
@@ -1191,7 +1216,8 @@ static bobc_v3 trace_ray(
         } else if (coat_p > 0.02 && rng_f(rng) < coat_p) {
             bobc_v3 refl = v3_sub(rd, v3_mul(n, 2.0 * v3_dot(rd, n)));
             bobc_v3 fuzz = cosine_hemisphere(n, rng);
-            next_d = v3_norm(v3_lerp(refl, fuzz, 0.015));
+            double c_fuzz = (cc_rough >= 0.0) ? bobc_clamp(cc_rough * cc_rough * 0.5, 0.005, 0.35) : 0.015;
+            next_d = v3_norm(v3_lerp(refl, fuzz, c_fuzz));
             ro = v3_add(p, v3_mul(n, 2e-4));
         } else if (metallic > 0.05 && u_sel < metallic) {
             bobc_v3 refl = v3_sub(rd, v3_mul(n, 2.0 * v3_dot(rd, n)));

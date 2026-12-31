@@ -1678,6 +1678,120 @@ static void test_phase18_material_variants(void) {
     bobc_ctx_destroy(ctx);
 }
 
+static void test_phase19_fine_pbr_variants_roundtrip_and_usd(void) {
+    printf("Testing Phase 19: Fine PBR (cc_rough/sheen_color/aniso_rot), lossless KHR_materials_variants round-trip & hierarchical OpenUSD/USDZ...\n");
+    bobc_ctx_t *ctx = bobc_ctx_create(NULL, NULL);
+    assert(ctx != NULL);
+    bobc_doc_t *doc = bobc_doc_create(ctx);
+    assert(doc != NULL);
+
+    /* 1. Single-part GLB round-trip with fine PBR + 2 KHR_materials_variants */
+    const char *src_rt =
+        "velvet_shell = sphere(0.35, 24, 16) | move(0, 0, 0.35)\n"
+        "  | mat(color=(0.45, 0.04, 0.08), roughness=0.42, clearcoat=0.9, clearcoat_roughness=0.07,\n"
+        "        sheen=0.88, sheen_color=(0.95, 0.72, 0.25), sheen_roughness=0.28, aniso=0.72, aniso_rot=45)\n"
+        "  | mat_variant(\"Imperial Gold\", color=(0.82, 0.64, 0.22), metallic=0.92, roughness=0.18, clearcoat=0.5, clearcoat_roughness=0.04)\n"
+        "  | mat_variant(\"Jade Lacquer\", color=(0.05, 0.42, 0.28), roughness=0.12, clearcoat=1.0, clearcoat_roughness=0.02)\n";
+    assert(bobc_doc_set_source(doc, src_rt, strlen(src_rt)) == BOBC_OK);
+    bobc_eval_opts_t ev = bobc_eval_opts_default();
+    assert(bobc_doc_eval(doc, &ev, NULL) == BOBC_OK);
+    const bobc_scene_t *scene = bobc_doc_scene(doc);
+    assert(scene != NULL && bobc_scene_part_count(scene) == 1);
+
+    mem_sink_t glb = {0};
+    bobc_writer_t gw = { &glb, mem_write_fn, 0, 0 };
+    bobc_export_opts_t eo = bobc_export_opts_default();
+    eo.format = BOBC_FMT_GLB;
+    eo.scene_all = true;
+    assert(bobc_scene_export(ctx, scene, &eo, &gw) == BOBC_OK);
+
+    /* Inspect GLB JSON for fine PBR values */
+    uint32_t jlen = bobc_read_le32(glb.buf + 12);
+    char *jcopy = (char *)malloc((size_t)jlen + 1);
+    assert(jcopy != NULL);
+    memcpy(jcopy, glb.buf + 20, jlen);
+    jcopy[jlen] = '\0';
+    assert(strstr(jcopy, "\"clearcoatRoughnessFactor\":0.07") != NULL);
+    assert(strstr(jcopy, "\"sheenRoughnessFactor\":0.28") != NULL);
+    assert(strstr(jcopy, "\"anisotropyRotation\":0.785398") != NULL);
+    free(jcopy);
+
+    /* Lossless import_glb() round-trip must recover fine PBR AND both KHR_materials_variants! */
+    bobc_mesh_t *imp = NULL;
+    assert(bobc_import_mesh_bytes(ctx, glb.buf, glb.len, BOBC_FMT_GLB, &imp) == BOBC_OK && imp != NULL);
+    assert(fabs((double)imp->mat.clearcoat_roughness - 0.07) < 0.005);
+    assert(fabs((double)imp->mat.sheen_roughness - 0.28) < 0.005);
+    assert(imp->mat.has_sheen_color);
+    assert(fabs((double)imp->mat.aniso_rot_deg - 45.0) < 0.25);
+    assert(imp->mat_variant_count == 2u);
+    assert(strcmp(imp->mat_variants[0].name, "Imperial Gold") == 0);
+    assert(strcmp(imp->mat_variants[1].name, "Jade Lacquer") == 0);
+    assert(imp->mat_variants[0].mat.metallic > 0.85f);
+    assert(fabs((double)imp->mat_variants[0].mat.clearcoat_roughness - 0.04) < 0.005);
+    assert(imp->mat_variants[1].mat.color[1] > imp->mat_variants[1].mat.color[0] * 2.0f);
+    bobc_mesh_release(imp);
+    free(glb.buf);
+
+    /* 2. Full hierarchical OpenUSD (.usda) & 64-byte-aligned (.usdz) scene export */
+    const char *src_usd =
+        "base = box(0.8, 0.8, 0.2) | align_z0(0) | pivot(\"base\") | mat(color=(0.3, 0.12, 0.08), roughness=0.25, clearcoat=0.9, clearcoat_roughness=0.04)\n"
+        "  | mat_variant(\"Vermilion\", color=(0.72, 0.08, 0.06), clearcoat=1.0, clearcoat_roughness=0.02)\n"
+        "  | mat_variant(\"Obsidian\", color=(0.05, 0.05, 0.06), clearcoat=1.0, clearcoat_roughness=0.03)\n"
+        "arm = cyl(0.08, 0.5, 16) | move(0, 0, 0.45) | pivot((0, 0, 0.2)) | parent(\"base\") | mat(\"brass\")\n"
+        "stud = sphere(0.025, 10, 8) | mat(\"gold\") | gpu_instances([((-0.3, 0, 0.22), (0,0,0), 1.0), ((0.3, 0, 0.22), (0,0,0), 1.0)])\n"
+        "anim_track(\"arm\", clip=\"sway\", rot=[(0.0, (0, 0, 0)), (1.0, (0, 25, 0)), (2.0, (0, 0, 0))])\n"
+        "light(\"point\", at=(1.5, -1.5, 2.0), power=40)\n"
+        "camera(at=(1.8, -1.8, 1.2), look=(0, 0, 0.35), fov=38, name=\"studio_camera\")\n"
+        "add_camera(at=(0.6, -0.6, 0.5), look=(0, 0, 0.3), fov=32, name=\"macro_cam\")\n";
+    assert(bobc_doc_set_source(doc, src_usd, strlen(src_usd)) == BOBC_OK);
+    assert(bobc_doc_eval(doc, &ev, NULL) == BOBC_OK);
+    scene = bobc_doc_scene(doc);
+
+    mem_sink_t usda = {0};
+    bobc_writer_t uw = { &usda, mem_write_fn, 0, 0 };
+    eo.format = BOBC_FMT_USDA;
+    assert(bobc_scene_export(ctx, scene, &eo, &uw) == BOBC_OK);
+    char *ucopy = (char *)malloc(usda.len + 1);
+    assert(ucopy != NULL);
+    memcpy(ucopy, usda.buf, usda.len);
+    ucopy[usda.len] = '\0';
+
+    assert(strstr(ucopy, "#usda 1.0") != NULL);
+    assert(strstr(ucopy, "defaultPrim = \"World\"") != NULL);
+    assert(strstr(ucopy, "def Scope \"Materials\"") != NULL);
+    assert(strstr(ucopy, "UsdPreviewSurface") != NULL);
+    assert(strstr(ucopy, "float inputs:clearcoatRoughness = 0.04") != NULL);
+    assert(strstr(ucopy, "def Xform \"base\"") != NULL);
+    assert(strstr(ucopy, "def Xform \"arm\"") != NULL);
+    assert(strstr(ucopy, "xformOp:orient.timeSamples") != NULL);
+    assert(strstr(ucopy, "def PointInstancer \"stud_Instancer\"") != NULL);
+    assert(strstr(ucopy, "def Camera \"studio_camera\"") != NULL);
+    assert(strstr(ucopy, "def Camera \"macro_cam\"") != NULL);
+    assert(strstr(ucopy, "def SphereLight \"light_0\"") != NULL);
+    assert(strstr(ucopy, "variantSet \"livery\"") != NULL);
+    assert(strstr(ucopy, "\"Vermilion\"") != NULL);
+    assert(strstr(ucopy, "\"Obsidian\"") != NULL);
+    free(ucopy);
+    free(usda.buf);
+
+    /* Export .usdz and verify Apple/Pixar 64-byte payload alignment! */
+    mem_sink_t usdz = {0};
+    bobc_writer_t zw = { &usdz, mem_write_fn, 0, 0 };
+    eo.format = BOBC_FMT_USDZ;
+    assert(bobc_scene_export(ctx, scene, &eo, &zw) == BOBC_OK);
+    assert(usdz.len > 128u);
+    assert(bobc_read_le32(usdz.buf) == 0x04034B50u); /* ZIP Local File Header */
+    uint16_t z_nlen = bobc_read_le16(usdz.buf + 26);
+    uint16_t z_xlen = bobc_read_le16(usdz.buf + 28);
+    uint32_t data_off = 30u + (uint32_t)z_nlen + (uint32_t)z_xlen;
+    assert((data_off & 63u) == 0u); /* Exact 64-byte USDZ alignment! */
+    assert(memcmp(usdz.buf + data_off, "#usda 1.0", 9) == 0);
+    free(usdz.buf);
+
+    bobc_doc_destroy(doc);
+    bobc_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_first_milestone_and_error_recovery();
     test_kernel_closed_and_glb_bounds();
@@ -1703,6 +1817,7 @@ int main(void) {
     test_phase16_unlit_uv_transform_and_morph_roundtrip();
     test_phase17_cubicspline_step_and_multicamera();
     test_phase18_material_variants();
+    test_phase19_fine_pbr_variants_roundtrip_and_usd();
     printf("ALL UNIT TESTS PASSED!\n");
     return 0;
 }

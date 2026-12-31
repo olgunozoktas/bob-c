@@ -28,14 +28,27 @@ typedef struct {
     uint32_t crc;
 } zip_entry_t;
 
-/* Pure C23 uncompressed ZIP writer (for 3MF & USDZ containers!) */
-static bobc_status_t write_stored_zip(bobc_writer_t *w, zip_entry_t *entries, uint32_t count) {
+/* Pure C23 uncompressed ZIP writer (3MF & 64-byte-aligned Apple/Pixar USDZ containers!) */
+static bobc_status_t write_stored_zip_ex(bobc_writer_t *w, zip_entry_t *entries, uint32_t count, bool align64) {
     uint64_t start_off = w->bytes_written;
     bobc_status_t st;
     for (uint32_t i = 0; i < count; ++i) {
         entries[i].local_off = (uint32_t)(w->bytes_written - start_off);
         entries[i].crc = zip_crc32(entries[i].data, entries[i].len);
         uint16_t nlen = (uint16_t)strlen(entries[i].name);
+        uint16_t xlen = 0u;
+        uint8_t extra[68] = {0};
+        if (align64) {
+            uint64_t data_off = (w->bytes_written - start_off) + 30u + (uint64_t)nlen;
+            uint32_t rem = (uint32_t)(data_off & 63u);
+            if (rem != 0u) {
+                uint32_t pad = 64u - rem;
+                if (pad < 4u) pad += 64u;
+                xlen = (uint16_t)pad;
+                bobc_write_le16(extra + 0, 0x1986u); /* Official Pixar USDZ alignment extra field ID */
+                bobc_write_le16(extra + 2, (uint16_t)(pad - 4u));
+            }
+        }
         uint8_t lfh[30] = {0};
         bobc_write_le32(lfh + 0,  0x04034B50u);
         bobc_write_le16(lfh + 4,  20u);
@@ -43,8 +56,10 @@ static bobc_status_t write_stored_zip(bobc_writer_t *w, zip_entry_t *entries, ui
         bobc_write_le32(lfh + 18, (uint32_t)entries[i].len);
         bobc_write_le32(lfh + 22, (uint32_t)entries[i].len);
         bobc_write_le16(lfh + 26, nlen);
+        bobc_write_le16(lfh + 28, xlen);
         if ((st = bobc_writer_write_all(w, lfh, 30)) != BOBC_OK) return st;
         if ((st = bobc_writer_write_all(w, (const uint8_t *)entries[i].name, nlen)) != BOBC_OK) return st;
+        if (xlen > 0u && (st = bobc_writer_write_all(w, extra, xlen)) != BOBC_OK) return st;
         if ((st = bobc_writer_write_all(w, entries[i].data, entries[i].len)) != BOBC_OK) return st;
     }
     uint32_t cd_off = (uint32_t)(w->bytes_written - start_off);
@@ -70,6 +85,10 @@ static bobc_status_t write_stored_zip(bobc_writer_t *w, zip_entry_t *entries, ui
     bobc_write_le32(eocd + 12, cd_sz);
     bobc_write_le32(eocd + 16, cd_off);
     return bobc_writer_write_all(w, eocd, 22);
+}
+
+static bobc_status_t write_stored_zip(bobc_writer_t *w, zip_entry_t *entries, uint32_t count) {
+    return write_stored_zip_ex(w, entries, count, false);
 }
 
 static void get_part_range(const bobc_scene_t *scene, const bobc_export_opts_t *opts, size_t *s, size_t *e) {
@@ -659,7 +678,9 @@ static int32_t glb_emit_material_json(
         bool ext_sep = false;
         ok = bobc_buf_append(mc->mats_json, ",\"extensions\":{", 15);
         if (ok && has_cc) {
-            float cc_r = (float)bobc_clamp(mat->roughness * 0.25f, 0.03, 0.25);
+            float cc_r = (mat->clearcoat_roughness >= 0.0f)
+                ? (float)bobc_clamp((double)mat->clearcoat_roughness, 0.0, 1.0)
+                : (float)bobc_clamp(mat->roughness * 0.25f, 0.03, 0.25);
             snprintf(tmp, sizeof(tmp), "\"KHR_materials_clearcoat\":{\"clearcoatFactor\":%.4g,\"clearcoatRoughnessFactor\":%.4g}",
                      (double)bobc_clamp(mat->clearcoat, 0.0, 1.0), (double)cc_r);
             ok = bobc_buf_append(mc->mats_json, tmp, strlen(tmp));
@@ -720,18 +741,27 @@ static int32_t glb_emit_material_json(
             ext_sep = true;
         }
         if (ok && has_aniso) {
-            snprintf(tmp, sizeof(tmp), "%s\"KHR_materials_anisotropy\":{\"anisotropyStrength\":%.4g,\"anisotropyRotation\":0}",
-                     ext_sep ? "," : "", (double)bobc_clamp(mat->aniso, 0.0, 1.0));
+            double arot_rad = bobc_deg2rad((double)mat->aniso_rot_deg);
+            snprintf(tmp, sizeof(tmp), "%s\"KHR_materials_anisotropy\":{\"anisotropyStrength\":%.4g,\"anisotropyRotation\":%.6g}",
+                     ext_sep ? "," : "", (double)bobc_clamp(mat->aniso, 0.0, 1.0), arot_rad);
             ok = bobc_buf_append(mc->mats_json, tmp, strlen(tmp));
             ext_sep = true;
         }
         if (ok && has_sheen) {
             double s = bobc_clamp((double)mat->sheen, 0.0, 1.0);
-            double sr = bobc_clamp((0.55 + 0.45 * (double)r) * s, 0.0, 1.0);
-            double sg = bobc_clamp((0.55 + 0.45 * (double)g) * s, 0.0, 1.0);
-            double sb = bobc_clamp((0.55 + 0.45 * (double)b) * s, 0.0, 1.0);
-            snprintf(tmp, sizeof(tmp), "%s\"KHR_materials_sheen\":{\"sheenColorFactor\":[%.4g,%.4g,%.4g],\"sheenRoughnessFactor\":0.45}",
-                     ext_sep ? "," : "", sr, sg, sb);
+            double sr, sg, sb;
+            if (mat->has_sheen_color) {
+                sr = bobc_clamp((double)srgb_to_lin(mat->sheen_color[0]) * s, 0.0, 1.0);
+                sg = bobc_clamp((double)srgb_to_lin(mat->sheen_color[1]) * s, 0.0, 1.0);
+                sb = bobc_clamp((double)srgb_to_lin(mat->sheen_color[2]) * s, 0.0, 1.0);
+            } else {
+                sr = bobc_clamp((0.55 + 0.45 * (double)r) * s, 0.0, 1.0);
+                sg = bobc_clamp((0.55 + 0.45 * (double)g) * s, 0.0, 1.0);
+                sb = bobc_clamp((0.55 + 0.45 * (double)b) * s, 0.0, 1.0);
+            }
+            double shr = (mat->sheen_roughness >= 0.0f) ? bobc_clamp((double)mat->sheen_roughness, 0.0, 1.0) : 0.45;
+            snprintf(tmp, sizeof(tmp), "%s\"KHR_materials_sheen\":{\"sheenColorFactor\":[%.4g,%.4g,%.4g],\"sheenRoughnessFactor\":%.4g}",
+                     ext_sep ? "," : "", sr, sg, sb, shr);
             ok = bobc_buf_append(mc->mats_json, tmp, strlen(tmp));
             ext_sep = true;
         }
@@ -2562,41 +2592,624 @@ static bobc_status_t export_step(const bobc_scene_t *scene, const bobc_export_op
     return w_str(w, "ENDSEC;\nEND-ISO-10303-21;\n");
 }
 
+static void usd_sanitize_id(const char *src, char *dst, size_t cap) {
+    if (cap < 2u) return;
+    size_t o = 0u;
+    if (!src || !src[0] || (src[0] >= '0' && src[0] <= '9')) dst[o++] = '_';
+    for (const char *p = src ? src : ""; *p && o + 1u < cap; ++p) {
+        char c = *p;
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_') dst[o++] = c;
+        else dst[o++] = '_';
+    }
+    if (o == 0u) dst[o++] = '_';
+    dst[o] = '\0';
+}
+
+static void usd_append_str(bobc_buf_t *b, const char *s) {
+    if (s && s[0]) bobc_buf_append(b, s, strlen(s));
+}
+
+static void usd_emit_preview_surface(bobc_buf_t *txt, const char *mat_id, const bobc_material_t *mat) {
+    char buf[512];
+    float r = srgb_to_lin(mat->color[0]);
+    float g = srgb_to_lin(mat->color[1]);
+    float b = srgb_to_lin(mat->color[2]);
+    float alpha = mat->color[3];
+    float opacity = alpha;
+    if (mat->transmission > 0.05f) {
+        double op = (double)alpha * (1.0 - 0.85 * (double)bobc_clamp(mat->transmission, 0.0, 1.0));
+        opacity = (float)bobc_clamp(op, 0.08, 1.0);
+    }
+    snprintf(buf, sizeof(buf),
+        "        def Material \"%s\"\n"
+        "        {\n"
+        "            token outputs:surface.connect = </World/Materials/%s/PreviewSurface.outputs:surface>\n"
+        "            def Shader \"PreviewSurface\"\n"
+        "            {\n"
+        "                uniform token info:id = \"UsdPreviewSurface\"\n"
+        "                color3f inputs:diffuseColor = (%.5g, %.5g, %.5g)\n"
+        "                float inputs:metallic = %.4g\n"
+        "                float inputs:roughness = %.4g\n"
+        "                float inputs:ior = %.4g\n"
+        "                float inputs:opacity = %.4g\n",
+        mat_id, mat_id,
+        (double)r, (double)g, (double)b,
+        (double)bobc_clamp(mat->metallic, 0.0, 1.0),
+        (double)bobc_clamp(mat->roughness, 0.02, 1.0),
+        (double)(mat->ior > 1.0f ? mat->ior : 1.5f),
+        (double)bobc_clamp(opacity, 0.0, 1.0));
+    usd_append_str(txt, buf);
+    if (mat->clearcoat > 0.01f) {
+        float ccr = (mat->clearcoat_roughness >= 0.0f)
+            ? (float)bobc_clamp((double)mat->clearcoat_roughness, 0.0, 1.0)
+            : (float)bobc_clamp((double)mat->roughness * 0.25, 0.03, 0.25);
+        snprintf(buf, sizeof(buf),
+            "                float inputs:clearcoat = %.4g\n"
+            "                float inputs:clearcoatRoughness = %.4g\n",
+            (double)bobc_clamp(mat->clearcoat, 0.0, 1.0), (double)ccr);
+        usd_append_str(txt, buf);
+    }
+    if (mat->emission > 0.001f) {
+        double er = (double)srgb_to_lin(mat->emissive[0]) * (double)mat->emission;
+        double eg = (double)srgb_to_lin(mat->emissive[1]) * (double)mat->emission;
+        double eb = (double)srgb_to_lin(mat->emissive[2]) * (double)mat->emission;
+        snprintf(buf, sizeof(buf),
+            "                color3f inputs:emissiveColor = (%.5g, %.5g, %.5g)\n",
+            er, eg, eb);
+        usd_append_str(txt, buf);
+    }
+    usd_append_str(txt,
+        "                token outputs:surface\n"
+        "            }\n"
+        "        }\n");
+}
+
+static void usd_indent(bobc_buf_t *txt, int depth) {
+    for (int i = 0; i < depth; ++i) bobc_buf_append(txt, "    ", 4);
+}
+
+typedef struct {
+    char id[80];
+    char path[320];
+    int32_t parent;
+    double piv[3]; /* Z-up model units */
+} usd_node_t;
+
+static void usd_emit_part_rec(
+    bobc_ctx_t *ctx, const bobc_scene_t *scene, const usd_node_t *nodes,
+    size_t sp, size_t ep, size_t idx, double to_m, double fps,
+    bobc_buf_t *txt, int depth)
+{
+    const bobc_scene_part_t *pt = &scene->parts[idx];
+    const bobc_mesh_t *m = pt->mesh;
+    const usd_node_t *nd = &nodes[idx];
+    char buf[512];
+
+    /* Compute local pivot relative to parent pivot, Z-up -> USD Y-up */
+    double par_piv[3] = {0.0, 0.0, 0.0};
+    if (nd->parent >= 0) {
+        par_piv[0] = nodes[nd->parent].piv[0];
+        par_piv[1] = nodes[nd->parent].piv[1];
+        par_piv[2] = nodes[nd->parent].piv[2];
+    }
+    double tx = (nd->piv[0] - par_piv[0]) * to_m;
+    double ty = (nd->piv[2] - par_piv[2]) * to_m;
+    double tz = -(nd->piv[1] - par_piv[1]) * to_m;
+    double nrot[3] = {
+        m ? m->node_rot_deg[0] : 0.0,
+        m ? m->node_rot_deg[1] : 0.0,
+        m ? m->node_rot_deg[2] : 0.0
+    };
+    float q_rest[4];
+    glb_euler_zup_to_quat(nrot[0], nrot[1], nrot[2], q_rest);
+
+    /* Find animation tracks targeting this part (first clip) */
+    const bobc_anim_track_t *ch_pos = NULL, *ch_rot = NULL, *ch_scl = NULL;
+    if (scene->anim_track_count > 0u && scene->anim_tracks) {
+        const char *clip0 = scene->anim_tracks[0].clip;
+        for (size_t ci = 0; ci < scene->anim_track_count; ++ci) {
+            const bobc_anim_track_t *tr = &scene->anim_tracks[ci];
+            if (strcmp(tr->clip, clip0) != 0) continue;
+            if (strcmp(tr->target, pt->name) == 0 && tr->count > 0u && tr->vals && tr->times) {
+                if (tr->path == BOBC_ANIM_PATH_TRANSLATION) ch_pos = tr;
+                else if (tr->path == BOBC_ANIM_PATH_ROTATION) ch_rot = tr;
+                else if (tr->path == BOBC_ANIM_PATH_SCALE) ch_scl = tr;
+            }
+        }
+    }
+
+    usd_indent(txt, depth);
+    snprintf(buf, sizeof(buf), "def Xform \"%s\"\n", nd->id);
+    usd_append_str(txt, buf);
+    usd_indent(txt, depth); usd_append_str(txt, "{\n");
+
+    /* Emit transform ops (static + optional timeSamples) */
+    bool has_t = (fabs(tx) > 1e-7 || fabs(ty) > 1e-7 || fabs(tz) > 1e-7 || ch_pos != NULL);
+    bool has_r = (fabs(nrot[0]) > 1e-6 || fabs(nrot[1]) > 1e-6 || fabs(nrot[2]) > 1e-6 || ch_rot != NULL);
+    bool has_s = (ch_scl != NULL);
+    if (has_t) {
+        usd_indent(txt, depth + 1);
+        snprintf(buf, sizeof(buf), "double3 xformOp:translate = (%.7g, %.7g, %.7g)\n", tx, ty, tz);
+        usd_append_str(txt, buf);
+        if (ch_pos) {
+            usd_indent(txt, depth + 1);
+            usd_append_str(txt, "double3 xformOp:translate.timeSamples = {\n");
+            for (uint32_t k = 0; k < ch_pos->count; ++k) {
+                double f = (double)ch_pos->times[k] * fps;
+                double kx = tx + ch_pos->vals[k*3u+0u] * to_m;
+                double ky = ty + ch_pos->vals[k*3u+2u] * to_m;
+                double kz = tz - ch_pos->vals[k*3u+1u] * to_m;
+                usd_indent(txt, depth + 2);
+                snprintf(buf, sizeof(buf), "%.4g: (%.7g, %.7g, %.7g)%s\n", f, kx, ky, kz, (k + 1u < ch_pos->count) ? "," : "");
+                usd_append_str(txt, buf);
+            }
+            usd_indent(txt, depth + 1); usd_append_str(txt, "}\n");
+        }
+    }
+    if (has_r) {
+        usd_indent(txt, depth + 1);
+        snprintf(buf, sizeof(buf), "quatf xformOp:orient = (%.6g, %.6g, %.6g, %.6g)\n",
+                 (double)q_rest[3], (double)q_rest[0], (double)q_rest[1], (double)q_rest[2]);
+        usd_append_str(txt, buf);
+        if (ch_rot) {
+            usd_indent(txt, depth + 1);
+            usd_append_str(txt, "quatf xformOp:orient.timeSamples = {\n");
+            for (uint32_t k = 0; k < ch_rot->count; ++k) {
+                double f = (double)ch_rot->times[k] * fps;
+                float qk[4];
+                glb_euler_zup_to_quat(
+                    nrot[0] + ch_rot->vals[k*3u+0u],
+                    nrot[1] + ch_rot->vals[k*3u+1u],
+                    nrot[2] + ch_rot->vals[k*3u+2u], qk);
+                usd_indent(txt, depth + 2);
+                snprintf(buf, sizeof(buf), "%.4g: (%.6g, %.6g, %.6g, %.6g)%s\n",
+                         f, (double)qk[3], (double)qk[0], (double)qk[1], (double)qk[2],
+                         (k + 1u < ch_rot->count) ? "," : "");
+                usd_append_str(txt, buf);
+            }
+            usd_indent(txt, depth + 1); usd_append_str(txt, "}\n");
+        }
+    }
+    if (has_s) {
+        usd_indent(txt, depth + 1);
+        usd_append_str(txt, "float3 xformOp:scale = (1, 1, 1)\n");
+        usd_indent(txt, depth + 1);
+        usd_append_str(txt, "float3 xformOp:scale.timeSamples = {\n");
+        for (uint32_t k = 0; k < ch_scl->count; ++k) {
+            double f = (double)ch_scl->times[k] * fps;
+            usd_indent(txt, depth + 2);
+            snprintf(buf, sizeof(buf), "%.4g: (%.6g, %.6g, %.6g)%s\n",
+                     f, ch_scl->vals[k*3u+0u], ch_scl->vals[k*3u+2u], ch_scl->vals[k*3u+1u],
+                     (k + 1u < ch_scl->count) ? "," : "");
+            usd_append_str(txt, buf);
+        }
+        usd_indent(txt, depth + 1); usd_append_str(txt, "}\n");
+    }
+    if (has_t || has_r || has_s) {
+        usd_indent(txt, depth + 1);
+        usd_append_str(txt, "uniform token[] xformOpOrder = [");
+        bool sep = false;
+        if (has_t) { usd_append_str(txt, "\"xformOp:translate\""); sep = true; }
+        if (has_r) { if (sep) usd_append_str(txt, ", "); usd_append_str(txt, "\"xformOp:orient\""); sep = true; }
+        if (has_s) { if (sep) usd_append_str(txt, ", "); usd_append_str(txt, "\"xformOp:scale\""); }
+        usd_append_str(txt, "]\n");
+    }
+
+    if (m && m->tri_count > 0u) {
+        bool is_inst = (m->instance_count > 0u && m->instances != NULL);
+        int md = is_inst ? (depth + 2) : (depth + 1);
+        if (is_inst) {
+            usd_indent(txt, depth + 1);
+            snprintf(buf, sizeof(buf), "def PointInstancer \"%s_Instancer\"\n", nd->id);
+            usd_append_str(txt, buf);
+            usd_indent(txt, depth + 1); usd_append_str(txt, "{\n");
+            usd_indent(txt, depth + 2);
+            snprintf(buf, sizeof(buf), "rel prototypes = [<%s/%s_Instancer/Proto>]\n", nd->path, nd->id);
+            usd_append_str(txt, buf);
+            usd_indent(txt, depth + 2); usd_append_str(txt, "int[] protoIndices = [");
+            for (uint32_t k = 0; k < m->instance_count; ++k) {
+                snprintf(buf, sizeof(buf), "%s0", k ? "," : "");
+                usd_append_str(txt, buf);
+            }
+            usd_append_str(txt, "]\n");
+            usd_indent(txt, depth + 2); usd_append_str(txt, "point3f[] positions = [");
+            for (uint32_t k = 0; k < m->instance_count; ++k) {
+                snprintf(buf, sizeof(buf), "%s(%.7g,%.7g,%.7g)", k ? "," : "",
+                         (double)m->instances[k].pos[0] * to_m,
+                         (double)m->instances[k].pos[2] * to_m,
+                         -(double)m->instances[k].pos[1] * to_m);
+                usd_append_str(txt, buf);
+            }
+            usd_append_str(txt, "]\n");
+            usd_indent(txt, depth + 2); usd_append_str(txt, "quath[] orientations = [");
+            for (uint32_t k = 0; k < m->instance_count; ++k) {
+                float qi[4];
+                glb_euler_zup_to_quat(m->instances[k].rot_deg[0], m->instances[k].rot_deg[1], m->instances[k].rot_deg[2], qi);
+                snprintf(buf, sizeof(buf), "%s(%.5g,%.5g,%.5g,%.5g)", k ? "," : "",
+                         (double)qi[3], (double)qi[0], (double)qi[1], (double)qi[2]);
+                usd_append_str(txt, buf);
+            }
+            usd_append_str(txt, "]\n");
+            usd_indent(txt, depth + 2); usd_append_str(txt, "float3[] scales = [");
+            for (uint32_t k = 0; k < m->instance_count; ++k) {
+                snprintf(buf, sizeof(buf), "%s(%.5g,%.5g,%.5g)", k ? "," : "",
+                         (double)m->instances[k].scale[0],
+                         (double)m->instances[k].scale[2],
+                         (double)m->instances[k].scale[1]);
+                usd_append_str(txt, buf);
+            }
+            usd_append_str(txt, "]\n");
+        }
+
+        const char *mesh_name = is_inst ? "Proto" : "Geom";
+        usd_indent(txt, md);
+        snprintf(buf, sizeof(buf), "def Mesh \"%s\" (prepend apiSchemas = [\"MaterialBindingAPI\"])\n", mesh_name);
+        usd_append_str(txt, buf);
+        usd_indent(txt, md); usd_append_str(txt, "{\n");
+        usd_indent(txt, md + 1);
+        snprintf(buf, sizeof(buf), "rel material:binding = </World/Materials/mat_%s>\n", nd->id);
+        usd_append_str(txt, buf);
+        usd_indent(txt, md + 1); usd_append_str(txt, "uniform token subdivisionScheme = \"none\"\n");
+
+        usd_indent(txt, md + 1); usd_append_str(txt, "int[] faceVertexCounts = [");
+        for (uint32_t t = 0; t < m->tri_count; ++t) {
+            usd_append_str(txt, t ? ",3" : "3");
+        }
+        usd_append_str(txt, "]\n");
+
+        usd_indent(txt, md + 1); usd_append_str(txt, "int[] faceVertexIndices = [");
+        for (uint32_t t = 0; t < m->tri_count; ++t) {
+            snprintf(buf, sizeof(buf), "%s%u,%u,%u", t ? "," : "", m->i0[t], m->i1[t], m->i2[t]);
+            usd_append_str(txt, buf);
+        }
+        usd_append_str(txt, "]\n");
+
+        usd_indent(txt, md + 1); usd_append_str(txt, "point3f[] points = [");
+        for (uint32_t v = 0; v < m->vert_count; ++v) {
+            double px = (m->vx[v] - nd->piv[0]) * to_m;
+            double py = (m->vz[v] - nd->piv[2]) * to_m;
+            double pz = -(m->vy[v] - nd->piv[1]) * to_m;
+            snprintf(buf, sizeof(buf), "%s(%.7g,%.7g,%.7g)", v ? "," : "", px, py, pz);
+            usd_append_str(txt, buf);
+        }
+        usd_append_str(txt, "]\n");
+
+        /* Smooth crease-angle corner normals (faceVarying) */
+        bobc_v3 *cnorm = bobc_mesh_compute_corner_normals(ctx, m, true);
+        if (cnorm) {
+            usd_indent(txt, md + 1);
+            usd_append_str(txt, "normal3f[] normals = [");
+            uint32_t ncnt = m->tri_count * 3u;
+            for (uint32_t k = 0; k < ncnt; ++k) {
+                snprintf(buf, sizeof(buf), "%s(%.5g,%.5g,%.5g)", k ? "," : "",
+                         cnorm[k].x, cnorm[k].y, cnorm[k].z);
+                usd_append_str(txt, buf);
+            }
+            usd_append_str(txt, "] (\n");
+            usd_indent(txt, md + 2); usd_append_str(txt, "interpolation = \"faceVarying\"\n");
+            usd_indent(txt, md + 1); usd_append_str(txt, ")\n");
+            bobc_free(ctx, cnorm, (size_t)ncnt * sizeof(bobc_v3));
+        }
+
+        /* Baked vertex colors / crevice AO (COLOR_0 -> primvars:displayColor) */
+        if (m->has_vcol && m->vc_r && m->vc_g && m->vc_b) {
+            usd_indent(txt, md + 1);
+            usd_append_str(txt, "color3f[] primvars:displayColor = [");
+            for (uint32_t v = 0; v < m->vert_count; ++v) {
+                snprintf(buf, sizeof(buf), "%s(%.4g,%.4g,%.4g)", v ? "," : "",
+                         (double)m->vc_r[v], (double)m->vc_g[v], (double)m->vc_b[v]);
+                usd_append_str(txt, buf);
+            }
+            usd_append_str(txt, "] (\n");
+            usd_indent(txt, md + 2); usd_append_str(txt, "interpolation = \"vertex\"\n");
+            usd_indent(txt, md + 1); usd_append_str(txt, ")\n");
+        }
+
+        /* Authored UVs (primvars:st) */
+        if (m->has_uvs && m->uv_u && m->uv_v) {
+            usd_indent(txt, md + 1);
+            usd_append_str(txt, "texCoord2f[] primvars:st = [");
+            for (uint32_t v = 0; v < m->vert_count; ++v) {
+                snprintf(buf, sizeof(buf), "%s(%.5g,%.5g)", v ? "," : "",
+                         (double)m->uv_u[v], (double)(1.0f - m->uv_v[v]));
+                usd_append_str(txt, buf);
+            }
+            usd_append_str(txt, "] (\n");
+            usd_indent(txt, md + 2); usd_append_str(txt, "interpolation = \"vertex\"\n");
+            usd_indent(txt, md + 1); usd_append_str(txt, ")\n");
+        }
+
+        usd_indent(txt, md); usd_append_str(txt, "}\n");
+        if (is_inst) {
+            usd_indent(txt, depth + 1); usd_append_str(txt, "}\n");
+        }
+    }
+
+    /* Recurse into direct child parts */
+    for (size_t ci = sp; ci < ep; ++ci) {
+        if (nodes[ci].parent == (int32_t)idx) {
+            usd_emit_part_rec(ctx, scene, nodes, sp, ep, ci, to_m, fps, txt, depth + 1);
+        }
+    }
+
+    usd_indent(txt, depth); usd_append_str(txt, "}\n");
+}
+
 static bobc_status_t export_usda(bobc_ctx_t *ctx, const bobc_scene_t *scene, const bobc_export_opts_t *opts, bobc_writer_t *w, bool as_usdz) {
     size_t sp = 0, ep = 0; get_part_range(scene, opts, &sp, &ep);
     double to_m = bobc_unit_to_meters(opts->has_unit_override ? opts->unit_override : scene->unit);
     bobc_buf_t txt;
-    if (!bobc_buf_init(&txt, ctx, 4096)) return BOBC_ERR_OOM;
+    if (!bobc_buf_init(&txt, ctx, 8192)) return BOBC_ERR_OOM;
 
-    const char *hdr = "#usda 1.0\n(\n    metersPerUnit = 1\n    upAxis = \"Y\"\n)\ndef Xform \"World\"\n{\n";
-    bobc_buf_append(&txt, hdr, strlen(hdr));
-    char buf[256];
+    /* Prepare hierarchy metadata for all parts in range */
+    size_t nparts = scene->part_count;
+    usd_node_t *nodes = (nparts > 0u) ? (usd_node_t *)bobc_alloc(ctx, nparts * sizeof(usd_node_t)) : NULL;
+    if (nparts > 0u && !nodes) { bobc_buf_free(&txt); return BOBC_ERR_OOM; }
+    if (nodes) memset(nodes, 0, nparts * sizeof(usd_node_t));
+
     for (size_t i = sp; i < ep; ++i) {
-        const bobc_mesh_t *m = scene->parts[i].mesh; if (!m || m->tri_count == 0) continue;
-        snprintf(buf, sizeof(buf), "  def Mesh \"%s\"\n  {\n    int[] faceVertexCounts = [", scene->parts[i].name);
-        bobc_buf_append(&txt, buf, strlen(buf));
-        for (uint32_t t = 0; t < m->tri_count; ++t) {
-            snprintf(buf, sizeof(buf), "%s3", t ? "," : "");
-            bobc_buf_append(&txt, buf, strlen(buf));
+        usd_sanitize_id(scene->parts[i].name, nodes[i].id, sizeof(nodes[i].id));
+        nodes[i].parent = -1;
+        bobc_mesh_t *m = scene->parts[i].mesh;
+        if (m) {
+            if (m->has_custom_pivot) {
+                nodes[i].piv[0] = m->custom_pivot[0];
+                nodes[i].piv[1] = m->custom_pivot[1];
+                nodes[i].piv[2] = m->custom_pivot[2];
+            } else if (m->pivot_mode == BOBC_PIVOT_CENTER || m->pivot_mode == BOBC_PIVOT_BASE) {
+                bobc_mesh_update_bbox(m);
+                nodes[i].piv[0] = 0.5 * (m->bbox_min[0] + m->bbox_max[0]);
+                nodes[i].piv[1] = 0.5 * (m->bbox_min[1] + m->bbox_max[1]);
+                nodes[i].piv[2] = (m->pivot_mode == BOBC_PIVOT_BASE) ? m->bbox_min[2] : (0.5 * (m->bbox_min[2] + m->bbox_max[2]));
+            }
         }
-        bobc_buf_append(&txt, "]\n    int[] faceVertexIndices = [", 32);
-        for (uint32_t t = 0; t < m->tri_count; ++t) {
-            snprintf(buf, sizeof(buf), "%s%u,%u,%u", t ? "," : "", m->i0[t], m->i1[t], m->i2[t]);
-            bobc_buf_append(&txt, buf, strlen(buf));
-        }
-        bobc_buf_append(&txt, "]\n    point3f[] points = [", 25);
-        for (uint32_t v = 0; v < m->vert_count; ++v) {
-            snprintf(buf, sizeof(buf), "%s(%.7g,%.7g,%.7g)", v ? "," : "", m->vx[v]*to_m, m->vz[v]*to_m, -m->vy[v]*to_m);
-            bobc_buf_append(&txt, buf, strlen(buf));
-        }
-        bobc_buf_append(&txt, "]\n  }\n", 6);
     }
-    bobc_buf_append(&txt, "}\n", 2);
+    for (size_t i = sp; i < ep; ++i) {
+        const bobc_mesh_t *m = scene->parts[i].mesh;
+        if (m && m->node_parent[0]) {
+            for (size_t j = sp; j < ep; ++j) {
+                if (j != i && strcmp(scene->parts[j].name, m->node_parent) == 0) {
+                    nodes[i].parent = (int32_t)j;
+                    break;
+                }
+            }
+        }
+    }
+    /* Compute full USD prim paths (/World/Scene/...) with cycle guard */
+    for (size_t i = sp; i < ep; ++i) {
+        int32_t chain[32];
+        int clen = 0;
+        int32_t cur = (int32_t)i;
+        while (cur >= 0 && clen < 32) {
+            bool cyc = false;
+            for (int k = 0; k < clen; ++k) if (chain[k] == cur) { cyc = true; break; }
+            if (cyc) break;
+            chain[clen++] = cur;
+            cur = nodes[cur].parent;
+        }
+        char pbuf[320] = "/World/Scene";
+        for (int k = clen - 1; k >= 0; --k) {
+            size_t len = strlen(pbuf);
+            snprintf(pbuf + len, sizeof(pbuf) - len, "/%s", nodes[chain[k]].id);
+        }
+        snprintf(nodes[i].path, sizeof(nodes[i].path), "%s", pbuf);
+    }
+
+    /* Collect unique material variant names (KHR_materials_variants -> OpenUSD variantSet "livery") */
+    char var_names[BOBC_MAX_MAT_VARIANTS][64];
+    uint32_t nvars = 0u;
+    for (size_t i = sp; i < ep; ++i) {
+        const bobc_mesh_t *m = scene->parts[i].mesh;
+        if (!m || !m->mat_variants) continue;
+        for (uint32_t vi = 0; vi < m->mat_variant_count; ++vi) {
+            bool dup = false;
+            for (uint32_t k = 0; k < nvars; ++k) {
+                if (strcmp(var_names[k], m->mat_variants[vi].name) == 0) { dup = true; break; }
+            }
+            if (!dup && nvars < BOBC_MAX_MAT_VARIANTS) {
+                snprintf(var_names[nvars++], 64, "%s", m->mat_variants[vi].name);
+            }
+        }
+    }
+
+    /* Animation time range from first clip in anim_tracks */
+    double fps = 30.0;
+    double max_t = 0.0;
+    if (scene->anim_track_count > 0u && scene->anim_tracks) {
+        const char *clip0 = scene->anim_tracks[0].clip;
+        for (size_t ci = 0; ci < scene->anim_track_count; ++ci) {
+            const bobc_anim_track_t *tr = &scene->anim_tracks[ci];
+            if (strcmp(tr->clip, clip0) != 0 || !tr->times) continue;
+            for (uint32_t k = 0; k < tr->count; ++k) {
+                if ((double)tr->times[k] > max_t) max_t = (double)tr->times[k];
+            }
+        }
+    }
+
+    char buf[512];
+    usd_append_str(&txt, "#usda 1.0\n(\n    defaultPrim = \"World\"\n    metersPerUnit = 1\n    upAxis = \"Y\"\n");
+    if (max_t > 1e-4) {
+        snprintf(buf, sizeof(buf),
+            "    startTimeCode = 0\n"
+            "    endTimeCode = %.4g\n"
+            "    timeCodesPerSecond = %.4g\n",
+            max_t * fps, fps);
+        usd_append_str(&txt, buf);
+    }
+    usd_append_str(&txt, ")\n\n");
+
+    if (nvars > 0u) {
+        usd_append_str(&txt,
+            "def Xform \"World\" (\n"
+            "    variants = {\n"
+            "        string livery = \"Default\"\n"
+            "    }\n"
+            "    prepend variantSets = \"livery\"\n"
+            ")\n{\n");
+    } else {
+        usd_append_str(&txt, "def Xform \"World\"\n{\n");
+    }
+
+    /* 1. UsdShade Materials Scope (base materials + all variant override materials) */
+    usd_append_str(&txt, "    def Scope \"Materials\"\n    {\n");
+    for (size_t i = sp; i < ep; ++i) {
+        const bobc_mesh_t *m = scene->parts[i].mesh;
+        if (!m || m->tri_count == 0u) continue;
+        char mid[96];
+        snprintf(mid, sizeof(mid), "mat_%s", nodes[i].id);
+        usd_emit_preview_surface(&txt, mid, &m->mat);
+        if (m->mat_variants) {
+            for (uint32_t vi = 0; vi < m->mat_variant_count; ++vi) {
+                char vmid[112];
+                snprintf(vmid, sizeof(vmid), "mat_%s_v%u", nodes[i].id, vi);
+                usd_emit_preview_surface(&txt, vmid, &m->mat_variants[vi].mat);
+            }
+        }
+    }
+    usd_append_str(&txt, "    }\n\n");
+
+    /* 2. Hierarchical Scene Geometry */
+    usd_append_str(&txt, "    def Xform \"Scene\"\n    {\n");
+    for (size_t i = sp; i < ep; ++i) {
+        if (nodes[i].parent < 0) {
+            usd_emit_part_rec(ctx, scene, nodes, sp, ep, i, to_m, fps, &txt, 2);
+        }
+    }
+    usd_append_str(&txt, "    }\n");
+
+    /* 3. Named Cameras (UsdGeom.Camera) */
+    size_t ncam = scene->extra_camera_count > 0u ? scene->extra_camera_count : (scene->camera.valid ? 1u : 0u);
+    if (ncam > 0u) {
+        usd_append_str(&txt, "\n    def Scope \"Cameras\"\n    {\n");
+        for (size_t ci = 0; ci < ncam; ++ci) {
+            const bobc_camera_t *cam = (scene->extra_camera_count > 0u) ? &scene->extra_cameras[ci].cam : &scene->camera;
+            const char *cname_raw = (scene->extra_camera_count > 0u && scene->extra_cameras[ci].name[0])
+                ? scene->extra_cameras[ci].name : "studio_camera";
+            char cid[80];
+            usd_sanitize_id(cname_raw, cid, sizeof(cid));
+            /* Look-at basis in USD Y-up metres */
+            bobc_v3 eye = v3(cam->eye[0] * to_m, cam->eye[2] * to_m, -cam->eye[1] * to_m);
+            bobc_v3 tgt = v3(cam->look[0] * to_m, cam->look[2] * to_m, -cam->look[1] * to_m);
+            bobc_v3 fwd = v3_norm(v3_sub(tgt, eye));
+            if (v3_len2(fwd) < 1e-12) fwd = v3(0, 0, -1);
+            bobc_v3 zax = v3_neg(fwd);
+            bobc_v3 wup = (fabs(zax.y) > 0.99) ? v3(0, 0, -1) : v3(0, 1, 0);
+            bobc_v3 xax = v3_norm(v3_cross(wup, zax));
+            bobc_v3 yax = v3_cross(zax, xax);
+            double fov_rad = bobc_deg2rad(cam->fov_deg > 1.0 ? cam->fov_deg : 40.0);
+            double tfov = sin(fov_rad * 0.5) / (cos(fov_rad * 0.5) + 1e-12);
+            double focal_mm = 12.0 / (tfov + 1e-9); /* 24mm vertical aperture -> exact vertical FOV */
+            snprintf(buf, sizeof(buf),
+                "        def Camera \"%s\"\n"
+                "        {\n"
+                "            float2 clippingRange = (0.01, 1000)\n"
+                "            float focalLength = %.5g\n"
+                "            float horizontalAperture = 36\n"
+                "            float verticalAperture = 24\n"
+                "            token projection = \"%s\"\n"
+                "            matrix4d xformOp:transform = ( (%.6g, %.6g, %.6g, 0), (%.6g, %.6g, %.6g, 0), (%.6g, %.6g, %.6g, 0), (%.6g, %.6g, %.6g, 1) )\n"
+                "            uniform token[] xformOpOrder = [\"xformOp:transform\"]\n"
+                "        }\n",
+                cid, focal_mm, cam->ortho ? "orthographic" : "perspective",
+                xax.x, xax.y, xax.z,
+                yax.x, yax.y, yax.z,
+                zax.x, zax.y, zax.z,
+                eye.x, eye.y, eye.z);
+            usd_append_str(&txt, buf);
+        }
+        usd_append_str(&txt, "    }\n");
+    }
+
+    /* 4. Lights (UsdLux) */
+    if (scene->light_count > 0u) {
+        usd_append_str(&txt, "\n    def Scope \"Lights\"\n    {\n");
+        for (size_t li = 0; li < scene->light_count; ++li) {
+            const bobc_light_t *lt = &scene->lights[li];
+            const char *ltype = (lt->kind == BOBC_LIGHT_SUN) ? "DistantLight" :
+                                ((lt->kind == BOBC_LIGHT_AREA) ? "RectLight" : "SphereLight");
+            snprintf(buf, sizeof(buf),
+                "        def %s \"light_%zu\"\n"
+                "        {\n"
+                "            color3f inputs:color = (%.4g, %.4g, %.4g)\n"
+                "            float inputs:intensity = %.5g\n"
+                "            double3 xformOp:translate = (%.6g, %.6g, %.6g)\n"
+                "            uniform token[] xformOpOrder = [\"xformOp:translate\"]\n"
+                "        }\n",
+                ltype, li,
+                (double)lt->color[0], (double)lt->color[1], (double)lt->color[2],
+                lt->power,
+                lt->at[0] * to_m, lt->at[2] * to_m, -lt->at[1] * to_m);
+            usd_append_str(&txt, buf);
+        }
+        usd_append_str(&txt, "    }\n");
+    }
+
+    /* 5. OpenUSD variantSet "livery" switching material bindings natively */
+    if (nvars > 0u) {
+        usd_append_str(&txt, "\n    variantSet \"livery\" = {\n");
+        usd_append_str(&txt, "        \"Default\" {\n        }\n");
+        for (uint32_t vi = 0; vi < nvars; ++vi) {
+            snprintf(buf, sizeof(buf), "        \"%s\" {\n", var_names[vi]);
+            usd_append_str(&txt, buf);
+            for (size_t i = sp; i < ep; ++i) {
+                const bobc_mesh_t *m = scene->parts[i].mesh;
+                if (!m || m->tri_count == 0u || !m->mat_variants) continue;
+                for (uint32_t k = 0; k < m->mat_variant_count; ++k) {
+                    if (strcmp(m->mat_variants[k].name, var_names[vi]) == 0) {
+                        bool is_inst = (m->instance_count > 0u && m->instances != NULL);
+                        /* Emit nested over block along /Scene/<path> */
+                        const char *rel = nodes[i].path + 7; /* skip "/World/" */
+                        usd_append_str(&txt, "            over \"Scene\" {\n");
+                        /* Walk segments after Scene/ */
+                        const char *seg = rel + 6; /* skip "Scene/" */
+                        int ovd = 0;
+                        while (*seg) {
+                            const char *sl = strchr(seg, '/');
+                            size_t slen = sl ? (size_t)(sl - seg) : strlen(seg);
+                            char sname[80];
+                            if (slen >= sizeof(sname)) slen = sizeof(sname) - 1u;
+                            memcpy(sname, seg, slen); sname[slen] = '\0';
+                            usd_indent(&txt, 4 + ovd);
+                            snprintf(buf, sizeof(buf), "over \"%s\" {\n", sname);
+                            usd_append_str(&txt, buf);
+                            ovd++;
+                            if (!sl) break;
+                            seg = sl + 1;
+                        }
+                        if (is_inst) {
+                            usd_indent(&txt, 4 + ovd);
+                            snprintf(buf, sizeof(buf), "over \"%s_Instancer\" {\n", nodes[i].id);
+                            usd_append_str(&txt, buf);
+                            ovd++;
+                        }
+                        usd_indent(&txt, 4 + ovd);
+                        snprintf(buf, sizeof(buf), "over \"%s\" {\n", is_inst ? "Proto" : "Geom");
+                        usd_append_str(&txt, buf);
+                        usd_indent(&txt, 5 + ovd);
+                        snprintf(buf, sizeof(buf), "rel material:binding = </World/Materials/mat_%s_v%u>\n", nodes[i].id, k);
+                        usd_append_str(&txt, buf);
+                        usd_indent(&txt, 4 + ovd); usd_append_str(&txt, "}\n");
+                        while (ovd > 0) {
+                            ovd--;
+                            usd_indent(&txt, 4 + ovd); usd_append_str(&txt, "}\n");
+                        }
+                        usd_append_str(&txt, "            }\n");
+                        break;
+                    }
+                }
+            }
+            usd_append_str(&txt, "        }\n");
+        }
+        usd_append_str(&txt, "    }\n");
+    }
+
+    usd_append_str(&txt, "}\n");
+    if (nodes) bobc_free(ctx, nodes, nparts * sizeof(usd_node_t));
 
     bobc_status_t st;
     if (as_usdz) {
         zip_entry_t ent = { "scene.usda", txt.data, txt.len, 0, 0 };
-        st = write_stored_zip(w, &ent, 1);
+        st = write_stored_zip_ex(w, &ent, 1, true);
     } else {
         st = bobc_writer_write_all(w, txt.data, txt.len);
     }

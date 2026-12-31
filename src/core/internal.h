@@ -190,13 +190,18 @@ typedef struct bobc_material {
     float uv_scale[2];       /* KHR_texture_transform scale [su, sv] (default 1, 1) */
     float uv_rot_deg;        /* KHR_texture_transform rotation in degrees */
     float clearcoat;
+    float clearcoat_roughness; /* <0 = auto (clamp(roughness*0.25, 0.03, 0.25)) */
     float sheen;
+    float sheen_roughness;     /* <0 = auto (0.45) */
+    float sheen_color[3];      /* sRGB 0..1 when has_sheen_color */
+    bool has_sheen_color;
     float subsurface;
     float sss_radius;
     float wear;
     float dirt;
     float grime;
     float aniso;
+    float aniso_rot_deg;       /* KHR_materials_anisotropy rotation in degrees */
     float round_r;
     float scale;
     float bump;
