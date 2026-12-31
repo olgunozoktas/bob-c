@@ -17,6 +17,10 @@ void bobc_material_default(bobc_material_t *m) {
     m->dispersion = 0.0f;
     m->spec_factor = 1.0f;
     m->spec_color[0] = 1.0f; m->spec_color[1] = 1.0f; m->spec_color[2] = 1.0f;
+    m->unlit = false;
+    m->uv_offset[0] = 0.0f; m->uv_offset[1] = 0.0f;
+    m->uv_scale[0] = 1.0f; m->uv_scale[1] = 1.0f;
+    m->uv_rot_deg = 0.0f;
     m->scale = 1.0f;
     m->is_set = false;
 }

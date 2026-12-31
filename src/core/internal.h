@@ -185,6 +185,10 @@ typedef struct bobc_material {
     float dispersion;        /* KHR_materials_dispersion (20 / Abbe_number, >= 0) */
     float spec_factor;       /* KHR_materials_specular specularFactor (default 1.0) */
     float spec_color[3];     /* KHR_materials_specular specularColorFactor (sRGB 0..1, default 1,1,1) */
+    bool unlit;              /* KHR_materials_unlit (bypass PBR lighting attenuation) */
+    float uv_offset[2];      /* KHR_texture_transform offset [u, v] */
+    float uv_scale[2];       /* KHR_texture_transform scale [su, sv] (default 1, 1) */
+    float uv_rot_deg;        /* KHR_texture_transform rotation in degrees */
     float clearcoat;
     float sheen;
     float subsurface;

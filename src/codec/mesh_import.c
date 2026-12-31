@@ -183,6 +183,27 @@ static bool find_json_vec3(const char *s, const char *end, const char *key, floa
     return true;
 }
 
+static bool find_json_vec2(const char *s, const char *end, const char *key, float out[2]) {
+    size_t klen = strlen(key);
+    for (const char *p = s; p + klen + 2 < end; ++p) {
+        if (*p == '"' && strncmp(p + 1, key, klen) == 0 && p[1 + klen] == '"') {
+            p += klen + 2;
+            while (p < end && *p != '[' && *p != '}') p++;
+            if (p >= end || *p != '[') return false;
+            p++;
+            for (int k = 0; k < 2; ++k) {
+                while (p < end && (*p == ' ' || *p == ',')) p++;
+                char *ep = NULL;
+                out[k] = (float)strtod(p, &ep);
+                if (!ep || ep == p) return false;
+                p = ep;
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
 static const char *find_json_array_end(const char *arr_start, const char *jend) {
     const char *p = arr_start;
     while (p < jend && *p != '[') p++;
@@ -426,6 +447,48 @@ static bobc_status_t import_glb(bobc_ctx_t *ctx, const uint8_t *data, size_t len
                 }
             }
 
+            /* Optional glTF 2.0 mesh.weights[] and mesh.extras.targetNames[] for morph targets */
+            float m_weights[BOBC_MAX_MORPH_TARGETS] = {0};
+            char m_tnames[BOBC_MAX_MORPH_TARGETS][48];
+            for (uint32_t k = 0; k < BOBC_MAX_MORPH_TARGETS; ++k) snprintf(m_tnames[k], 48, "morph_%u", k);
+            const char *ws = strstr(mp, "\"weights\"");
+            if (ws && ws < mobj_end) {
+                const char *wb = strchr(ws + 9, '[');
+                const char *we = wb ? find_json_array_end(wb, mobj_end) : NULL;
+                if (wb && we && wb < mobj_end) {
+                    const char *wp = wb + 1;
+                    for (uint32_t wi = 0; wi < BOBC_MAX_MORPH_TARGETS && wp < we; ++wi) {
+                        while (wp < we && (*wp == ' ' || *wp == ',' || *wp == '\t' || *wp == '\n' || *wp == '\r')) wp++;
+                        if (wp >= we || *wp == ']') break;
+                        char *ep = NULL;
+                        m_weights[wi] = (float)strtod(wp, &ep);
+                        if (!ep || ep == wp) break;
+                        wp = ep;
+                    }
+                }
+            }
+            const char *tns = strstr(mp, "\"targetNames\"");
+            if (tns && tns < mobj_end) {
+                const char *tb = strchr(tns + 13, '[');
+                const char *te = tb ? find_json_array_end(tb, mobj_end) : NULL;
+                if (tb && te && tb < mobj_end) {
+                    const char *tp = tb + 1;
+                    for (uint32_t ti = 0; ti < BOBC_MAX_MORPH_TARGETS && tp < te; ++ti) {
+                        while (tp < te && *tp != '"' && *tp != ']') tp++;
+                        if (tp >= te || *tp == ']') break;
+                        tp++;
+                        uint32_t cl = 0;
+                        while (tp < te && *tp != '"') {
+                            if (*tp == '\\' && tp + 1 < te) tp++;
+                            if (cl + 1u < 48u) m_tnames[ti][cl++] = *tp;
+                            tp++;
+                        }
+                        m_tnames[ti][cl] = '\0';
+                        if (tp < te && *tp == '"') tp++;
+                    }
+                }
+            }
+
             const char *p = mp;
             while ((p = strstr(p, "\"POSITION\"")) != NULL && p < mobj_end) {
                 const char *prim_end = p;
@@ -531,6 +594,56 @@ static bobc_status_t import_glb(bobc_ctx_t *ctx, const uint8_t *data, size_t len
                                         m->vc_b[vbase + i] = cb;
                                     }
                                     has_vcol = true;
+                                }
+                            }
+                        }
+                        /* Round-trip glTF 2.0 primitive.targets[] morph target POSITION deltas */
+                        const char *tgs = strstr(outer, "\"targets\"");
+                        if (tgs && tgs < prim_end && cur_mesh_idx == 0u) {
+                            const char *tb = strchr(tgs + 9, '[');
+                            const char *te = tb ? find_json_array_end(tb, prim_end) : NULL;
+                            if (tb && te && tb < prim_end) {
+                                uint32_t t_accs[BOBC_MAX_MORPH_TARGETS];
+                                uint32_t t_cnt = 0u;
+                                const char *tp = tb;
+                                while (t_cnt < BOBC_MAX_MORPH_TARGETS && (tp = strchr(tp, '{')) != NULL && tp < te) {
+                                    const char *tq = strchr(tp, '}');
+                                    if (!tq || tq > te) break;
+                                    uint32_t ma = UINT32_MAX;
+                                    if (find_json_u32(tp, tq, "POSITION", &ma) && ma < nacc && acc_bv[ma] < nbv &&
+                                        acc_ct[ma] == 5126 && acc_type[ma] == 3 && acc_cnt[ma] == pcnt) {
+                                        t_accs[t_cnt++] = ma;
+                                    }
+                                    tp = tq + 1;
+                                }
+                                if (t_cnt > 0u && !m->morphs && m->vert_cap > 0u) {
+                                    m->morphs = (bobc_morph_target_t *)bobc_calloc(ctx, t_cnt, sizeof(bobc_morph_target_t));
+                                    if (m->morphs) {
+                                        m->morph_count = t_cnt;
+                                        for (uint32_t mi = 0; mi < t_cnt; ++mi) {
+                                            memcpy(m->morphs[mi].name, m_tnames[mi], 48);
+                                            m->morphs[mi].default_weight = m_weights[mi];
+                                            m->morphs[mi].dx = (float *)bobc_calloc(ctx, m->vert_cap, sizeof(float));
+                                            m->morphs[mi].dy = (float *)bobc_calloc(ctx, m->vert_cap, sizeof(float));
+                                            m->morphs[mi].dz = (float *)bobc_calloc(ctx, m->vert_cap, sizeof(float));
+                                            uint32_t ma = t_accs[mi];
+                                            uint64_t moff = (uint64_t)bv_off[acc_bv[ma]] + (uint64_t)acc_off[ma];
+                                            if (m->morphs[mi].dx && m->morphs[mi].dy && m->morphs[mi].dz &&
+                                                moff + (uint64_t)pcnt * 12ULL <= blen) {
+                                                const uint8_t *mpb = bin + moff;
+                                                for (uint32_t i = 0; i < pcnt; ++i) {
+                                                    float df[3];
+                                                    memcpy(df, mpb + (size_t)i * 12u, 12);
+                                                    double gx = wm[0][0]*df[0] + wm[0][1]*df[1] + wm[0][2]*df[2];
+                                                    double gy = wm[1][0]*df[0] + wm[1][1]*df[1] + wm[1][2]*df[2];
+                                                    double gz = wm[2][0]*df[0] + wm[2][1]*df[1] + wm[2][2]*df[2];
+                                                    m->morphs[mi].dx[vbase + i] = (float)gx;
+                                                    m->morphs[mi].dy[vbase + i] = (float)(-gz);
+                                                    m->morphs[mi].dz[vbase + i] = (float)gy;
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -725,6 +838,29 @@ static bobc_status_t import_glb(bobc_ctx_t *ctx, const uint8_t *data, size_t len
                         m->mat.emissive[k] = (float)bobc_clamp(sv, 0.0, 1.0);
                     }
                     m->mat.emission = find_json_f32(m0, m0_end, "emissiveStrength", &ef) ? ef : 1.0f;
+                    m->mat.is_set = true;
+                }
+            }
+            const char *unlit_s = strstr(m0, "\"KHR_materials_unlit\"");
+            if (unlit_s && unlit_s < m0_end) {
+                m->mat.unlit = true;
+                m->mat.is_set = true;
+            }
+            const char *ktt = strstr(m0, "\"KHR_texture_transform\"");
+            if (ktt && ktt < m0_end) {
+                const char *kb = strchr(ktt + 23, '{');
+                const char *ke = kb ? strchr(kb, '}') : NULL;
+                if (kb && ke && ke < m0_end) {
+                    float off2[2] = { 0.0f, 0.0f }, sc2[2] = { 1.0f, 1.0f }, rotr = 0.0f;
+                    if (find_json_vec2(kb, ke, "offset", off2)) {
+                        m->mat.uv_offset[0] = off2[0]; m->mat.uv_offset[1] = off2[1];
+                    }
+                    if (find_json_vec2(kb, ke, "scale", sc2)) {
+                        m->mat.uv_scale[0] = sc2[0]; m->mat.uv_scale[1] = sc2[1];
+                    }
+                    if (find_json_f32(kb, ke, "rotation", &rotr)) {
+                        m->mat.uv_rot_deg = (float)((double)rotr * (180.0 / BOBC_PI));
+                    }
                     m->mat.is_set = true;
                 }
             }

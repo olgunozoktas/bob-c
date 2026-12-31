@@ -236,9 +236,14 @@ static void render_viewport(
                 vmb = (float)sqrt(ab > 0.0 ? ab : 0.0);
             }
             float br = base_r * vmr, bg = base_g * vmg, bb = base_b * vmb;
-            float fr = br * diff_l * (1.0f - 0.35f * metal) + spec * (metal * br + (1.0f - metal));
-            float fg = bg * diff_l * (1.0f - 0.35f * metal) + spec * (metal * bg + (1.0f - metal));
-            float fb = bb * diff_l * (1.0f - 0.35f * metal) + spec * (metal * bb + (1.0f - metal));
+            float fr, fg, fb;
+            if (m->mat.unlit) {
+                fr = br; fg = bg; fb = bb;
+            } else {
+                fr = br * diff_l * (1.0f - 0.35f * metal) + spec * (metal * br + (1.0f - metal));
+                fg = bg * diff_l * (1.0f - 0.35f * metal) + spec * (metal * bg + (1.0f - metal));
+                fb = bb * diff_l * (1.0f - 0.35f * metal) + spec * (metal * bb + (1.0f - metal));
+            }
 
             if (m->mat.emission > 0.0f) {
                 fr += m->mat.emissive[0] * m->mat.emission * 0.25f;

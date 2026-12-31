@@ -3067,6 +3067,28 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
         if (parse_color_val(arg_kw(&eff, "spec_color", "specular_color"), col4)) {
             for (int k = 0; k < 3; ++k) c->mat.spec_color[k] = col4[k];
         }
+        if ((kv = arg_kw(&eff, "unlit", "shadeless"))) {
+            c->mat.unlit = val_truthy(kv);
+        }
+        if ((kv = arg_kw(&eff, "uv_scale", "tex_scale"))) {
+            if (kv->kind == VAL_LIST && kv->u.list.count >= 2u) {
+                c->mat.uv_scale[0] = (float)val_as_num(&kv->u.list.items[0], 1.0);
+                c->mat.uv_scale[1] = (float)val_as_num(&kv->u.list.items[1], 1.0);
+            } else {
+                float s = (float)val_as_num(kv, 1.0);
+                c->mat.uv_scale[0] = s;
+                c->mat.uv_scale[1] = s;
+            }
+        }
+        if ((kv = arg_kw(&eff, "uv_offset", "tex_offset"))) {
+            if (kv->kind == VAL_LIST && kv->u.list.count >= 2u) {
+                c->mat.uv_offset[0] = (float)val_as_num(&kv->u.list.items[0], 0.0);
+                c->mat.uv_offset[1] = (float)val_as_num(&kv->u.list.items[1], 0.0);
+            }
+        }
+        if ((kv = arg_kw(&eff, "uv_rot", "uv_rotation"))) {
+            c->mat.uv_rot_deg = (float)val_as_num(kv, 0.0);
+        }
         if ((kv = arg_kw(&eff, "clearcoat", NULL)))    c->mat.clearcoat = (float)val_as_num(kv, 0.0);
         if ((kv = arg_kw(&eff, "sheen", NULL)))        c->mat.sheen = (float)val_as_num(kv, 0.0);
         if ((kv = arg_kw(&eff, "aniso", "anisotropy"))) c->mat.aniso = (float)val_as_num(kv, 0.0);

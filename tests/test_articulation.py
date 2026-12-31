@@ -1335,10 +1335,101 @@ def check_turbofan_glb(glb_path: Path):
           f"gpu_inst={total_gpu_inst} fan={fan_delta:.3f}m")
 
 
+def check_orrery_glb(glb_path: Path):
+    """Verify Hero #17 (Celestial Orrery): ALL 14 official glTF 2.0 extensions (incl. KHR_materials_unlit +
+    KHR_texture_transform) + Morph Targets + 'weights' anim + 120 GPU instances + nested Earth->Moon orbit."""
+    gltf, bin_data = parse_glb(glb_path)
+    nodes = gltf.get("nodes", [])
+    names = {n.get("name"): i for i, n in enumerate(nodes)}
+    for req in ["walnut_plinth", "brass_architecture", "velvet_deck", "obsidian_bezel",
+                "clockwork_gears", "sun_core", "sun_corona", "hologram_rings",
+                "mercury_arm", "mercury_planet", "earth_arm", "earth_globe", "moon_arm",
+                "saturn_arm", "saturn_globe", "saturn_rings", "zodiac_studs", "constellation_stars"]:
+        assert req in names, f"{glb_path}: missing node '{req}'"
+
+    # Verify ALL 14 official glTF 2.0 extensions + embedded camera!
+    exts = set(gltf.get("extensionsUsed", []))
+    for req_ext in [
+        "EXT_mesh_gpu_instancing",
+        "KHR_materials_clearcoat",
+        "KHR_materials_transmission",
+        "KHR_materials_ior",
+        "KHR_materials_volume",
+        "KHR_materials_iridescence",
+        "KHR_materials_dispersion",
+        "KHR_materials_specular",
+        "KHR_materials_anisotropy",
+        "KHR_materials_sheen",
+        "KHR_materials_emissive_strength",
+        "KHR_materials_unlit",
+        "KHR_texture_transform",
+        "KHR_lights_punctual",
+    ]:
+        assert req_ext in exts, f"{glb_path}: missing extension '{req_ext}' (got {sorted(exts)})"
+    assert len(gltf.get("cameras", [])) >= 1, f"{glb_path}: missing embedded camera"
+
+    # Verify 120 GPU instances preserved across LOD0/1/2 (72 zodiac studs + 48 constellation stars)
+    total_gpu_inst = 0
+    for nm, exp_n in [("zodiac_studs", 72), ("constellation_stars", 48)]:
+        nd = nodes[names[nm]]
+        attrs = nd.get("extensions", {}).get("EXT_mesh_gpu_instancing", {}).get("attributes", {})
+        assert "TRANSLATION" in attrs and "ROTATION" in attrs and "SCALE" in attrs
+        _, t_vals = unpack_accessor_f32(gltf, bin_data, attrs["TRANSLATION"])
+        assert len(t_vals) == exp_n, f"{glb_path}: {nm} expected {exp_n} instances, got {len(t_vals)}"
+        total_gpu_inst += len(t_vals)
+    assert total_gpu_inst == 120
+
+    # Verify glTF 2.0 Morph Targets on sun_corona across LOD0/1/2
+    cor_nd = nodes[names["sun_corona"]]
+    cor_mesh = gltf["meshes"][cor_nd["mesh"]]
+    cor_prim = cor_mesh["primitives"][0]
+    targets = cor_prim.get("targets", [])
+    assert len(targets) == 2
+    assert cor_mesh.get("extras", {}).get("targetNames") == ["solar_flare_expand", "solar_pulse_twist"]
+    base_pos_acc = gltf["accessors"][cor_prim["attributes"]["POSITION"]]
+    for ti, tgt in enumerate(targets):
+        m_acc, m_deltas = unpack_accessor_f32(gltf, bin_data, tgt["POSITION"])
+        assert m_acc["type"] == "VEC3" and m_acc["count"] == base_pos_acc["count"]
+        assert "min" in m_acc and "max" in m_acc
+        md = max(math.sqrt(d[0]*d[0] + d[1]*d[1] + d[2]*d[2]) for d in m_deltas)
+        assert md > 0.008, f"{glb_path}: sun_corona morph {ti} delta too small ({md:.4f}m)"
+
+    # Verify nested parenting: moon_arm & earth_globe are children of earth_arm
+    earth_children = set(nodes[names["earth_arm"]].get("children", []))
+    assert names["earth_globe"] in earth_children and names["moon_arm"] in earth_children
+
+    # Verify exact ground seating on brass_architecture bun feet
+    rest_x = compute_world_transforms(gltf)
+    rest_v = {nm: get_node_world_verts(gltf, bin_data, rest_x[nm][0], rest_x[nm][2])
+              for nm in ["brass_architecture", "earth_globe", "moon_arm", "saturn_globe"]}
+    b_arch, _, _ = bbox_and_center(rest_v["brass_architecture"])
+    tol = 0.005 if "_LOD" in glb_path.name else 0.002
+    assert abs(b_arch[1]) < tol, f"{glb_path}: brass_architecture ground Y={b_arch[1]:.5f}m"
+
+    # Verify 5-channel 'orrery_orbit' animation (4 planetary arms + sun_corona morph weights)
+    posed_t, n_ch = verify_and_sample_animation(
+        gltf, bin_data, "orrery_orbit", 1.0,
+        ["mercury_arm", "earth_arm", "moon_arm", "saturn_arm", "sun_corona"],
+    )
+    assert n_ch == 5
+    earth_d = max_vert_delta(rest_v["earth_globe"], get_node_world_verts(gltf, bin_data, posed_t["earth_globe"][0], posed_t["earth_globe"][2]))
+    moon_d = max_vert_delta(rest_v["moon_arm"], get_node_world_verts(gltf, bin_data, posed_t["moon_arm"][0], posed_t["moon_arm"][2]))
+    saturn_d = max_vert_delta(rest_v["saturn_globe"], get_node_world_verts(gltf, bin_data, posed_t["saturn_globe"][0], posed_t["saturn_globe"][2]))
+    assert earth_d > 0.25 and moon_d > 0.25 and saturn_d > 0.20
+
+    total_tris = sum(
+        gltf["accessors"][p["indices"]]["count"] // 3
+        for m in gltf.get("meshes", [])
+        for p in m.get("primitives", [])
+    )
+    print(f"  [PASS] {glb_path.name:34s} nodes={len(nodes):2d} tris={total_tris:5d} "
+          f"ground_y={b_arch[1]:.4f}m EXT={len(exts)} morphs=2 gpu_inst={total_gpu_inst} orbit_e={earth_d:.3f}m")
+
+
 def main():
     args = sys.argv[1:]
     if not args:
-        print("usage: test_articulation.py [--tractor <glb...>] [--lamp <glb...>] [--robot <glb...>] [--espresso <glb...>] [--watch <glb...>] [--skinned <glb...>] [--rover <glb...>] [--tourer <glb...>] [--camera <glb...>] [--telescope <glb...>] [--microscope <glb...>] [--windmill <glb...>] [--spectrometer <glb...>] [--turbofan <glb...>]")
+        print("usage: test_articulation.py [--tractor <glb...>] [--lamp <glb...>] [--robot <glb...>] [--espresso <glb...>] [--watch <glb...>] [--skinned <glb...>] [--rover <glb...>] [--tourer <glb...>] [--camera <glb...>] [--telescope <glb...>] [--microscope <glb...>] [--windmill <glb...>] [--spectrometer <glb...>] [--turbofan <glb...>] [--orrery <glb...>]")
         sys.exit(2)
     i = 0
     while i < len(args):
@@ -1413,6 +1504,11 @@ def main():
             i += 1
             while i < len(args) and not args[i].startswith("--"):
                 check_turbofan_glb(Path(args[i]))
+                i += 1
+        elif args[i] == "--orrery":
+            i += 1
+            while i < len(args) and not args[i].startswith("--"):
+                check_orrery_glb(Path(args[i]))
                 i += 1
         else:
             check_tractor_glb(Path(args[i]))

@@ -498,6 +498,13 @@ static bobc_v3 eval_procedural_albedo(
             u = (p.y - bm->bbox_min[1]) / dy;
             v = 1.0 - (p.z - bm->bbox_min[2]) / dz;
         }
+        /* Apply KHR_texture_transform (T * R * S) */
+        double su = (double)m->uv_scale[0], sv = (double)m->uv_scale[1];
+        double r = bobc_deg2rad((double)m->uv_rot_deg);
+        double cr = cos(r), sr = sin(r);
+        double tu = u * su, tv = v * sv;
+        u = (double)m->uv_offset[0] + tu * cr + tv * sr;
+        v = (double)m->uv_offset[1] - tu * sr + tv * cr;
         float trgb[4];
         bobc_texture_sample_bilinear(m->tex, u, v, trgb);
         double lr = (double)trgb[0] * (double)trgb[0];
@@ -919,6 +926,10 @@ static bobc_v3 trace_ray(
             albedo.x *= vcol.x;
             albedo.y *= vcol.y;
             albedo.z *= vcol.z;
+            if (mat->unlit) {
+                radiance = v3_add(radiance, v3(throughput.x * albedo.x, throughput.y * albedo.y, throughput.z * albedo.z));
+                break;
+            }
             metallic = mat->metallic;
             roughness = bobc_clamp(mat->roughness, 0.03, 0.99);
             trans = mat->transmission;

@@ -1,0 +1,213 @@
+# =============================================================================
+# Hero Asset #17: Antique Brass & Holographic Celestial Orrery (Phase 16 Hero)
+# =============================================================================
+# Proves ALL 14 Official glTF 2.0 Extensions + Morph Targets + "weights" Anim
+# + 120x Hardware GPU Instancing + Nested Planetary Orbits in ONE 100/100 GLB:
+#   1. EXT_mesh_gpu_instancing      (72 brass zodiac markers + 48 constellation stars)
+#   2. KHR_materials_clearcoat      (lacquered walnut plinth + brass varnish)
+#   3. KHR_materials_transmission   (sapphire crystal Earth & Saturn rings)
+#   4. KHR_materials_ior            (sapphire IOR 1.66 + crystal ring IOR 1.54)
+#   5. KHR_materials_volume         (Beer-Lambert deep-ocean sapphire Earth globe)
+#   6. KHR_materials_iridescence    (Airy thin-film solar corona & heat-blued Mercury)
+#   7. KHR_materials_dispersion     (Abbe chromatic dispersion on Earth & Saturn rings)
+#   8. KHR_materials_specular       (sapphire-tinted obsidian azimuth compass ring)
+#   9. KHR_materials_anisotropy     (radially brushed brass clockwork gears & rings)
+#  10. KHR_materials_sheen          (midnight-navy velvet clockwork deck)
+#  11. KHR_materials_emissive_strength (HDR 6.2 molten solar core)
+#  12. KHR_materials_unlit          (cyan holographic ecliptic rings & star nodes)
+#  13. KHR_texture_transform        (tiled & rotated walnut grain + ORM + normal map)
+#  14. KHR_lights_punctual          (studio key/fill + golden solar core light)
+#  + glTF 2.0 Morph Targets ("solar_flare_expand", "solar_pulse_twist") + "weights" anim
+#  + COLOR_0 BVH AO + TANGENT + Packed ORM + embedded cameras[] + QEM LOD0/1/2!
+# =============================================================================
+
+_sun_z = 0.425
+
+# --- 1. Turned Georgian Walnut Plinth (KHR_texture_transform + ORM + TANGENT + clearcoat + COLOR_0 AO) ---
+_pl_bot = cyl(0.388, 0.042, segs=40) | move(0.0, 0.0, 0.049)
+_pl_mid = cyl(0.365, 0.068, segs=40) | move(0.0, 0.0, 0.100)
+_pl_top = cyl(0.376, 0.024, segs=40) | move(0.0, 0.0, 0.144)
+walnut_plinth = join([_pl_bot, _pl_mid, _pl_top]) | smooth(36) | unwrap("cyl")
+  | bake_ao(samples=24, radius=0.35, strength=0.60)
+  | mat("walnut", color=(0.34, 0.19, 0.10), color2=(0.18, 0.09, 0.04),
+        roughness=0.28, clearcoat=0.72, bump=0.04, wear=0.08,
+        uv_scale=(2.2, 2.2), uv_offset=(0.05, 0.08), uv_rot=15.0)
+
+# 8 Turned Brass Bun Feet grounded solidly at z = 0.0000m + Plinth Trim Rings + 4 Horizon Pillars
+_foot_prof = [(0.001, 0.000), (0.024, 0.000), (0.032, 0.012), (0.028, 0.024), (0.020, 0.030), (0.001, 0.030)]
+_foot_p = revolve(_foot_prof, segs=18)
+_feet = [(_foot_p | move(0.340 * cos(radians(i * 45.0 + 22.5)), 0.340 * sin(radians(i * 45.0 + 22.5)), 0.0)) for i in range(8)]
+_trim1 = torus(0.376, 0.009, segs=32, rings=10) | move(0.0, 0.0, 0.070)
+_trim2 = torus(0.370, 0.009, segs=32, rings=10) | move(0.0, 0.0, 0.154)
+
+# 4 Curved Architectural Brass Horizon Pillars rising from drum (R=0.345, z=0.154) to Horizon Ring (R=0.405, z=0.345)
+_pil_pts = [(0.345, 0.0, 0.152), (0.372, 0.0, 0.215), (0.398, 0.0, 0.285), (0.405, 0.0, 0.345)]
+_pil_p = tube(_pil_pts, r=0.011, segs=12)
+_pillars = [(_pil_p | rot(0, 0, i * 90.0 + 45.0)) for i in range(4)]
+
+# Engraved Brass Horizon Ring (z = 0.345, R = 0.382..0.428) + Tilted Meridian Arc
+_hor_ring = pipe(0.428, 0.382, 0.018, segs=48) | move(0.0, 0.0, 0.345)
+_mer_arc  = torus(0.415, 0.0085, segs=48, rings=10) | rot(90, 0, 35) | move(0.0, 0.0, _sun_z)
+_mer_cut  = box(1.10, 1.10, 0.45) | move(0.0, 0.0, 0.12)
+_mer_top  = _mer_arc - _mer_cut
+
+brass_architecture = join(_feet + [_trim1, _trim2, _hor_ring, _mer_top] + _pillars) | smooth(40)
+  | bake_ao(samples=24, radius=0.30, strength=0.52)
+  | mat("antique_brass", color=(0.86, 0.68, 0.28), metallic=0.96, roughness=0.22, aniso=0.76, clearcoat=0.32)
+
+# Midnight-Navy Velvet Clockwork Deck (KHR_materials_sheen!)
+velvet_deck = cyl(0.322, 0.014, segs=36) | move(0.0, 0.0, 0.158) | smooth(32)
+  | mat("midnight_velvet", color=(0.06, 0.09, 0.20), metallic=0.0, roughness=0.92, sheen=0.92)
+
+# Polished Obsidian Azimuth Bezel Ring (KHR_materials_specular!)
+obsidian_bezel = pipe(0.354, 0.320, 0.018, segs=40) | move(0.0, 0.0, 0.161) | smooth(36)
+  | mat("obsidian_bezel", color=(0.07, 0.08, 0.11), metallic=0.08, roughness=0.14,
+        spec_factor=0.92, spec_color=(0.74, 0.88, 1.0))
+
+# --- 2. Exposed Meshing Brass Involute Clockwork Gear Train ---
+_tower_prof = [
+  (0.001, 0.158), (0.062, 0.158), (0.056, 0.185), (0.044, 0.215),
+  (0.036, 0.260), (0.028, 0.310), (0.022, 0.365), (0.001, 0.365)
+]
+_col_center = revolve(_tower_prof, segs=28)
+_g1 = gear(teeth=34, module=0.0072, h=0.014, bore=0.046) | move(0.0, 0.0, 0.180)
+_g2 = gear(teeth=24, module=0.0072, h=0.013, bore=0.016) | move(0.209, 0.0, 0.180)
+_g3 = gear(teeth=20, module=0.0072, h=0.013, bore=0.014) | move(-0.140, 0.135, 0.180)
+_g4 = gear(teeth=18, module=0.0072, h=0.012, bore=0.012) | move(-0.110, -0.152, 0.180)
+_pin2 = cyl(0.008, 0.036, segs=14) | move(0.209, 0.0, 0.182)
+_pin3 = cyl(0.007, 0.036, segs=14) | move(-0.140, 0.135, 0.182)
+_pin4 = cyl(0.007, 0.036, segs=14) | move(-0.110, -0.152, 0.182)
+clockwork_gears = join([_col_center, _g1, _g2, _g3, _g4, _pin2, _pin3, _pin4]) | smooth(30)
+  | bake_ao(samples=24, radius=0.25, strength=0.55)
+  | mat("clockwork_brass", color=(0.90, 0.72, 0.32), metallic=0.97, roughness=0.20, aniso=0.80)
+
+# --- 3. Glowing HDR Solar Core + Morphing Iridescent Solar Corona (Phase 15+16 Star!) ---
+sun_core = sphere(0.058, segs=28, rings=16) | move(0.0, 0.0, _sun_z) | smooth(45)
+  | mat("solar_core", color=(1.0, 0.74, 0.18), emissive=(1.0, 0.62, 0.12), emission=6.2, roughness=0.20)
+
+# Morphing solar prominence corona ring (2 glTF 2.0 Morph Targets preserved across QEM LOD0/1/2!)
+_cor_base_prof = [
+  (0.072, -0.018), (0.086, -0.012), (0.094, 0.000), (0.086, 0.012),
+  (0.072,  0.018), (0.068,  0.006), (0.068, -0.006), (0.072, -0.018)
+]
+_cor_flare_prof = [
+  (0.076, -0.026), (0.104, -0.018), (0.122, 0.000), (0.104, 0.018),
+  (0.076,  0.026), (0.070,  0.009), (0.070, -0.009), (0.076, -0.026)
+]
+_cor_base  = revolve(_cor_base_prof, segs=28)
+_cor_flare = revolve(_cor_flare_prof, segs=28)
+_cor_twist = _cor_base | deform("twist", axis="z", angle=32) | scale(1.08, 1.08, 1.45)
+
+sun_corona = _cor_base
+  | morph_target(_cor_flare, name="solar_flare_expand", weight=0.28)
+  | morph_target(_cor_twist, name="solar_pulse_twist",  weight=0.0)
+  | move(0.0, 0.0, _sun_z) | smooth(40)
+  | mat("solar_corona_irid", color=(0.98, 0.66, 0.24), metallic=0.88, roughness=0.18,
+        iridescence=0.92, irid_ior=1.54, irid_thickness=440.0)
+
+# --- 4. Unlit Holographic Ecliptic & Orbital Track Rings (KHR_materials_unlit!) ---
+_holo1 = torus(0.140, 0.0032, segs=44, rings=8) | move(0.0, 0.0, _sun_z)
+_holo2 = torus(0.240, 0.0035, segs=48, rings=8) | move(0.0, 0.0, _sun_z)
+_holo3 = torus(0.345, 0.0035, segs=56, rings=8) | move(0.0, 0.0, _sun_z)
+_holo4 = torus(0.415, 0.0030, segs=56, rings=8) | rot(23.5, 0, 0) | move(0.0, 0.0, _sun_z)
+hologram_rings = join([_holo1, _holo2, _holo3, _holo4]) | smooth(40)
+  | mat("cyan_hologram", color=(0.18, 0.92, 1.0), unlit=true)
+
+# --- 5. Articulated Multi-Planet Keplerian Orbital Arms ---
+# 5a. Mercury Arm (R = 0.140m, heat-blued iridescent Mercury)
+_m_col = pipe(0.036, 0.029, 0.020, segs=20) | move(0.0, 0.0, 0.295)
+_m_bar = tube([(0.032, 0.0, 0.295), (0.115, 0.0, 0.295), (0.140, 0.0, 0.345), (0.140, 0.0, _sun_z - 0.022)], r=0.006, segs=10)
+_m_orb = sphere(0.024, segs=24, rings=14) | move(0.140, 0.0, _sun_z)
+mercury_arm = join([_m_col, _m_bar]) | smooth(36) | pivot((0.0, 0.0, 0.295))
+  | mat("brass_arm_inner", color=(0.86, 0.68, 0.28), metallic=0.96, roughness=0.22, aniso=0.72)
+mercury_planet = _m_orb | smooth(42) | parent("mercury_arm") | pivot((0.140, 0.0, _sun_z))
+  | mat("iridescent_mercury", color=(0.56, 0.50, 0.64), metallic=0.90, roughness=0.22,
+        iridescence=0.86, irid_ior=1.52, irid_thickness=390.0)
+
+# 5b. Earth Arm (R = 0.240m, rotated to -125 deg for ideal 3/4 view!) + Sapphire Volumetric Earth + Nested Moon!
+_e_ang = -120.0
+_ex = 0.240 * cos(radians(_e_ang))
+_ey = 0.240 * sin(radians(_e_ang))
+_e_col = pipe(0.044, 0.036, 0.022, segs=22) | move(0.0, 0.0, 0.258)
+_e_bar = tube([(0.040, 0.0, 0.258), (0.195, 0.0, 0.258), (0.240, 0.0, 0.325), (0.240, 0.0, _sun_z - 0.042)], r=0.007, segs=10)
+  | rot(0, 0, _e_ang)
+_e_cup = cone(0.014, 0.024, 0.016, segs=18) | move(_ex, _ey, _sun_z - 0.044)
+earth_arm = join([_e_col, _e_bar, _e_cup]) | smooth(36) | pivot((0.0, 0.0, 0.258))
+  | mat("brass_arm_mid", color=(0.86, 0.68, 0.28), metallic=0.96, roughness=0.22, aniso=0.72)
+
+# Volumetric Sapphire Ocean Earth Globe (transmission + ior + volume + dispersion + specular!)
+earth_globe = sphere(0.042, segs=28, rings=16) | move(_ex, _ey, _sun_z) | smooth(45)
+  | parent("earth_arm") | pivot((_ex, _ey, _sun_z))
+  | mat("sapphire_earth", color=(0.88, 0.96, 1.0), roughness=0.02,
+        transmission=0.94, ior=1.66, thickness=0.084, atten_dist=0.14, atten_color=(0.14, 0.56, 1.0),
+        dispersion=0.82, spec_factor=0.92, spec_color=(0.82, 0.94, 1.0))
+
+# Nested Moon Arm parented directly to earth_arm (revolves around Earth while Earth orbits Sun!)
+_mn_bar = tube([(_ex, _ey, _sun_z - 0.052), (_ex + 0.072, _ey, _sun_z - 0.048), (_ex + 0.078, _ey, _sun_z - 0.012)], r=0.0038, segs=8)
+_mn_orb = sphere(0.013, segs=18, rings=12) | move(_ex + 0.078, _ey, _sun_z)
+moon_arm = join([_mn_bar, _mn_orb]) | smooth(38) | parent("earth_arm") | pivot((_ex, _ey, _sun_z))
+  | mat("silver_moon", color=(0.88, 0.90, 0.94), metallic=0.85, roughness=0.24,
+        spec_factor=0.94, spec_color=(0.86, 0.92, 1.0))
+
+# 5c. Saturn Arm (R = 0.345m at +32 deg) + Golden Saturn + Dispersive Crystal Rings!
+_s_ang = 32.0
+_sx = 0.345 * cos(radians(_s_ang))
+_sy = 0.345 * sin(radians(_s_ang))
+_s_col = pipe(0.052, 0.044, 0.022, segs=24) | move(0.0, 0.0, 0.220)
+_s_bar = tube([(0.048, 0.0, 0.220), (0.295, 0.0, 0.220), (0.345, 0.0, 0.310), (0.345, 0.0, _sun_z - 0.048)], r=0.0075, segs=10)
+  | rot(0, 0, _s_ang)
+_s_cup = cone(0.016, 0.028, 0.018, segs=20) | move(_sx, _sy, _sun_z - 0.050)
+saturn_arm = join([_s_col, _s_bar, _s_cup]) | smooth(36) | pivot((0.0, 0.0, 0.220))
+  | mat("brass_arm_outer", color=(0.86, 0.68, 0.28), metallic=0.96, roughness=0.22, aniso=0.72)
+
+saturn_globe = sphere(0.046, segs=28, rings=16) | move(_sx, _sy, _sun_z) | smooth(45)
+  | parent("saturn_arm") | pivot((_sx, _sy, _sun_z))
+  | mat("golden_saturn", color=(0.90, 0.74, 0.44), color2=(0.64, 0.46, 0.22),
+        shader="marble", scale=14.0, metallic=0.18, roughness=0.24, clearcoat=0.68)
+
+saturn_rings = pipe(0.098, 0.062, 0.0045, segs=36) | rot(24, -12, 0) | move(_sx, _sy, _sun_z) | smooth(40)
+  | parent("saturn_arm") | pivot((_sx, _sy, _sun_z))
+  | mat("crystal_saturn_rings", color=(0.98, 0.92, 0.76), roughness=0.04,
+        transmission=0.86, ior=1.54, thickness=0.012, atten_dist=0.18, atten_color=(0.96, 0.78, 0.36),
+        dispersion=0.72, iridescence=0.65, irid_ior=1.42, irid_thickness=360.0)
+
+# --- 6. Hardware GPU Instancing (EXT_mesh_gpu_instancing: 120 Instances!) ---
+# 72 Engraved Brass Zodiac/Degree Index Studs around the elevated Horizon Ring (R = 0.405, z = 0.356)
+_zstud_proto = box(0.018, 0.0045, 0.006) | mat("zodiac_gold", color=(0.95, 0.78, 0.34), metallic=0.98, roughness=0.16)
+_zstud_insts = [
+  (0.405 * cos(radians(i * 5.0)), 0.405 * sin(radians(i * 5.0)), 0.356, i * 5.0,
+   1.35 if (i % 6 == 0) else 0.90)
+  for i in range(72)
+]
+zodiac_studs = _zstud_proto | gpu_instances(_zstud_insts)
+
+# 48 Unlit Crystalline Holographic Constellation Stars around the celestial armillary ring!
+_star_proto = icosphere(0.0065, subdiv=1) | mat("star_node", color=(0.76, 0.96, 1.0), unlit=true)
+_star_insts = [
+  ((0.415 * cos(radians(i * 7.5)),
+    0.415 * sin(radians(i * 7.5)) * cos(radians(23.5)),
+    _sun_z + 0.415 * sin(radians(i * 7.5)) * sin(radians(23.5))),
+   (0.0, 0.0, i * 15.0),
+   (1.25 if (i % 4 == 0) else 0.80, 1.25 if (i % 4 == 0) else 0.80, 1.25 if (i % 4 == 0) else 0.80))
+  for i in range(48)
+]
+constellation_stars = _star_proto | gpu_instances(_star_insts)
+
+# --- 7. glTF 2.0 Animation Clip: "orrery_orbit" (5 channels: 4 nested orbits + morph weights!) ---
+anim_track("mercury_arm", clip="orrery_orbit",
+  rot=[(0.0, (0, 0, 0)), (2.0, (0, 0, 360)), (4.0, (0, 0, 720))])
+anim_track("earth_arm", clip="orrery_orbit",
+  rot=[(0.0, (0, 0, 0)), (2.0, (0, 0, 180)), (4.0, (0, 0, 360))])
+anim_track("moon_arm", clip="orrery_orbit",
+  rot=[(0.0, (0, 0, 0)), (2.0, (0, 0, 360)), (4.0, (0, 0, 720))])
+anim_track("saturn_arm", clip="orrery_orbit",
+  rot=[(0.0, (0, 0, 0)), (2.0, (0, 0, 90)), (4.0, (0, 0, 180))])
+anim_track("sun_corona", clip="orrery_orbit",
+  weights=[(0.0, [0.15, 0.0]), (1.0, [1.0, 0.35]), (2.0, [0.35, 1.0]), (3.0, [0.85, 0.25]), (4.0, [0.15, 0.0])])
+
+# --- 8. Warm Horological Observatory Studio Lighting & Camera ---
+photo()
+light("area",  at=(-1.4, -1.6, 1.75), look=(0.0, 0.0, 0.34), color=(1.0, 0.95, 0.88), power=125, size=1.1)
+light("area",  at=( 1.5, -1.1, 1.30), look=(0.0, 0.0, 0.36), color=(0.76, 0.88, 1.0), power=65,  size=0.9)
+light("point", at=( 0.0,  0.0, _sun_z + 0.09), color=(1.0, 0.72, 0.24), power=18)
+camera(at=(0.82, -1.62, 1.00), look=(0.0, 0.0, 0.40), fov=36)

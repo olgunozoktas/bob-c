@@ -1486,6 +1486,83 @@ static void test_phase15_morph_targets(void) {
     bobc_ctx_destroy(ctx);
 }
 
+static void test_phase16_unlit_uv_transform_and_morph_roundtrip(void) {
+    printf("Testing Phase 16: KHR_materials_unlit, KHR_texture_transform & lossless morph target import_glb()...\n");
+    bobc_ctx_t *ctx = bobc_ctx_create(NULL, NULL);
+    assert(ctx != NULL);
+    bobc_doc_t *doc = bobc_doc_create(ctx);
+    assert(doc != NULL);
+
+    /* Single morphed mesh with KHR_materials_unlit + baked wood shader + KHR_texture_transform -> tests ALL 3 round-trips! */
+    const char *src =
+        "_a = sphere(0.28, segs=16, rings=10) | move(0, 0, 0.35)\n"
+        "_b = _a | scale(1.25, 1.25, 1.25)\n"
+        "_c = _a | deform(\"twist\", axis=\"z\", angle=35)\n"
+        "orb = _a | morph_target(_b, name=\"flare_expand\", weight=0.40)\n"
+        "  | morph_target(_c, name=\"flare_twist\", weight=0.15)\n"
+        "  | mat(\"walnut\", color=(0.35, 0.85, 1.0), unlit=true, uv_scale=(2.5, 1.75), uv_offset=(0.12, 0.25), uv_rot=30)\n"
+        "camera(at=(0.9, -1.2, 0.6), look=(0, 0, 0.35), fov=36)\n";
+
+    assert(bobc_doc_set_source(doc, src, strlen(src)) == BOBC_OK);
+    bobc_eval_opts_t ev = bobc_eval_opts_default();
+    assert(bobc_doc_eval(doc, &ev, NULL) == BOBC_OK);
+    const bobc_scene_t *scene = bobc_doc_scene(doc);
+    assert(scene != NULL && bobc_scene_part_count(scene) == 1);
+
+    mem_sink_t glb = {0};
+    bobc_writer_t gw = { &glb, mem_write_fn, 0, 0 };
+    bobc_export_opts_t eo = bobc_export_opts_default();
+    eo.format = BOBC_FMT_GLB;
+    eo.scene_all = true;
+    assert(bobc_scene_export(ctx, scene, &eo, &gw) == BOBC_OK);
+    uint32_t jlen = bobc_read_le32(glb.buf + 12);
+    char *jcopy = (char *)malloc((size_t)jlen + 1);
+    assert(jcopy != NULL);
+    memcpy(jcopy, glb.buf + 20, jlen);
+    jcopy[jlen] = '\0';
+    assert(strstr(jcopy, "\"KHR_materials_unlit\"") != NULL);
+    assert(strstr(jcopy, "\"KHR_texture_transform\"") != NULL);
+    assert(strstr(jcopy, "\"targetNames\":[\"flare_expand\",\"flare_twist\"]") != NULL);
+    free(jcopy);
+
+    /* Lossless round-trip import of unlit, UV transform, AND both morph targets! */
+    bobc_mesh_t *imp = NULL;
+    assert(bobc_import_mesh_bytes(ctx, glb.buf, glb.len, BOBC_FMT_GLB, &imp) == BOBC_OK && imp != NULL);
+    assert(imp->mat.unlit == true);
+    assert(fabsf(imp->mat.uv_scale[0] - 2.5f) < 0.005f);
+    assert(fabsf(imp->mat.uv_scale[1] - 1.75f) < 0.005f);
+    assert(fabsf(imp->mat.uv_offset[0] - 0.12f) < 0.005f);
+    assert(fabsf(imp->mat.uv_offset[1] - 0.25f) < 0.005f);
+    assert(fabsf(imp->mat.uv_rot_deg - 30.0f) < 0.25f);
+    assert(imp->morph_count == 2u && imp->morphs != NULL);
+    assert(strcmp(imp->morphs[0].name, "flare_expand") == 0);
+    assert(strcmp(imp->morphs[1].name, "flare_twist") == 0);
+    assert(fabsf(imp->morphs[0].default_weight - 0.40f) < 0.005f);
+    assert(fabsf(imp->morphs[1].default_weight - 0.15f) < 0.005f);
+    double max_md = 0.0;
+    for (uint32_t v = 0; v < imp->vert_count; ++v) {
+        double d = fabs((double)imp->morphs[0].dx[v]) + fabs((double)imp->morphs[0].dy[v]) + fabs((double)imp->morphs[0].dz[v]);
+        if (d > max_md) max_md = d;
+    }
+    assert(max_md > 0.05);
+    bobc_mesh_release(imp);
+    free(glb.buf);
+
+    /* Render unlit + morphed surface cleanly under ASan/UBSan */
+    uint8_t *rgba = (uint8_t *)calloc(64u * 64u * 4u, 1);
+    assert(rgba != NULL);
+    bobc_render_opts_t ro = bobc_render_opts_default();
+    ro.width = 64; ro.height = 64; ro.spp = 4; ro.denoise = false;
+    ro.mode = BOBC_RENDER_DRAFT;
+    assert(bobc_render_rgba8(ctx, scene, &ro, NULL, rgba) == BOBC_OK);
+    ro.mode = BOBC_RENDER_PATHTRACE;
+    assert(bobc_render_rgba8(ctx, scene, &ro, NULL, rgba) == BOBC_OK);
+    free(rgba);
+
+    bobc_doc_destroy(doc);
+    bobc_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_first_milestone_and_error_recovery();
     test_kernel_closed_and_glb_bounds();
@@ -1508,6 +1585,7 @@ int main(void) {
     test_phase13_gpu_instancing();
     test_phase14_dispersion_specular_and_instancing_roundtrip();
     test_phase15_morph_targets();
+    test_phase16_unlit_uv_transform_and_morph_roundtrip();
     printf("ALL UNIT TESTS PASSED!\n");
     return 0;
 }

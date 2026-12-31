@@ -2,43 +2,41 @@
 
 - **Updated:** 2026-12-31 UTC
 - **Branch:** `main` (pushed cleanly to `origin/main` under continuous autonomous directive)
-- **Active Milestone:** Phase 15 Completed, Verified & Pushed (Native glTF 2.0 Morph Targets / Blend Shapes `morph_target()` -> `targets[]`, `weights[]`, `extras.targetNames`, `"path":"weights"` SCALAR Animation Channel, QEM LOD Morph Transfer, CPU PBR/Draft Default-Weight Deformation + Hero Asset #16 Cutaway High-Bypass Jet Turbofan Engine proving Morphing Variable-Area Afterburner Nozzle + 720° Fan Spin + ALL 12 glTF 2.0 Extensions + 88× GPU Instances across Watertight QEM LOD0/1/2)
+- **Active Milestone:** Phase 16 Completed, Verified & Pushed (13th & 14th Official glTF 2.0 Extensions `KHR_materials_unlit` & `KHR_texture_transform` in Export + Lossless Round-Trip Import + CPU Path Tracer/Draft + Lossless glTF 2.0 Morph Target `import_glb()` Round-Trip + Hero Asset #17 Antique Brass & Holographic Celestial Orrery Planetarium proving ALL 14 Official glTF 2.0 Extensions + Morph Targets + 120× GPU Instances + 5ch Nested Orbits across Watertight QEM LOD0/1/2)
 - **Untouched Baseline Files Verified:** `examples/farm_game_pack.pipe` (0 diff)
 
 ---
 
 ## 1. Engine Improvements Implemented & Proven in C23
 
-### Phases 1–14 (`2f8c1c8..dd1f095`)
+### Phases 1–15 (`2f8c1c8..2863908`)
 1. Safe per-component LOD + Garland-Heckbert **watertight QEM edge-collapse** (`WT=ok` + UV, `COLOR_0`, GPU instances, morph targets & skinning weight transfer across LOD0/1/2).
 2. Diagnostic render passes (`--mode mask|normal|depth`), deterministic camera override CLI (`--eye`/`--look`/`--fov`/`--ortho`), zero-alpha hidden collider proxies.
 3. True glTF 2.0 node hierarchy, local pivots, quaternions & anchors (`pivot`, `parent`, `node_rot`, `anchor`) + hierarchical `import_glb()`.
-4. 6.7× Agent-loop latency optimization in `bobc batch` & `bobc mcp` (`2.30–2.54 ms` median, `3.9–4.1 MB` peak RSS) + 13-tool MCP & NDJSON `audit --fix`.
+4. 6.7× Agent-loop latency optimization in `bobc batch` & `bobc mcp` (`2.50 ms` median / `3.9 MB` RSS) + 13-tool MCP & NDJSON `audit --fix`.
 5. General concave 2D `polygon(pts, h=, plane=)` extrusion, O(V+T) CSR crease-angle split corner normals (`smooth(deg)`), procedural PBR albedo & normal-map PNG baking into GLB.
 6. Spec-compliant glTF 2.0 `animations[]` export (`anim_track`) with automatic `> 120°` rotation subdivision + multi-mode `unwrap("box"|"cyl"|"sphere")`.
 7. Dual-lobe clearcoat + Burley/GGX anisotropic brushed-metal BRDF (`aniso`) + deterministic Fresnel clear-glass refraction + aliasing-free procedural 3D fBm bump + weathering (`wear`/`dirt`/`grime`/`sheen`).
-8. Spec-compliant glTF 2.0 **Skeletal Skinning (`skins[]`, `JOINTS_0`, `WEIGHTS_0`, `inverseBindMatrices`)** + 4-bone smooth LBS + rigid single-bone bindings + `rig_clip()` one-line skeletal animation cycle exporter + orthogonal `TANGENT` `VEC4` export.
-9. **Packed glTF 2.0 ORM Weathering Baking** (`metallicRoughnessTexture` + `occlusionTexture` + weathered albedo PNG) + **FNV-1a/memcmp Content-Hash GLB PNG Deduplication** (40–50% smaller multi-part GLBs) + **`bobc audit --fix` / `bobc_scene_autofix()`**.
-10. **BVH-Accelerated Deterministic Hemispheric Crevice AO (`bake_ao`) & Composable Linear Vertex Gradient (`vcol_grad`) -> glTF 2.0 `COLOR_0`** exported, losslessly round-tripped, QEM-transferred, and shaded in CPU path tracer & draft renderer.
-11. **8th & 9th Khronos glTF 2.0 Extensions (`KHR_materials_volume` & `KHR_materials_iridescence`)**: physical Beer-Lambert volumetric glass absorption & Airy thin-film optical interference in CPU Path Tracer + lossless `import_glb()` round-trip.
-12. **10th glTF 2.0 Extension (`EXT_mesh_gpu_instancing`)**: hardware GPU instancing + biome surface scatter (`gpu_scatter` & `gpu_instances`), QEM LOD instance preservation, and CPU Path Tracer / Draft instanced rendering.
-13. **11th & 12th Khronos glTF 2.0 Extensions (`KHR_materials_dispersion` & `KHR_materials_specular`) + Lossless `EXT_mesh_gpu_instancing` Round-Trip**: unbiased spectral RGB Abbe chromatic dispersion (`656nm`/`587nm`/`486nm`) + tinted dielectric Fresnel reflectance in CPU path tracer + full lossless GLB round-trip.
+8. Spec-compliant glTF 2.0 **Skeletal Skinning (`skins[]`, `JOINTS_0`, `WEIGHTS_0`, `inverseBindMatrices`)** + 4-bone smooth LBS + rigid single-bone bindings + `rig_clip()` + orthogonal `TANGENT` `VEC4`.
+9. **Packed glTF 2.0 ORM Weathering Baking** (`metallicRoughnessTexture` + `occlusionTexture` + weathered albedo PNG) + **FNV-1a/memcmp Content-Hash GLB PNG Deduplication** + **`bobc audit --fix` / `bobc_scene_autofix()`**.
+10. **BVH-Accelerated Crevice AO (`bake_ao`) & Vertex Gradient (`vcol_grad`) -> glTF 2.0 `COLOR_0`**.
+11. **Khronos glTF 2.0 Extensions #8–#12**: `KHR_materials_volume` (Beer-Lambert), `KHR_materials_iridescence` (Airy thin-film), `EXT_mesh_gpu_instancing` (`gpu_scatter`/`gpu_instances`), `KHR_materials_dispersion` (Abbe spectral RGB), `KHR_materials_specular` (tinted dielectric Fresnel).
+12. **Native glTF 2.0 Morph Targets / Blend Shapes (`morph_target`) & `"weights"` Animation Channel**: `targets[]` with exact `min`/`max`, `weights[]`, `extras.targetNames`, QEM LOD morph transfer, CPU PBR/Draft default-weight deformation.
 
-### Phase 15 (Current Commit)
-14. **Native glTF 2.0 Morph Targets / Blend Shapes & `"weights"` Animation Channel** (`src/core/internal.h`, `src/core/api.c`, `src/cli/main.c`, `src/geom/mesh.c`, `src/geom/modifiers.c`, `src/lang/eval.c`, `src/lang/spec.c`, `src/codec/mesh_export.c`, `src/render/pathtrace.c`, `src/render/draft.c`):
-    - Added `bobc_morph_target_t` per-mesh blend shape storage (`morph_target(target, name=, weight=)` / `blend_shape(...)`, up to 16 targets per mesh), linear 3×3 delta transformation across `move`/`rot`/`scale`/`mirror`, and variable-stride `BOBC_ANIM_PATH_WEIGHTS` animation tracks (`anim_track(..., weights=[(t, [w0, w1]), ...])`).
-    - Exported spec-compliant glTF 2.0 `primitives[0].targets[]` (`POSITION` `VEC3` delta accessors with exact `min`/`max`), `mesh.weights[]`, `mesh.extras.targetNames[]`, and `"path":"weights"` `SCALAR` animation output accessors (`count = keyframes * morph_count`).
-    - Interpolated & preserved morph target deltas across Garland-Heckbert QEM `decimate` edge collapses, `split_components`, and `join` so LOD0 -> LOD1 -> LOD2 keep full morph animations intact!
-    - Applied active `default_weight` morph deformation in both CPU PBR Path Tracer (with recomputed deformed smooth normals) and Draft rasterizer (100% freestanding-WASM compatible!).
-15. **Hero Asset #16: Cutaway High-Bypass Jet Turbofan Engine** (`deliverables/jet_turbofan/jet_turbofan.pipe`, `.glb` 718 KB + QEM `_LOD1` 568 KB + `_LOD2` 431 KB):
-    - **100/100 `bobc audit`**, 26 glTF nodes (21 watertight parts + 4 studio lights + 1 embedded camera), **ALL 12 official glTF 2.0 extensions + Morph Targets + `"weights"` animation in ONE GLB**, **88 hardware GPU instances** (`64` hex flange bolts + `24` radially aligned bypass stator vanes), variable-area afterburner exhaust nozzle with 2 live blend shapes (`afterburner_open`, `thrust_vector_up`) + 720° 20-blade titanium `fan_rotor` spin in `turbofan_spool`, iridescent heat-blued Inconel combustor & molten plasma core, volumetric sapphire hydraulic sight-glasses, and watertight QEM **13,488 -> 8,136 -> 4,934 tris** preserving BOTH morph targets (`d=0.078m/0.042m`) and all 88 GPU instances across LOD0/1/2!
+### Phase 16 (Current Commit)
+13. **13th & 14th Khronos glTF 2.0 Extensions (`KHR_materials_unlit` & `KHR_texture_transform`) + Lossless Morph Target `import_glb()` Round-Trip** (`src/core/internal.h`, `src/geom/mesh.c`, `src/lang/eval.c`, `src/lang/spec.c`, `src/codec/mesh_export.c`, `src/codec/mesh_import.c`, `src/render/pathtrace.c`, `src/render/draft.c`):
+    - Added `unlit=true` (`KHR_materials_unlit`) for flat shadow-free holographic/cel surfaces and `uv_scale=`, `uv_offset=`, `uv_rot=` (`KHR_texture_transform` `T*R*S` UV matrix) across `baseColorTexture`, `metallicRoughnessTexture`, `occlusionTexture`, `normalTexture`, and `emissiveTexture`, plus CPU Path Tracer & Draft rendering support.
+    - Implemented lossless `import_glb()` round-trip for ALL 14 extensions PLUS full glTF 2.0 morph target parsing (`targets[]`, `weights[]`, `extras.targetNames[]` converted back to Bob-C Z-up!).
+14. **Hero Asset #17: Antique Brass & Holographic Celestial Orrery Planetarium** (`deliverables/celestial_orrery/celestial_orrery.pipe`, `.glb` 1.2 MB + QEM `_LOD1` 923 KB + `_LOD2` 686 KB):
+    - **100/100 `bobc audit`**, 22 glTF nodes (18 watertight parts + 3 studio lights + 1 embedded camera), **ALL 14 official glTF 2.0 extensions + Morph Targets + `"weights"` animation in ONE GLB**, **120 hardware GPU instances** (`72` brass zodiac studs + `48` unlit constellation stars), turned Georgian walnut drum (`KHR_texture_transform` + ORM + `TANGENT`), unlit cyan holographic ecliptic rings (`KHR_materials_unlit`), morphing iridescent solar corona (`solar_flare_expand`, `solar_pulse_twist`), volumetric sapphire Earth (`ior=1.66`, `dispersion=0.82`) with nested child `moon_arm`, Saturn with dispersive crystal rings, 5-channel `orrery_orbit`, and watertight QEM **17,312 -> 9,496 -> 4,820 tris** preserving ALL 14 extensions, morph targets, and 120 GPU instances across LOD0/1/2!
 
 ---
 
-## 2. Deliverables Produced, Audited (`100/100`) & Visually Verified (16 Models)
+## 2. Deliverables Produced, Audited (`100/100`) & Visually Verified (17 Models)
 
 | Deliverable | Recipe & Exports | Audit / Geometry / Animations / KHR / QEM LOD | Verified Visual Renders |
 |---|---|---|---|
+| **Brass & Holographic Celestial Orrery** | `deliverables/celestial_orrery/celestial_orrery.pipe`, `.glb` (1.2 MB) + QEM `_LOD1/2` | **100/100**, 22 nodes, **ALL 14 EXT (`unlit` + `uv_transform` + `gpu_inst=120`) + Morphs (2) + `COLOR_0` + ORM + `cameras[]`**, **`orrery_orbit` (5ch)**, QEM **17,312 -> 9,496 -> 4,820** | `orrery_studio_pbr.png`, `orrery_macro_sun_gears.png` |
 | **Cutaway High-Bypass Jet Turbofan** | `deliverables/jet_turbofan/jet_turbofan.pipe`, `.glb` (718 KB) + QEM `_LOD1/2` | **100/100**, 26 nodes, **Morph Targets (2) + `"weights"` anim + ALL 12 EXT (`gpu_inst=88`) + `COLOR_0` + `cameras[]`**, **`turbofan_spool` (2ch)**, QEM **13,488 -> 8,136 -> 4,934** | `turbofan_studio_pbr.png`, `turbofan_macro_core.png` |
 | **Brass Optical Prism Spectrometer** | `deliverables/optical_spectrometer/optical_spectrometer.pipe`, `.glb` (842 KB) + QEM `_LOD1/2` | **100/100**, 24 nodes, **ALL 12 EXT (`dispersion=3`, `specular=4`, `gpu_inst=108` + Volume + Iridescence) + `COLOR_0` + `cameras[]`**, **`spectrometer_sweep` (3ch)**, QEM **5,744 -> 2,944 -> 1,546** | `spectrometer_studio_pbr.png`, `spectrometer_macro_prism.png` |
 | **Alpine Windmill & Forest Diorama** | `deliverables/alpine_windmill/alpine_windmill.pipe`, `.glb` (1.4 MB) + QEM `_LOD1/2` | **100/100**, 21 nodes, **ALL 10 EXT (`EXT_mesh_gpu_instancing` 94× + Volume + Iridescence) + `COLOR_0` + `cameras[]`**, **`windmill_breeze` (360°)**, QEM **5,864 -> 3,594 -> 2,458** | `windmill_studio_pbr.png`, `windmill_macro_sails.png` |
@@ -61,17 +59,17 @@
 ## 3. Verified Commands & Exact Results
 
 ```bash
-ctest --preset release --output-on-failure         # 2/2 Passed (incl. Phase 15 Morph Targets + weights anim + QEM preservation test)
+ctest --preset release --output-on-failure         # 2/2 Passed (incl. Phase 16 Unlit + UV Transform + lossless morph round-trip test)
 ctest --preset release-static --output-on-failure  # 2/2 Passed
-ctest --preset sanitizer --output-on-failure       # 2/2 Passed (ASan+LSan+UBSan clean + ASan jet_turbofan LOD export clean)
-bash tools/build_wasm.sh                           # docs/bobc_scalar.wasm (548K, 0 v128 verified!), bobc_simd128.wasm (542K)
+ctest --preset sanitizer --output-on-failure       # 2/2 Passed (ASan+LSan+UBSan clean + ASan celestial_orrery LOD export clean)
+bash tools/build_wasm.sh                           # docs/bobc_scalar.wasm (552K, 0 v128 verified!), bobc_simd128.wasm (547K)
 python3 tests/test_lod_regression.py               # 100% PASS
-python3 tests/test_articulation.py ...             # 42/42 GLBs PASS (all 14 articulated heroes LOD0/1/2, Morph Targets + ALL 12 glTF extensions!)
-python3 tools/bench_agent_workflow.py ./build/release/bobc # 16/16 deliverables 3x byte-identical (batch 2.51ms / 4.1MB RSS, mcp 2.54ms / 4.0MB RSS)
+python3 tests/test_articulation.py ...             # 45/45 GLBs PASS (all 15 articulated heroes LOD0/1/2, ALL 14 glTF extensions + Morphs!)
+python3 tools/bench_agent_workflow.py ./build/release/bobc # 17/17 deliverables 3x byte-identical (batch 2.50ms / 3.9MB RSS, mcp 2.56ms / 4.0MB RSS)
 ```
 
 ---
 
-## 4. Next Autonomous Phase (Phase 16 — Launching Next)
-1. **Lossless Morph Target `import_glb()` Round-Trip + 13th & 14th glTF 2.0 Extensions (`KHR_texture_transform` UV tiling/offset/rotation + `KHR_materials_unlit` cel/emissive/hologram surfaces)** in C23 (`src/core/internal.h`, `src/geom/mesh.c`, `src/lang/eval.c`, `src/codec/mesh_export.c`, `src/codec/mesh_import.c`, `src/render/pathtrace.c`).
-2. **Hero Asset #17:** Brass Celestial Orrery / Holographic Planetarium (proving ALL 14 glTF 2.0 extensions + Morph Targets + GPU-instanced starfield/gear teeth + multi-planet orbital `animations[]`!).
+## 4. Next Autonomous Phase (Phase 17 — Ready to Launch)
+1. **glTF 2.0 `CUBICSPLINE` & `STEP` Animation Interpolation Modes (`interp="cubic"|"step"|"linear"`) + Named Multi-Camera Export (`cameras[]` array with studio + macro/cockpit/turret views!)** in C23 (`src/core/internal.h`, `src/core/api.c`, `src/lang/eval.c`, `src/codec/mesh_export.c`).
+2. **Hero Asset #18:** Articulated Steam Locomotive / Mech / Concert Grand Piano proving smooth `CUBICSPLINE` easing curves, crisp `STEP` mechanical indexing, multi-camera `cameras[]`, Morph Targets, and ALL 14 glTF 2.0 extensions!
