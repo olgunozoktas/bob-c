@@ -233,7 +233,25 @@ void bobc_mesh_release(bobc_mesh_t *m) {
     if (m->bone_idx) bobc_free(ctx, m->bone_idx, (size_t)m->vert_count * 4u * sizeof(uint16_t));
     if (m->bone_weight) bobc_free(ctx, m->bone_weight, (size_t)m->vert_count * 4u * sizeof(float));
     if (m->bound_rig) bobc_free(ctx, m->bound_rig, sizeof(bobc_rig_t));
+    if (m->instances) bobc_free(ctx, m->instances, (size_t)m->instance_count * sizeof(bobc_instance_t));
     bobc_free(ctx, m, sizeof(bobc_mesh_t));
+}
+
+void bobc_instance_matrix(const bobc_instance_t *inst, double out[12]) {
+    double rx = (double)inst->rot_deg[0] * (BOBC_PI / 180.0);
+    double ry = (double)inst->rot_deg[1] * (BOBC_PI / 180.0);
+    double rz = (double)inst->rot_deg[2] * (BOBC_PI / 180.0);
+    double cx = cos(rx), sx = sin(rx);
+    double cy = cos(ry), sy = sin(ry);
+    double cz = cos(rz), sz = sin(rz);
+    /* R = Rz * Ry * Rx, then post-multiply by diag(scx, scy, scz) */
+    double r00 = cz * cy,                  r01 = cz * sy * sx - sz * cx, r02 = cz * sy * cx + sz * sx;
+    double r10 = sz * cy,                  r11 = sz * sy * sx + cz * cx, r12 = sz * sy * cx - cz * sx;
+    double r20 = -sy,                      r21 = cy * sx,                r22 = cy * cx;
+    double scx = (double)inst->scale[0], scy = (double)inst->scale[1], scz = (double)inst->scale[2];
+    out[0] = r00 * scx; out[1] = r01 * scy; out[2]  = r02 * scz; out[3]  = (double)inst->pos[0];
+    out[4] = r10 * scx; out[5] = r11 * scy; out[6]  = r12 * scz; out[7]  = (double)inst->pos[1];
+    out[8] = r20 * scx; out[9] = r21 * scy; out[10] = r22 * scz; out[11] = (double)inst->pos[2];
 }
 
 bobc_mesh_t *bobc_mesh_clone(const bobc_mesh_t *m) {
@@ -282,6 +300,13 @@ bobc_mesh_t *bobc_mesh_clone(const bobc_mesh_t *m) {
             memcpy(c->bone_weight, m->bone_weight, (size_t)m->vert_count * 4u * sizeof(float));
             *c->bound_rig = *m->bound_rig;
             c->has_skin = true;
+        }
+    }
+    if (m->instance_count > 0u && m->instances) {
+        c->instances = (bobc_instance_t *)bobc_alloc(c->ctx, (size_t)m->instance_count * sizeof(bobc_instance_t));
+        if (c->instances) {
+            memcpy(c->instances, m->instances, (size_t)m->instance_count * sizeof(bobc_instance_t));
+            c->instance_count = m->instance_count;
         }
     }
     c->mat = m->mat;
@@ -473,6 +498,10 @@ void bobc_mesh_rehash(bobc_mesh_t *m) {
         h = bobc_hash_mix64(h, bobc_fnv1a64(m->i0, m->tri_count * sizeof(uint32_t)));
         h = bobc_hash_mix64(h, bobc_fnv1a64(m->i1, m->tri_count * sizeof(uint32_t)));
         h = bobc_hash_mix64(h, bobc_fnv1a64(m->i2, m->tri_count * sizeof(uint32_t)));
+    }
+    if (m->instance_count > 0u && m->instances) {
+        h = bobc_hash_mix64(h, m->instance_count);
+        h = bobc_hash_mix64(h, bobc_fnv1a64(m->instances, (size_t)m->instance_count * sizeof(bobc_instance_t)));
     }
     m->content_hash = h ? h : 1ULL;
 }

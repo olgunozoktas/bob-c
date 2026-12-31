@@ -1962,6 +1962,13 @@ bobc_mesh_t *bobc_op_decimate(bobc_ctx_t *ctx, const bobc_mesh_t *m, double rati
                     }
                     bobc_rig_rebind_weights(ctx, joined, m->bound_rig, uniform_b);
                 }
+                if (m->instance_count > 0u && m->instances && !joined->instances) {
+                    joined->instances = (bobc_instance_t *)bobc_alloc(ctx, (size_t)m->instance_count * sizeof(bobc_instance_t));
+                    if (joined->instances) {
+                        memcpy(joined->instances, m->instances, (size_t)m->instance_count * sizeof(bobc_instance_t));
+                        joined->instance_count = m->instance_count;
+                    }
+                }
                 return joined;
             }
         } else {
@@ -1980,6 +1987,13 @@ bobc_mesh_t *bobc_op_decimate(bobc_ctx_t *ctx, const bobc_mesh_t *m, double rati
             if (m->bone_idx[v * 4u] != (uint16_t)uniform_b || m->bone_weight[v * 4u] <= 0.999f) uniform_b = -1;
         }
         bobc_rig_rebind_weights(ctx, res, m->bound_rig, uniform_b);
+    }
+    if (res && m->instance_count > 0u && m->instances && !res->instances) {
+        res->instances = (bobc_instance_t *)bobc_alloc(ctx, (size_t)m->instance_count * sizeof(bobc_instance_t));
+        if (res->instances) {
+            memcpy(res->instances, m->instances, (size_t)m->instance_count * sizeof(bobc_instance_t));
+            res->instance_count = m->instance_count;
+        }
     }
     return res;
 }

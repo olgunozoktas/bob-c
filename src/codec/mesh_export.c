@@ -543,6 +543,8 @@ static bobc_status_t export_glb(
             if (!skin_rig) skin_rig = m->bound_rig;
             /* Skinned meshes bind in world coordinates with identity node transform per glTF 2.0 spec */
             nr->skin_idx = 0;
+        } else if (m->instance_count > 0u && m->instances) {
+            /* GPU-instanced meshes keep local prototype at (0,0,0); EXT_mesh_gpu_instancing carries world TRS */
         } else if (m->has_custom_pivot) {
             nr->piv[0] = m->custom_pivot[0]; nr->piv[1] = m->custom_pivot[1]; nr->piv[2] = m->custom_pivot[2];
         } else if (m->tri_count > 0 && m->pivot_mode == BOBC_PIVOT_CENTER) {
@@ -554,9 +556,11 @@ static bobc_status_t export_glb(
             nr->piv[1] = 0.5 * (m->bbox_min[1] + m->bbox_max[1]);
             nr->piv[2] = m->bbox_min[2];
         }
-        nr->rot_deg[0] = m->node_rot_deg[0];
-        nr->rot_deg[1] = m->node_rot_deg[1];
-        nr->rot_deg[2] = m->node_rot_deg[2];
+        if (!(m->instance_count > 0u && m->instances)) {
+            nr->rot_deg[0] = m->node_rot_deg[0];
+            nr->rot_deg[1] = m->node_rot_deg[1];
+            nr->rot_deg[2] = m->node_rot_deg[2];
+        }
     }
     for (uint32_t ni = 0; ni < n_nodes; ++ni) {
         const bobc_mesh_t *m = scene->parts[nrecs[ni].part_idx].mesh;
@@ -583,6 +587,7 @@ static bobc_status_t export_glb(
     bool used_ext_clearcoat = false, used_ext_transmission = false, used_ext_ior = false;
     bool used_ext_volume = false, used_ext_iridescence = false;
     bool used_ext_aniso = false, used_ext_sheen = false, used_ext_emissive_strength = false, used_ext_lights = false;
+    bool used_ext_gpu_instancing = false;
     for (uint32_t ni = 0; ni < n_nodes; ++ni) {
         size_t i = nrecs[ni].part_idx;
         const bobc_mesh_t *m = scene->parts[i].mesh;
@@ -1211,6 +1216,76 @@ static bobc_status_t export_glb(
                      (double)q[0], (double)q[1], (double)q[2], (double)q[3]);
             ok = bobc_buf_append(&nodes_json, ntmp, strlen(ntmp));
         }
+        const bobc_mesh_t *nm = scene->parts[nrecs[ni].part_idx].mesh;
+        if (ok && nm && nm->instance_count > 0u && nm->instances && nrecs[ni].mesh_idx >= 0) {
+            uint32_t icnt = nm->instance_count;
+            float *it = (float *)bobc_alloc(ctx, (size_t)icnt * 3u * sizeof(float));
+            float *ir = (float *)bobc_alloc(ctx, (size_t)icnt * 4u * sizeof(float));
+            float *is = (float *)bobc_alloc(ctx, (size_t)icnt * 3u * sizeof(float));
+            if (!it || !ir || !is) {
+                if (it) bobc_free(ctx, it, (size_t)icnt * 3u * sizeof(float));
+                if (ir) bobc_free(ctx, ir, (size_t)icnt * 4u * sizeof(float));
+                if (is) bobc_free(ctx, is, (size_t)icnt * 3u * sizeof(float));
+                st = BOBC_ERR_OOM;
+                goto cleanup;
+            }
+            float tmin[3] = { 1e30f, 1e30f, 1e30f };
+            float tmax[3] = { -1e30f, -1e30f, -1e30f };
+            for (uint32_t k = 0; k < icnt; ++k) {
+                const bobc_instance_t *in = &nm->instances[k];
+                float gx = glb_norm_zero((float)((double)in->pos[0] * to_m));
+                float gy = glb_norm_zero((float)((double)in->pos[2] * to_m));
+                float gz = glb_norm_zero((float)(-(double)in->pos[1] * to_m));
+                it[k * 3u + 0u] = gx; it[k * 3u + 1u] = gy; it[k * 3u + 2u] = gz;
+                if (gx < tmin[0]) tmin[0] = gx; if (gx > tmax[0]) tmax[0] = gx;
+                if (gy < tmin[1]) tmin[1] = gy; if (gy > tmax[1]) tmax[1] = gy;
+                if (gz < tmin[2]) tmin[2] = gz; if (gz > tmax[2]) tmax[2] = gz;
+                glb_euler_zup_to_quat((double)in->rot_deg[0], (double)in->rot_deg[1], (double)in->rot_deg[2], &ir[k * 4u]);
+                is[k * 3u + 0u] = glb_norm_zero(in->scale[0]);
+                is[k * 3u + 1u] = glb_norm_zero(in->scale[2]);
+                is[k * 3u + 2u] = glb_norm_zero(in->scale[1]);
+            }
+            while (ok && (bin.len & 3u)) { uint8_t z0 = 0; ok = bobc_buf_append(&bin, &z0, 1); }
+            size_t it_off = bin.len, it_len = (size_t)icnt * 3u * sizeof(float);
+            if (ok) ok = bobc_buf_append(&bin, it, it_len);
+            while (ok && (bin.len & 3u)) { uint8_t z0 = 0; ok = bobc_buf_append(&bin, &z0, 1); }
+            size_t ir_off = bin.len, ir_len = (size_t)icnt * 4u * sizeof(float);
+            if (ok) ok = bobc_buf_append(&bin, ir, ir_len);
+            while (ok && (bin.len & 3u)) { uint8_t z0 = 0; ok = bobc_buf_append(&bin, &z0, 1); }
+            size_t is_off = bin.len, is_len = (size_t)icnt * 3u * sizeof(float);
+            if (ok) ok = bobc_buf_append(&bin, is, is_len);
+            while (ok && (bin.len & 3u)) { uint8_t z0 = 0; ok = bobc_buf_append(&bin, &z0, 1); }
+            bobc_free(ctx, it, it_len);
+            bobc_free(ctx, ir, ir_len);
+            bobc_free(ctx, is, is_len);
+
+            uint32_t bv_t = bv_idx++, bv_r = bv_idx++, bv_s = bv_idx++;
+            uint32_t ac_t = acc_idx++, ac_r = acc_idx++, ac_s = acc_idx++;
+            char ibuf[512];
+            snprintf(ibuf, sizeof(ibuf),
+                "%s{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":%zu},"
+                "{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":%zu},"
+                "{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":%zu}",
+                (bv_t > 0u) ? "," : "", it_off, it_len, ir_off, ir_len, is_off, is_len);
+            if (ok) ok = bobc_buf_append(&bvs_json, ibuf, strlen(ibuf));
+
+            snprintf(ibuf, sizeof(ibuf),
+                "%s{\"bufferView\":%u,\"componentType\":5126,\"count\":%u,\"type\":\"VEC3\","
+                "\"min\":[%.7g,%.7g,%.7g],\"max\":[%.7g,%.7g,%.7g]},"
+                "{\"bufferView\":%u,\"componentType\":5126,\"count\":%u,\"type\":\"VEC4\"},"
+                "{\"bufferView\":%u,\"componentType\":5126,\"count\":%u,\"type\":\"VEC3\"}",
+                (ac_t > 0u) ? "," : "", bv_t, icnt,
+                (double)tmin[0], (double)tmin[1], (double)tmin[2],
+                (double)tmax[0], (double)tmax[1], (double)tmax[2],
+                bv_r, icnt, bv_s, icnt);
+            if (ok) ok = bobc_buf_append(&accs_json, ibuf, strlen(ibuf));
+
+            snprintf(ibuf, sizeof(ibuf),
+                ",\"extensions\":{\"EXT_mesh_gpu_instancing\":{\"attributes\":{\"TRANSLATION\":%u,\"ROTATION\":%u,\"SCALE\":%u}}}",
+                ac_t, ac_r, ac_s);
+            if (ok) ok = bobc_buf_append(&nodes_json, ibuf, strlen(ibuf));
+            used_ext_gpu_instancing = true;
+        }
         bool has_child = false;
         for (uint32_t ci = 0; ci < n_nodes; ++ci) {
             if (nrecs[ci].parent_ni == (int32_t)ni) {
@@ -1702,7 +1777,8 @@ static bobc_status_t export_glb(
     }
     if (used_ext_clearcoat || used_ext_transmission || used_ext_ior ||
         used_ext_volume || used_ext_iridescence ||
-        used_ext_aniso || used_ext_sheen || used_ext_emissive_strength || used_ext_lights) {
+        used_ext_aniso || used_ext_sheen || used_ext_emissive_strength ||
+        used_ext_lights || used_ext_gpu_instancing) {
         bool sep = false;
         if (!bobc_buf_append(&json, "],\"extensionsUsed\":[", 20)) { st = BOBC_ERR_OOM; goto cleanup; }
         if (used_ext_clearcoat) {
@@ -1749,6 +1825,12 @@ static bobc_status_t export_glb(
         if (used_ext_lights) {
             if (sep && !bobc_buf_append(&json, ",", 1)) { st = BOBC_ERR_OOM; goto cleanup; }
             if (!bobc_buf_append(&json, "\"KHR_lights_punctual\"", 21)) { st = BOBC_ERR_OOM; goto cleanup; }
+            sep = true;
+        }
+        if (used_ext_gpu_instancing) {
+            static const char k_gpu[] = "\"EXT_mesh_gpu_instancing\"";
+            if (sep && !bobc_buf_append(&json, ",", 1)) { st = BOBC_ERR_OOM; goto cleanup; }
+            if (!bobc_buf_append(&json, k_gpu, sizeof(k_gpu) - 1u)) { st = BOBC_ERR_OOM; goto cleanup; }
         }
     }
 

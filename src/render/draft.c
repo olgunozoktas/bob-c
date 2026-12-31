@@ -145,11 +145,27 @@ static void render_viewport(
                           scene->parts[pi].report_valid && scene->parts[pi].report.watertight &&
                           scene->parts[pi].report.volume > 1e-12);
 
-        for (uint32_t ti = 0; ti < m->tri_count; ++ti) {
-            uint32_t ia = m->i0[ti], ib = m->i1[ti], ic = m->i2[ti];
-            bobc_v3 pa = v3(m->vx[ia], m->vy[ia], m->vz[ia]);
-            bobc_v3 pb = v3(m->vx[ib], m->vy[ib], m->vz[ib]);
-            bobc_v3 pc = v3(m->vx[ic], m->vy[ic], m->vz[ic]);
+        bool instanced = (m->instance_count > 0u && m->instances != NULL);
+        uint32_t inst_n = instanced ? m->instance_count : 1u;
+        for (uint32_t ii = 0; ii < inst_n; ++ii) {
+            double imat[12];
+            if (instanced) bobc_instance_matrix(&m->instances[ii], imat);
+            for (uint32_t ti = 0; ti < m->tri_count; ++ti) {
+                uint32_t ia = m->i0[ti], ib = m->i1[ti], ic = m->i2[ti];
+                bobc_v3 pa = v3(m->vx[ia], m->vy[ia], m->vz[ia]);
+                bobc_v3 pb = v3(m->vx[ib], m->vy[ib], m->vz[ib]);
+                bobc_v3 pc = v3(m->vx[ic], m->vy[ic], m->vz[ic]);
+                if (instanced) {
+                    pa = v3(imat[0]*pa.x + imat[1]*pa.y + imat[2]*pa.z + imat[3],
+                            imat[4]*pa.x + imat[5]*pa.y + imat[6]*pa.z + imat[7],
+                            imat[8]*pa.x + imat[9]*pa.y + imat[10]*pa.z + imat[11]);
+                    pb = v3(imat[0]*pb.x + imat[1]*pb.y + imat[2]*pb.z + imat[3],
+                            imat[4]*pb.x + imat[5]*pb.y + imat[6]*pb.z + imat[7],
+                            imat[8]*pb.x + imat[9]*pb.y + imat[10]*pb.z + imat[11]);
+                    pc = v3(imat[0]*pc.x + imat[1]*pc.y + imat[2]*pc.z + imat[3],
+                            imat[4]*pc.x + imat[5]*pc.y + imat[6]*pc.z + imat[7],
+                            imat[8]*pc.x + imat[9]*pc.y + imat[10]*pc.z + imat[11]);
+                }
 
             if (opts->mode == BOBC_RENDER_SECTION && pa.z > sec_z && pb.z > sec_z && pc.z > sec_z) continue;
 
@@ -350,6 +366,7 @@ static void render_viewport(
                 }
                 w0_row += dw0_dy; w1_row += dw1_dy; w2_row += dw2_dy;
             }
+        }
         }
     }
 

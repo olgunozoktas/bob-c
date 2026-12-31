@@ -255,8 +255,14 @@ bool bobc_scene_autofix(
                 pt->mesh = cp;
                 m = cp;
             }
-            for (uint32_t v = 0; v < m->vert_count; ++v) {
-                m->vz[v] += dz;
+            if (m->instance_count > 0u && m->instances) {
+                for (uint32_t ii = 0; ii < m->instance_count; ++ii) {
+                    m->instances[ii].pos[2] += (float)dz;
+                }
+            } else {
+                for (uint32_t v = 0; v < m->vert_count; ++v) {
+                    m->vz[v] += dz;
+                }
             }
             if (m->has_custom_pivot || m->is_anchor) {
                 m->custom_pivot[2] += dz;
@@ -546,6 +552,33 @@ bobc_status_t bobc_scene_part_report(const bobc_scene_t *scene, size_t idx, bobc
         double saved_ms = p->report.eval_ms;
         bobc_status_t st = bobc_kernel_compute_invariants(scene->ctx, p->mesh, p->name, &p->report);
         if (st != BOBC_OK) return st;
+        if (p->mesh && p->mesh->instance_count > 0u && p->mesh->instances && p->mesh->vert_count > 0u) {
+            bobc_mesh_update_bbox(p->mesh);
+            double imn[3] = { 1e30, 1e30, 1e30 };
+            double imx[3] = { -1e30, -1e30, -1e30 };
+            for (uint32_t ii = 0; ii < p->mesh->instance_count; ++ii) {
+                double mat[12];
+                bobc_instance_matrix(&p->mesh->instances[ii], mat);
+                for (int c = 0; c < 8; ++c) {
+                    double x = (c & 1) ? p->mesh->bbox_max[0] : p->mesh->bbox_min[0];
+                    double y = (c & 2) ? p->mesh->bbox_max[1] : p->mesh->bbox_min[1];
+                    double z = (c & 4) ? p->mesh->bbox_max[2] : p->mesh->bbox_min[2];
+                    double wx = mat[0]*x + mat[1]*y + mat[2]*z + mat[3];
+                    double wy = mat[4]*x + mat[5]*y + mat[6]*z + mat[7];
+                    double wz = mat[8]*x + mat[9]*y + mat[10]*z + mat[11];
+                    if (wx < imn[0]) imn[0] = wx;
+                    if (wy < imn[1]) imn[1] = wy;
+                    if (wz < imn[2]) imn[2] = wz;
+                    if (wx > imx[0]) imx[0] = wx;
+                    if (wy > imx[1]) imx[1] = wy;
+                    if (wz > imx[2]) imx[2] = wz;
+                }
+            }
+            for (int k = 0; k < 3; ++k) {
+                p->report.bbox_min[k] = imn[k];
+                p->report.bbox_max[k] = imx[k];
+            }
+        }
         p->report.eval_ms = saved_ms;
         p->report_valid = true;
     }
@@ -588,7 +621,33 @@ bobc_status_t bobc_scene_bounds(const bobc_scene_t *scene, double out_min[3], do
         bobc_mesh_t *m = scene->parts[i].mesh;
         if (!m || m->vert_count == 0) continue;
         bobc_mesh_update_bbox(m);
-        if (first) {
+        if (m->instance_count > 0u && m->instances) {
+            for (uint32_t ii = 0; ii < m->instance_count; ++ii) {
+                double mat[12];
+                bobc_instance_matrix(&m->instances[ii], mat);
+                for (int c = 0; c < 8; ++c) {
+                    double x = (c & 1) ? m->bbox_max[0] : m->bbox_min[0];
+                    double y = (c & 2) ? m->bbox_max[1] : m->bbox_min[1];
+                    double z = (c & 4) ? m->bbox_max[2] : m->bbox_min[2];
+                    double wx = mat[0]*x + mat[1]*y + mat[2]*z + mat[3];
+                    double wy = mat[4]*x + mat[5]*y + mat[6]*z + mat[7];
+                    double wz = mat[8]*x + mat[9]*y + mat[10]*z + mat[11];
+                    if (first) {
+                        out_min[0] = out_max[0] = wx;
+                        out_min[1] = out_max[1] = wy;
+                        out_min[2] = out_max[2] = wz;
+                        first = false;
+                    } else {
+                        if (wx < out_min[0]) out_min[0] = wx;
+                        if (wx > out_max[0]) out_max[0] = wx;
+                        if (wy < out_min[1]) out_min[1] = wy;
+                        if (wy > out_max[1]) out_max[1] = wy;
+                        if (wz < out_min[2]) out_min[2] = wz;
+                        if (wz > out_max[2]) out_max[2] = wz;
+                    }
+                }
+            }
+        } else if (first) {
             for (int k = 0; k < 3; ++k) { out_min[k] = m->bbox_min[k]; out_max[k] = m->bbox_max[k]; }
             first = false;
         } else {

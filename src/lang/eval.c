@@ -2387,6 +2387,267 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
         double contrast = val_as_num(arg_kw(&eff, "contrast", "gamma"), 1.0);
         return val_mesh(bobc_op_vcol_gradient(ev->ctx, mv->u.mesh, ax, c_lo, c_hi, contrast));
     }
+    if (strcmp(name, "gpu_scatter") == 0) {
+        const val_t *pv = arg_get(&eff, 0, NULL, NULL);
+        const val_t *sv = arg_get(&eff, 1, "surface", "on");
+        if (!pv || pv->kind != VAL_MESH || !pv->u.mesh || !sv || sv->kind != VAL_MESH || !sv->u.mesh) {
+            return val_none();
+        }
+        int want = (int)val_as_num(arg_get(&eff, 2, "n", "count"), 24.0);
+        if (want < 1) want = 1;
+        if (want > 4096) want = 4096;
+        uint32_t seed = (uint32_t)(int64_t)val_as_num(arg_get(&eff, 3, "seed", NULL), 1.0);
+        double s_min = val_as_num(arg_kw(&eff, "scale_min", "smin"), 0.80);
+        double s_max = val_as_num(arg_kw(&eff, "scale_max", "smax"), 1.25);
+        if (s_min < 0.01) s_min = 0.01;
+        if (s_max < s_min) s_max = s_min;
+        double min_dist = val_as_num(arg_kw(&eff, "min_dist", "spacing"), 0.0);
+        double min_z = val_as_num(arg_kw(&eff, "min_z", NULL), -1e9);
+        double max_z = val_as_num(arg_kw(&eff, "max_z", NULL),  1e9);
+        double max_slope = val_as_num(arg_kw(&eff, "max_slope", NULL), 38.0);
+        double cos_slope = cos(bobc_deg2rad(bobc_clamp(max_slope, 0.0, 90.0)));
+        double tilt_deg = val_as_num(arg_kw(&eff, "tilt", NULL), 4.0);
+        double sink = val_as_num(arg_kw(&eff, "sink", NULL), 0.0);
+        const val_t *yrv = arg_kw(&eff, "yaw_rand", NULL);
+        bool yaw_rand = yrv ? val_truthy(yrv) : true;
+        const val_t *anv = arg_kw(&eff, "align_normal", NULL);
+        bool align_n = anv ? val_truthy(anv) : false;
+        const val_t *cbv = arg_kw(&eff, "center_base", NULL);
+        bool center_base = cbv ? val_truthy(cbv) : true;
+        double ex_r = val_as_num(arg_kw(&eff, "exclude_r", NULL), 0.0);
+        bobc_v3 ex_at = v3(0.0, 0.0, 0.0);
+        val_as_v3(arg_kw(&eff, "exclude_at", NULL), &ex_at);
+        double min_x = val_as_num(arg_kw(&eff, "min_x", NULL), -1e9);
+        double max_x = val_as_num(arg_kw(&eff, "max_x", NULL),  1e9);
+        double min_y = val_as_num(arg_kw(&eff, "min_y", NULL), -1e9);
+        double max_y = val_as_num(arg_kw(&eff, "max_y", NULL),  1e9);
+
+        bobc_mesh_t *out = bobc_mesh_clone(pv->u.mesh);
+        if (!out) return val_none();
+        if (center_base && out->vert_count > 0u) {
+            bobc_mesh_update_bbox(out);
+            double cx = 0.5 * (out->bbox_min[0] + out->bbox_max[0]);
+            double cy = 0.5 * (out->bbox_min[1] + out->bbox_max[1]);
+            double z0 = out->bbox_min[2];
+            for (uint32_t v = 0; v < out->vert_count; ++v) {
+                out->vx[v] -= cx;
+                out->vy[v] -= cy;
+                out->vz[v] -= z0;
+            }
+            out->bbox_valid = false;
+            bobc_mesh_update_bbox(out);
+        }
+
+        const bobc_mesh_t *sm = sv->u.mesh;
+        if (sm->tri_count == 0u) return val_mesh(out);
+        double *cdf = (double *)bobc_alloc(ev->ctx, (size_t)sm->tri_count * sizeof(double));
+        bobc_v3 *fnorms = (bobc_v3 *)bobc_alloc(ev->ctx, (size_t)sm->tri_count * sizeof(bobc_v3));
+        if (!cdf || !fnorms) {
+            if (cdf) bobc_free(ev->ctx, cdf, (size_t)sm->tri_count * sizeof(double));
+            if (fnorms) bobc_free(ev->ctx, fnorms, (size_t)sm->tri_count * sizeof(bobc_v3));
+            bobc_mesh_release(out);
+            return val_none();
+        }
+        double tot = 0.0;
+        for (uint32_t t = 0; t < sm->tri_count; ++t) {
+            bobc_v3 a = v3(sm->vx[sm->i0[t]], sm->vy[sm->i0[t]], sm->vz[sm->i0[t]]);
+            bobc_v3 b = v3(sm->vx[sm->i1[t]], sm->vy[sm->i1[t]], sm->vz[sm->i1[t]]);
+            bobc_v3 c = v3(sm->vx[sm->i2[t]], sm->vy[sm->i2[t]], sm->vz[sm->i2[t]]);
+            bobc_v3 cr = v3_cross(v3_sub(b, a), v3_sub(c, a));
+            double area = 0.5 * v3_len(cr);
+            bobc_v3 fn = (area > 1e-15) ? v3_mul(cr, 0.5 / area) : v3(0.0, 0.0, 1.0);
+            fnorms[t] = fn;
+            double cz = (a.z + b.z + c.z) * (1.0 / 3.0);
+            double cx = (a.x + b.x + c.x) * (1.0 / 3.0);
+            double cy = (a.y + b.y + c.y) * (1.0 / 3.0);
+            if (area > 1e-15 && fn.z >= cos_slope &&
+                cz >= min_z && cz <= max_z &&
+                cx >= min_x && cx <= max_x &&
+                cy >= min_y && cy <= max_y) {
+                tot += area;
+            }
+            cdf[t] = tot;
+        }
+        bobc_instance_t *insts = (bobc_instance_t *)bobc_alloc(ev->ctx, (size_t)want * sizeof(bobc_instance_t));
+        uint32_t placed = 0u;
+        if (insts && tot > 1e-15) {
+            uint64_t rng = ((uint64_t)seed * 6364136223846793005ULL) ^ 0x9E3779B97F4A7C15ULL;
+            int max_tries = want * 48;
+            double md2 = min_dist * min_dist;
+            double ex2 = ex_r * ex_r;
+            for (int tries = 0; tries < max_tries && (int)placed < want; ++tries) {
+                rng = rng * 6364136223846793005ULL + 1442695040888963407ULL;
+                double r0 = (double)((rng >> 11) & 0x1FFFFFFFFFFFFFULL) / (double)(1ULL << 53);
+                rng = rng * 6364136223846793005ULL + 1442695040888963407ULL;
+                double r1 = (double)((rng >> 11) & 0x1FFFFFFFFFFFFFULL) / (double)(1ULL << 53);
+                rng = rng * 6364136223846793005ULL + 1442695040888963407ULL;
+                double r2 = (double)((rng >> 11) & 0x1FFFFFFFFFFFFFULL) / (double)(1ULL << 53);
+                rng = rng * 6364136223846793005ULL + 1442695040888963407ULL;
+                double r3 = (double)((rng >> 11) & 0x1FFFFFFFFFFFFFULL) / (double)(1ULL << 53);
+                rng = rng * 6364136223846793005ULL + 1442695040888963407ULL;
+                double r4 = (double)((rng >> 11) & 0x1FFFFFFFFFFFFFULL) / (double)(1ULL << 53);
+                rng = rng * 6364136223846793005ULL + 1442695040888963407ULL;
+                double r5 = (double)((rng >> 11) & 0x1FFFFFFFFFFFFFULL) / (double)(1ULL << 53);
+
+                double target = r0 * tot;
+                uint32_t lo = 0, hi = sm->tri_count - 1u;
+                while (lo < hi) {
+                    uint32_t mid = lo + ((hi - lo) >> 1);
+                    if (cdf[mid] < target) lo = mid + 1u; else hi = mid;
+                }
+                double sr1 = sqrt(r1);
+                double bu = 1.0 - sr1, bv = sr1 * (1.0 - r2), bw = sr1 * r2;
+                uint32_t i0 = sm->i0[lo], i1 = sm->i1[lo], i2 = sm->i2[lo];
+                double px = bu * sm->vx[i0] + bv * sm->vx[i1] + bw * sm->vx[i2];
+                double py = bu * sm->vy[i0] + bv * sm->vy[i1] + bw * sm->vy[i2];
+                double pz = bu * sm->vz[i0] + bv * sm->vz[i1] + bw * sm->vz[i2];
+
+                if (pz < min_z || pz > max_z || px < min_x || px > max_x || py < min_y || py > max_y) continue;
+                if (ex_r > 0.0) {
+                    double dx = px - ex_at.x, dy = py - ex_at.y;
+                    if (dx * dx + dy * dy < ex2) continue;
+                }
+                if (min_dist > 0.0) {
+                    bool clash = false;
+                    for (uint32_t k = 0; k < placed; ++k) {
+                        double dx = px - (double)insts[k].pos[0];
+                        double dy = py - (double)insts[k].pos[1];
+                        if (dx * dx + dy * dy < md2) { clash = true; break; }
+                    }
+                    if (clash) continue;
+                }
+                bobc_instance_t *in = &insts[placed++];
+                in->pos[0] = (float)px;
+                in->pos[1] = (float)py;
+                in->pos[2] = (float)(pz - sink);
+                double rx = (r4 * 2.0 - 1.0) * tilt_deg;
+                double ry = (r5 * 2.0 - 1.0) * tilt_deg;
+                if (align_n) {
+                    bobc_v3 fn = fnorms[lo];
+                    rx += atan2(fn.y, fn.z) * (180.0 / BOBC_PI);
+                    ry += atan2(-fn.x, fn.z) * (180.0 / BOBC_PI);
+                }
+                double rz = yaw_rand ? (r3 * 360.0) : 0.0;
+                in->rot_deg[0] = (float)rx;
+                in->rot_deg[1] = (float)ry;
+                in->rot_deg[2] = (float)rz;
+                double sc = s_min + (s_max - s_min) * ((r3 + r4) * 0.5);
+                double sz_m = sc * (0.92 + 0.16 * r5);
+                in->scale[0] = (float)sc;
+                in->scale[1] = (float)sc;
+                in->scale[2] = (float)sz_m;
+            }
+        }
+        bobc_free(ev->ctx, cdf, (size_t)sm->tri_count * sizeof(double));
+        bobc_free(ev->ctx, fnorms, (size_t)sm->tri_count * sizeof(bobc_v3));
+        if (out->instances) {
+            bobc_free(ev->ctx, out->instances, (size_t)out->instance_count * sizeof(bobc_instance_t));
+            out->instances = NULL;
+            out->instance_count = 0u;
+        }
+        if (insts && placed > 0u) {
+            if (placed < (uint32_t)want) {
+                bobc_instance_t *shrunk = (bobc_instance_t *)bobc_alloc(ev->ctx, (size_t)placed * sizeof(bobc_instance_t));
+                if (shrunk) {
+                    memcpy(shrunk, insts, (size_t)placed * sizeof(bobc_instance_t));
+                    bobc_free(ev->ctx, insts, (size_t)want * sizeof(bobc_instance_t));
+                    insts = shrunk;
+                }
+            }
+            out->instances = insts;
+            out->instance_count = placed;
+        } else if (insts) {
+            bobc_free(ev->ctx, insts, (size_t)want * sizeof(bobc_instance_t));
+        }
+        out->content_hash = 0;
+        return val_mesh(out);
+    }
+    if (strcmp(name, "gpu_instances") == 0) {
+        const val_t *pv = arg_get(&eff, 0, NULL, NULL);
+        const val_t *lv = arg_get(&eff, 1, "transforms", "list");
+        if (!pv || pv->kind != VAL_MESH || !pv->u.mesh || !lv || lv->kind != VAL_LIST || lv->u.list.count == 0u) {
+            return val_none();
+        }
+        const val_t *cbv = arg_kw(&eff, "center_base", NULL);
+        bool center_base = cbv ? val_truthy(cbv) : false;
+        bobc_mesh_t *out = bobc_mesh_clone(pv->u.mesh);
+        if (!out) return val_none();
+        if (center_base && out->vert_count > 0u) {
+            bobc_mesh_update_bbox(out);
+            double cx = 0.5 * (out->bbox_min[0] + out->bbox_max[0]);
+            double cy = 0.5 * (out->bbox_min[1] + out->bbox_max[1]);
+            double z0 = out->bbox_min[2];
+            for (uint32_t v = 0; v < out->vert_count; ++v) {
+                out->vx[v] -= cx;
+                out->vy[v] -= cy;
+                out->vz[v] -= z0;
+            }
+            out->bbox_valid = false;
+            bobc_mesh_update_bbox(out);
+        }
+        uint32_t n = lv->u.list.count > 4096u ? 4096u : lv->u.list.count;
+        bobc_instance_t *insts = (bobc_instance_t *)bobc_alloc(ev->ctx, (size_t)n * sizeof(bobc_instance_t));
+        if (!insts) { bobc_mesh_release(out); return val_none(); }
+        uint32_t placed = 0u;
+        for (uint32_t k = 0; k < n; ++k) {
+            const val_t *it = &lv->u.list.items[k];
+            if (it->kind != VAL_LIST || it->u.list.count < 3u) continue;
+            bobc_instance_t *in = &insts[placed++];
+            in->pos[0] = in->pos[1] = in->pos[2] = 0.0f;
+            in->rot_deg[0] = in->rot_deg[1] = in->rot_deg[2] = 0.0f;
+            in->scale[0] = in->scale[1] = in->scale[2] = 1.0f;
+            if (it->u.list.items[0].kind == VAL_LIST) {
+                bobc_v3 p3 = v3(0.0, 0.0, 0.0), r3 = v3(0.0, 0.0, 0.0), s3 = v3(1.0, 1.0, 1.0);
+                val_as_v3(&it->u.list.items[0], &p3);
+                if (it->u.list.count >= 2u) val_as_v3(&it->u.list.items[1], &r3);
+                if (it->u.list.count >= 3u) val_as_v3(&it->u.list.items[2], &s3);
+                in->pos[0] = (float)p3.x; in->pos[1] = (float)p3.y; in->pos[2] = (float)p3.z;
+                in->rot_deg[0] = (float)r3.x; in->rot_deg[1] = (float)r3.y; in->rot_deg[2] = (float)r3.z;
+                in->scale[0] = (float)s3.x; in->scale[1] = (float)s3.y; in->scale[2] = (float)s3.z;
+            } else {
+                in->pos[0] = (float)val_as_num(&it->u.list.items[0], 0.0);
+                in->pos[1] = (float)val_as_num(&it->u.list.items[1], 0.0);
+                in->pos[2] = (float)val_as_num(&it->u.list.items[2], 0.0);
+                if (it->u.list.count == 4u) {
+                    in->rot_deg[2] = (float)val_as_num(&it->u.list.items[3], 0.0);
+                } else if (it->u.list.count == 5u) {
+                    in->rot_deg[2] = (float)val_as_num(&it->u.list.items[3], 0.0);
+                    float sc = (float)val_as_num(&it->u.list.items[4], 1.0);
+                    in->scale[0] = in->scale[1] = in->scale[2] = sc;
+                } else if (it->u.list.count >= 6u) {
+                    in->rot_deg[0] = (float)val_as_num(&it->u.list.items[3], 0.0);
+                    in->rot_deg[1] = (float)val_as_num(&it->u.list.items[4], 0.0);
+                    in->rot_deg[2] = (float)val_as_num(&it->u.list.items[5], 0.0);
+                    if (it->u.list.count >= 9u) {
+                        in->scale[0] = (float)val_as_num(&it->u.list.items[6], 1.0);
+                        in->scale[1] = (float)val_as_num(&it->u.list.items[7], 1.0);
+                        in->scale[2] = (float)val_as_num(&it->u.list.items[8], 1.0);
+                    }
+                }
+            }
+        }
+        if (out->instances) {
+            bobc_free(ev->ctx, out->instances, (size_t)out->instance_count * sizeof(bobc_instance_t));
+            out->instances = NULL;
+            out->instance_count = 0u;
+        }
+        if (placed > 0u) {
+            if (placed < n) {
+                bobc_instance_t *shrunk = (bobc_instance_t *)bobc_alloc(ev->ctx, (size_t)placed * sizeof(bobc_instance_t));
+                if (shrunk) {
+                    memcpy(shrunk, insts, (size_t)placed * sizeof(bobc_instance_t));
+                    bobc_free(ev->ctx, insts, (size_t)n * sizeof(bobc_instance_t));
+                    insts = shrunk;
+                }
+            }
+            out->instances = insts;
+            out->instance_count = placed;
+        } else {
+            bobc_free(ev->ctx, insts, (size_t)n * sizeof(bobc_instance_t));
+        }
+        out->content_hash = 0;
+        return val_mesh(out);
+    }
     if (strcmp(name, "repair") == 0) {
         const val_t *mv = arg_get(&eff, 0, NULL, NULL);
         if (!mv || mv->kind != VAL_MESH) return val_none();

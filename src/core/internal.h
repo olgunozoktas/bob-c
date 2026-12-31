@@ -277,6 +277,13 @@ typedef struct bobc_rig {
     double root_move[3];
 } bobc_rig_t;
 
+/* Hardware GPU Instancing Transform (glTF 2.0 EXT_mesh_gpu_instancing) */
+typedef struct bobc_instance {
+    float pos[3];     /* Z-up translation offset */
+    float rot_deg[3]; /* Z-up Euler XYZ degrees */
+    float scale[3];   /* Z-up non-uniform scale */
+} bobc_instance_t;
+
 /* Reference-counted SoA Mesh */
 struct bobc_mesh {
     bobc_ctx_t *ctx;
@@ -309,6 +316,10 @@ struct bobc_mesh {
     bool has_skin;
     bobc_rig_t *bound_rig;
 
+    /* Optional GPU instancing array (EXT_mesh_gpu_instancing) */
+    bobc_instance_t *instances;
+    uint32_t instance_count;
+
     /* Cached bounding box & invariants */
     double bbox_min[3];
     double bbox_max[3];
@@ -335,6 +346,7 @@ bobc_mesh_t *bobc_mesh_new(bobc_ctx_t *ctx, uint32_t vcap, uint32_t tcap);
 bobc_mesh_t *bobc_mesh_retain(bobc_mesh_t *m);
 void bobc_mesh_release(bobc_mesh_t *m);
 bobc_mesh_t *bobc_mesh_clone(const bobc_mesh_t *m);
+void bobc_instance_matrix(const bobc_instance_t *inst, double out_mat[12]);
 bool bobc_mesh_reserve_verts(bobc_mesh_t *m, uint32_t need);
 bool bobc_mesh_reserve_tris(bobc_mesh_t *m, uint32_t need);
 uint32_t bobc_mesh_add_vert(bobc_mesh_t *m, double x, double y, double z);

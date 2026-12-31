@@ -1269,6 +1269,75 @@ static void test_phase12_volume_and_iridescence(void) {
     bobc_ctx_destroy(ctx);
 }
 
+static void test_phase13_gpu_instancing(void) {
+    printf("Testing Phase 13: EXT_mesh_gpu_instancing, gpu_scatter, gpu_instances, QEM LOD & PBR...\n");
+    bobc_ctx_t *ctx = bobc_ctx_create(NULL, NULL);
+    assert(ctx != NULL);
+    bobc_doc_t *doc = bobc_doc_create(ctx);
+    assert(doc != NULL);
+
+    const char *src =
+        "ground_pad = box(6.0, 6.0, 0.2) | move(0, 0, -0.1) | mat(\"grass\", color=(0.24, 0.48, 0.20), roughness=0.88)\n"
+        "_tree = cone(0.32, 0.02, 1.1, segs=12) | move(0, 0, 0.55) | mat(\"pine\", color=(0.14, 0.36, 0.16), roughness=0.82)\n"
+        "forest = _tree | gpu_scatter(ground_pad, n=12, seed=7, scale_min=0.8, scale_max=1.3, min_dist=0.5, exclude_r=0.9)\n"
+        "_post = cyl(0.05, 0.6, segs=10) | move(0, 0, 0.3) | mat(\"wood\", color=(0.48, 0.30, 0.16), roughness=0.78)\n"
+        "posts = _post | gpu_instances([(-0.8, -0.8, 0.0, 15, 1.0), (0.8, -0.8, 0.0, 45, 1.1), (0.8, 0.8, 0.0, 90, 0.9), (-0.8, 0.8, 0.0, 135, 1.05)])\n"
+        "camera(at=(5.5, -5.5, 4.2), look=(0, 0, 0.4), fov=36)\n";
+
+    assert(bobc_doc_set_source(doc, src, strlen(src)) == BOBC_OK);
+    bobc_eval_opts_t ev = bobc_eval_opts_default();
+    assert(bobc_doc_eval(doc, &ev, NULL) == BOBC_OK);
+    const bobc_scene_t *scene = bobc_doc_scene(doc);
+    assert(scene != NULL && bobc_scene_part_count(scene) == 3);
+
+    /* Verify instance counts and QEM decimation preservation */
+    size_t f_idx = 0, p_idx = 0;
+    assert(bobc_scene_find_part(scene, "forest", &f_idx) == BOBC_OK);
+    assert(bobc_scene_find_part(scene, "posts", &p_idx) == BOBC_OK);
+    const bobc_mesh_t *fm = scene->parts[f_idx].mesh;
+    const bobc_mesh_t *pm = scene->parts[p_idx].mesh;
+    assert(fm != NULL && fm->instance_count == 12u && fm->instances != NULL);
+    assert(pm != NULL && pm->instance_count == 4u && pm->instances != NULL);
+
+    bobc_mesh_t *fm_lod = bobc_op_decimate(ctx, fm, 0.55, 0);
+    assert(fm_lod != NULL && fm_lod->instance_count == 12u && fm_lod->instances != NULL);
+    assert(fm_lod->tri_count < fm->tri_count);
+    bobc_mesh_release(fm_lod);
+
+    /* Verify EXT_mesh_gpu_instancing in GLB JSON */
+    mem_sink_t glb = {0};
+    bobc_writer_t gw = { &glb, mem_write_fn, 0, 0 };
+    bobc_export_opts_t eo = bobc_export_opts_default();
+    eo.format = BOBC_FMT_GLB;
+    eo.scene_all = true;
+    assert(bobc_scene_export(ctx, scene, &eo, &gw) == BOBC_OK);
+    uint32_t jlen = bobc_read_le32(glb.buf + 12);
+    char *jcopy = (char *)malloc((size_t)jlen + 1);
+    assert(jcopy != NULL);
+    memcpy(jcopy, glb.buf + 20, jlen);
+    jcopy[jlen] = '\0';
+    assert(strstr(jcopy, "\"EXT_mesh_gpu_instancing\"") != NULL);
+    assert(strstr(jcopy, "\"TRANSLATION\":") != NULL);
+    assert(strstr(jcopy, "\"ROTATION\":") != NULL);
+    assert(strstr(jcopy, "\"SCALE\":") != NULL);
+    free(jcopy);
+    free(glb.buf);
+
+    /* Verify Draft + PathTracer render of GPU-instanced meshes */
+    uint8_t *rgba = (uint8_t *)calloc(64u * 64u * 4u, 1);
+    assert(rgba != NULL);
+    bobc_render_opts_t ro = bobc_render_opts_default();
+    ro.width = 64; ro.height = 64; ro.spp = 2; ro.denoise = false;
+    ro.mode = BOBC_RENDER_DRAFT;
+    assert(bobc_render_rgba8(ctx, scene, &ro, NULL, rgba) == BOBC_OK);
+    ro.mode = BOBC_RENDER_PATHTRACE;
+    assert(bobc_render_rgba8(ctx, scene, &ro, NULL, rgba) == BOBC_OK);
+    free(rgba);
+
+    bobc_doc_destroy(doc);
+    bobc_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_first_milestone_and_error_recovery();
     test_kernel_closed_and_glb_bounds();
@@ -1288,6 +1357,7 @@ int main(void) {
     test_phase10_emissive_strength_and_glb_roundtrip();
     test_phase11_vertex_ao_color0();
     test_phase12_volume_and_iridescence();
+    test_phase13_gpu_instancing();
     printf("ALL UNIT TESTS PASSED!\n");
     return 0;
 }

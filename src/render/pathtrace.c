@@ -147,7 +147,10 @@ static bool pt_accel_build(pt_accel_t *a, bobc_ctx_t *ctx, const bobc_scene_t *s
     uint64_t total64 = 0;
     for (size_t i = 0; i < scene->part_count; ++i) {
         const bobc_mesh_t *m = scene->parts[i].mesh;
-        if (m && m->mat.color[3] > 0.001f) total64 += m->tri_count;
+        if (m && m->mat.color[3] > 0.001f) {
+            uint32_t inst_n = (m->instance_count > 0u && m->instances) ? m->instance_count : 1u;
+            total64 += (uint64_t)m->tri_count * (uint64_t)inst_n;
+        }
     }
     if (total64 > (uint64_t)(UINT32_MAX / 4u)) return false;
     uint32_t total = (uint32_t)total64;
@@ -169,36 +172,91 @@ static bool pt_accel_build(pt_accel_t *a, bobc_ctx_t *ctx, const bobc_scene_t *s
         const bobc_mesh_t *m = scene->parts[pi].mesh;
         if (!m || m->mat.color[3] <= 0.001f) continue;
         bobc_v3 *cnorm = bobc_mesh_compute_corner_normals(ctx, m, false);
-        for (uint32_t t = 0; t < m->tri_count; ++t) {
-            uint32_t ia = m->i0[t], ib = m->i1[t], ic = m->i2[t];
-            bobc_v3 p0 = v3(m->vx[ia], m->vy[ia], m->vz[ia]);
-            bobc_v3 p1 = v3(m->vx[ib], m->vy[ib], m->vz[ib]);
-            bobc_v3 p2 = v3(m->vx[ic], m->vy[ic], m->vz[ic]);
-            bobc_v3 e1 = v3_sub(p1, p0), e2 = v3_sub(p2, p0);
-            bobc_v3 fn = v3_norm(v3_cross(e1, e2));
-            raw_tris[dst].v0 = p0;
-            raw_tris[dst].e1 = e1;
-            raw_tris[dst].e2 = e2;
-            if (cnorm) {
-                raw_tris[dst].n0 = cnorm[(size_t)t * 3u + 0u];
-                raw_tris[dst].n1 = cnorm[(size_t)t * 3u + 1u];
-                raw_tris[dst].n2 = cnorm[(size_t)t * 3u + 2u];
-                raw_tris[dst].smooth = 1u;
-            } else {
-                raw_tris[dst].n0 = raw_tris[dst].n1 = raw_tris[dst].n2 = fn;
-                raw_tris[dst].smooth = 0u;
+        bool instanced = (m->instance_count > 0u && m->instances != NULL);
+        uint32_t inst_n = instanced ? m->instance_count : 1u;
+        for (uint32_t ii = 0; ii < inst_n; ++ii) {
+            double imat[12];
+            double nmat[9];
+            bool flip_w = false;
+            if (instanced) {
+                bobc_instance_matrix(&m->instances[ii], imat);
+                /* Cofactor matrix of upper-left 3x3 = det * inverse-transpose for exact normal transform */
+                double a00 = imat[0], a01 = imat[1], a02 = imat[2];
+                double a10 = imat[4], a11 = imat[5], a12 = imat[6];
+                double a20 = imat[8], a21 = imat[9], a22 = imat[10];
+                nmat[0] =  (a11 * a22 - a12 * a21);
+                nmat[1] = -(a10 * a22 - a12 * a20);
+                nmat[2] =  (a10 * a21 - a11 * a20);
+                nmat[3] = -(a01 * a22 - a02 * a21);
+                nmat[4] =  (a00 * a22 - a02 * a20);
+                nmat[5] = -(a00 * a21 - a01 * a20);
+                nmat[6] =  (a01 * a12 - a02 * a11);
+                nmat[7] = -(a00 * a12 - a02 * a10);
+                nmat[8] =  (a00 * a11 - a01 * a10);
+                double det = a00 * nmat[0] + a01 * nmat[1] + a02 * nmat[2];
+                if (det < 0.0) {
+                    flip_w = true;
+                    for (int k = 0; k < 9; ++k) nmat[k] = -nmat[k];
+                }
             }
-            if (m->has_vcol && m->vc_r && m->vc_g && m->vc_b) {
-                raw_tris[dst].c0[0] = m->vc_r[ia]; raw_tris[dst].c0[1] = m->vc_g[ia]; raw_tris[dst].c0[2] = m->vc_b[ia];
-                raw_tris[dst].c1[0] = m->vc_r[ib]; raw_tris[dst].c1[1] = m->vc_g[ib]; raw_tris[dst].c1[2] = m->vc_b[ib];
-                raw_tris[dst].c2[0] = m->vc_r[ic]; raw_tris[dst].c2[1] = m->vc_g[ic]; raw_tris[dst].c2[2] = m->vc_b[ic];
-                raw_tris[dst].has_vcol = 1u;
-            } else {
-                raw_tris[dst].has_vcol = 0u;
+            for (uint32_t t = 0; t < m->tri_count; ++t) {
+                uint32_t ia = m->i0[t], ib = m->i1[t], ic = m->i2[t];
+                bobc_v3 p0 = v3(m->vx[ia], m->vy[ia], m->vz[ia]);
+                bobc_v3 p1 = v3(m->vx[ib], m->vy[ib], m->vz[ib]);
+                bobc_v3 p2 = v3(m->vx[ic], m->vy[ic], m->vz[ic]);
+                if (instanced) {
+                    p0 = v3(imat[0]*p0.x + imat[1]*p0.y + imat[2]*p0.z + imat[3],
+                            imat[4]*p0.x + imat[5]*p0.y + imat[6]*p0.z + imat[7],
+                            imat[8]*p0.x + imat[9]*p0.y + imat[10]*p0.z + imat[11]);
+                    p1 = v3(imat[0]*p1.x + imat[1]*p1.y + imat[2]*p1.z + imat[3],
+                            imat[4]*p1.x + imat[5]*p1.y + imat[6]*p1.z + imat[7],
+                            imat[8]*p1.x + imat[9]*p1.y + imat[10]*p1.z + imat[11]);
+                    p2 = v3(imat[0]*p2.x + imat[1]*p2.y + imat[2]*p2.z + imat[3],
+                            imat[4]*p2.x + imat[5]*p2.y + imat[6]*p2.z + imat[7],
+                            imat[8]*p2.x + imat[9]*p2.y + imat[10]*p2.z + imat[11]);
+                    if (flip_w) { bobc_v3 tp = p1; p1 = p2; p2 = tp; }
+                }
+                bobc_v3 e1 = v3_sub(p1, p0), e2 = v3_sub(p2, p0);
+                bobc_v3 fn = v3_norm(v3_cross(e1, e2));
+                raw_tris[dst].v0 = p0;
+                raw_tris[dst].e1 = e1;
+                raw_tris[dst].e2 = e2;
+                if (cnorm) {
+                    bobc_v3 cn0 = cnorm[(size_t)t * 3u + 0u];
+                    bobc_v3 cn1 = cnorm[(size_t)t * 3u + (flip_w ? 2u : 1u)];
+                    bobc_v3 cn2 = cnorm[(size_t)t * 3u + (flip_w ? 1u : 2u)];
+                    if (instanced) {
+                        cn0 = v3_norm(v3(nmat[0]*cn0.x + nmat[1]*cn0.y + nmat[2]*cn0.z,
+                                         nmat[3]*cn0.x + nmat[4]*cn0.y + nmat[5]*cn0.z,
+                                         nmat[6]*cn0.x + nmat[7]*cn0.y + nmat[8]*cn0.z));
+                        cn1 = v3_norm(v3(nmat[0]*cn1.x + nmat[1]*cn1.y + nmat[2]*cn1.z,
+                                         nmat[3]*cn1.x + nmat[4]*cn1.y + nmat[5]*cn1.z,
+                                         nmat[6]*cn1.x + nmat[7]*cn1.y + nmat[8]*cn1.z));
+                        cn2 = v3_norm(v3(nmat[0]*cn2.x + nmat[1]*cn2.y + nmat[2]*cn2.z,
+                                         nmat[3]*cn2.x + nmat[4]*cn2.y + nmat[5]*cn2.z,
+                                         nmat[6]*cn2.x + nmat[7]*cn2.y + nmat[8]*cn2.z));
+                    }
+                    raw_tris[dst].n0 = cn0;
+                    raw_tris[dst].n1 = cn1;
+                    raw_tris[dst].n2 = cn2;
+                    raw_tris[dst].smooth = 1u;
+                } else {
+                    raw_tris[dst].n0 = raw_tris[dst].n1 = raw_tris[dst].n2 = fn;
+                    raw_tris[dst].smooth = 0u;
+                }
+                if (m->has_vcol && m->vc_r && m->vc_g && m->vc_b) {
+                    uint32_t j1 = flip_w ? ic : ib, j2 = flip_w ? ib : ic;
+                    raw_tris[dst].c0[0] = m->vc_r[ia]; raw_tris[dst].c0[1] = m->vc_g[ia]; raw_tris[dst].c0[2] = m->vc_b[ia];
+                    raw_tris[dst].c1[0] = m->vc_r[j1]; raw_tris[dst].c1[1] = m->vc_g[j1]; raw_tris[dst].c1[2] = m->vc_b[j1];
+                    raw_tris[dst].c2[0] = m->vc_r[j2]; raw_tris[dst].c2[1] = m->vc_g[j2]; raw_tris[dst].c2[2] = m->vc_b[j2];
+                    raw_tris[dst].has_vcol = 1u;
+                } else {
+                    raw_tris[dst].has_vcol = 0u;
+                }
+                raw_tris[dst].part_idx = (uint32_t)pi;
+                a->order[dst] = dst;
+                dst++;
             }
-            raw_tris[dst].part_idx = (uint32_t)pi;
-            a->order[dst] = dst;
-            dst++;
         }
         if (cnorm) bobc_free(ctx, cnorm, (size_t)m->tri_count * 3u * sizeof(bobc_v3));
     }

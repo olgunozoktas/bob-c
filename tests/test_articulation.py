@@ -1041,10 +1041,96 @@ def check_microscope_glb(glb_path: Path):
           f"ground_y={b_feet[1]:.4f}m KHR={len(exts)} vol={vol_mats} irid={irid_mats} COLOR_0={vcol_meshes}m turret={turret_sweep:.3f}m stage={stage_shift:.3f}m")
 
 
+def check_windmill_glb(glb_path: Path):
+    gltf, bin_data = parse_glb(glb_path)
+    nodes = gltf.get("nodes", [])
+    name_to_idx = {nd.get("name"): i for i, nd in enumerate(nodes)}
+    for req in [
+        "highland_terrain", "diorama_plinth", "alpine_stream", "timber_bridge",
+        "windmill_foundation", "windmill_tower", "windmill_timber", "windmill_windows",
+        "windmill_cap", "copper_weathervane", "sail_hub", "sail_arms", "sail_cloth",
+        "pine_trunks", "pine_canopies", "alpine_boulders", "pasture_posts",
+    ]:
+        assert req in name_to_idx, f"{glb_path}: missing windmill node '{req}'"
+
+    # Verify ALL 10 glTF 2.0 extensions including EXT_mesh_gpu_instancing!
+    exts = set(gltf.get("extensionsUsed", []))
+    for need in (
+        "EXT_mesh_gpu_instancing",
+        "KHR_materials_volume",
+        "KHR_materials_transmission",
+        "KHR_materials_ior",
+        "KHR_materials_iridescence",
+        "KHR_materials_anisotropy",
+        "KHR_materials_sheen",
+        "KHR_materials_clearcoat",
+        "KHR_materials_emissive_strength",
+        "KHR_lights_punctual",
+    ):
+        assert need in exts, f"{glb_path}: missing extension '{need}' (got {sorted(exts)})"
+
+    # Verify hardware GPU instancing accessors (TRANSLATION/ROTATION/SCALE) on all 4 biome nodes
+    inst_counts = {}
+    for iname in ("pine_trunks", "pine_canopies", "alpine_boulders", "pasture_posts"):
+        nd = nodes[name_to_idx[iname]]
+        gpu_ext = nd.get("extensions", {}).get("EXT_mesh_gpu_instancing")
+        assert gpu_ext and "attributes" in gpu_ext, f"{glb_path}: '{iname}' missing EXT_mesh_gpu_instancing"
+        attrs = gpu_ext["attributes"]
+        for ak, expected_type in (("TRANSLATION", "VEC3"), ("ROTATION", "VEC4"), ("SCALE", "VEC3")):
+            assert ak in attrs, f"{glb_path}: '{iname}' missing instance attribute {ak}"
+            acc = gltf["accessors"][attrs[ak]]
+            assert acc["type"] == expected_type and acc["componentType"] == 5126, (
+                f"{glb_path}: '{iname}' {ak} bad accessor {acc}"
+            )
+        c_t = gltf["accessors"][attrs["TRANSLATION"]]["count"]
+        c_r = gltf["accessors"][attrs["ROTATION"]]["count"]
+        c_s = gltf["accessors"][attrs["SCALE"]]["count"]
+        assert c_t == c_r == c_s and c_t >= 14, f"{glb_path}: '{iname}' instance count mismatch ({c_t},{c_r},{c_s})"
+        inst_counts[iname] = c_t
+    assert inst_counts["pine_trunks"] == inst_counts["pine_canopies"], (
+        f"{glb_path}: trunk/canopy instance count mismatch {inst_counts}"
+    )
+    total_gpu_instances = sum(inst_counts.values())
+    assert total_gpu_instances >= 80, f"{glb_path}: expected >= 80 total GPU instances, got {total_gpu_instances}"
+
+    # Verify embedded glTF 2.0 cameras[] + COLOR_0 terrain/biome AO meshes
+    assert len(gltf.get("cameras", [])) >= 1, f"{glb_path}: missing embedded glTF camera"
+    vcol_meshes = sum(
+        1 for mesh in gltf.get("meshes", [])
+        if any("COLOR_0" in p.get("attributes", {}) for p in mesh.get("primitives", []))
+    )
+    assert vcol_meshes >= 6, f"{glb_path}: expected >= 6 COLOR_0 AO/biome meshes, got {vcol_meshes}"
+
+    # Verify exact ground seating on highland_terrain & diorama_plinth
+    rest_x = compute_world_transforms(gltf)
+    rest_v = {nm: get_node_world_verts(gltf, bin_data, rest_x[nm][0], rest_x[nm][2])
+              for nm in ["highland_terrain", "diorama_plinth", "windmill_tower", "sail_arms", "sail_cloth"]}
+    b_plinth, _, _ = bbox_and_center(rest_v["diorama_plinth"])
+    tol = 0.015 if "_LOD" in glb_path.name else 0.003
+    assert abs(b_plinth[1]) < tol, f"{glb_path}: diorama_plinth ground Y={b_plinth[1]:.5f}m"
+
+    # Verify 360-degree 'windmill_breeze' animation at t=2.0s (sail_hub rotated 120 deg -> sail_cloth sweeps > 2.5m!)
+    posed_t, n_ch = verify_and_sample_animation(
+        gltf, bin_data, "windmill_breeze", 2.0, ["sail_hub"],
+    )
+    assert n_ch == 1
+    assert max_vert_delta(rest_v["windmill_tower"], get_node_world_verts(gltf, bin_data, posed_t["windmill_tower"][0], posed_t["windmill_tower"][2])) == 0.0
+    sail_sweep = max_vert_delta(rest_v["sail_cloth"], get_node_world_verts(gltf, bin_data, posed_t["sail_cloth"][0], posed_t["sail_cloth"][2]))
+    assert sail_sweep > 2.5, f"{glb_path}: sail_cloth sweep too small ({sail_sweep:.3f}m)"
+
+    total_tris = sum(
+        gltf["accessors"][p["indices"]]["count"] // 3
+        for m in gltf.get("meshes", [])
+        for p in m.get("primitives", [])
+    )
+    print(f"  [PASS] {glb_path.name:34s} nodes={len(nodes):2d} tris={total_tris:5d} "
+          f"ground_y={b_plinth[1]:.4f}m EXT={len(exts)} gpu_inst={total_gpu_instances} COLOR_0={vcol_meshes}m sail_sweep={sail_sweep:.2f}m")
+
+
 def main():
     args = sys.argv[1:]
     if not args:
-        print("usage: test_articulation.py [--tractor <glb...>] [--lamp <glb...>] [--robot <glb...>] [--espresso <glb...>] [--watch <glb...>] [--skinned <glb...>] [--rover <glb...>] [--tourer <glb...>] [--camera <glb...>] [--telescope <glb...>] [--microscope <glb...>]")
+        print("usage: test_articulation.py [--tractor <glb...>] [--lamp <glb...>] [--robot <glb...>] [--espresso <glb...>] [--watch <glb...>] [--skinned <glb...>] [--rover <glb...>] [--tourer <glb...>] [--camera <glb...>] [--telescope <glb...>] [--microscope <glb...>] [--windmill <glb...>]")
         sys.exit(2)
     i = 0
     while i < len(args):
@@ -1104,6 +1190,11 @@ def main():
             i += 1
             while i < len(args) and not args[i].startswith("--"):
                 check_microscope_glb(Path(args[i]))
+                i += 1
+        elif args[i] == "--windmill":
+            i += 1
+            while i < len(args) and not args[i].startswith("--"):
+                check_windmill_glb(Path(args[i]))
                 i += 1
         else:
             check_tractor_glb(Path(args[i]))
