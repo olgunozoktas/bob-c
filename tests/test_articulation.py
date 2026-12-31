@@ -1563,10 +1563,114 @@ def check_piano_glb(glb_path: Path):
           f"ground_y={b_cast[1]:.4f}m EXT={len(exts)} cams={len(cams)} interp=CUBIC+STEP gpu_inst={total_gpu_inst} lid={lid_d:.3f}m")
 
 
+def check_locomotive_glb(glb_path: Path):
+    gltf, bin_data = parse_glb(glb_path)
+    nodes = gltf.get("nodes", [])
+    names = {n.get("name"): i for i, n in enumerate(nodes)}
+    for req in [
+        "rail_sleepers", "steel_rails", "loco_frame", "cowcatcher", "steam_cylinders",
+        "drive_wheel_f", "drive_wheel_r", "coupling_rods", "main_pistons", "pilot_wheels",
+        "boiler_body", "boiler_rivets", "smokebox_stack", "brass_fittings", "copper_piping",
+        "headlamp_housing", "headlamp_crystal", "headlamp_filament", "steam_plume",
+        "cab_shell", "cab_roof", "cab_floor", "cab_velvet_seat", "firebox_glow",
+        "pressure_gauge", "pressure_needle", "signal_lamps_unlit",
+        "tender_body", "tender_frame", "tender_wheels", "coal_pile",
+    ]:
+        assert req in names, f"{glb_path}: missing locomotive node '{req}'"
+
+    # Verify ALL 15 official Khronos/EXT glTF 2.0 extensions!
+    exts = set(gltf.get("extensionsUsed", []))
+    for req_ext in [
+        "KHR_materials_variants",
+        "EXT_mesh_gpu_instancing",
+        "KHR_materials_clearcoat",
+        "KHR_materials_transmission",
+        "KHR_materials_ior",
+        "KHR_materials_volume",
+        "KHR_materials_iridescence",
+        "KHR_materials_dispersion",
+        "KHR_materials_specular",
+        "KHR_materials_anisotropy",
+        "KHR_materials_sheen",
+        "KHR_materials_emissive_strength",
+        "KHR_materials_unlit",
+        "KHR_texture_transform",
+        "KHR_lights_punctual",
+    ]:
+        assert req_ext in exts, f"{glb_path}: missing extension '{req_ext}' (got {sorted(exts)})"
+
+    # Verify KHR_materials_variants root variants[] & primitive mappings[] preserved across LOD0/1/2!
+    root_vars = [v["name"] for v in gltf.get("extensions", {}).get("KHR_materials_variants", {}).get("variants", [])]
+    assert root_vars == ["Royal Crimson", "Emerald Express", "Midnight Iron"], f"{glb_path}: variants={root_vars}"
+    variant_meshes = 0
+    for nm in ["boiler_body", "cab_shell", "tender_body", "drive_wheel_f", "drive_wheel_r"]:
+        prim = gltf["meshes"][nodes[names[nm]]["mesh"]]["primitives"][0]
+        mappings = prim.get("extensions", {}).get("KHR_materials_variants", {}).get("mappings", [])
+        assert len(mappings) == 3, f"{glb_path}: {nm} expected 3 variant mappings, got {len(mappings)}"
+        for mp in mappings:
+            assert 0 <= mp["material"] < len(gltf["materials"])
+        variant_meshes += 1
+    assert variant_meshes == 5
+
+    # Verify 3 Named Embedded Cameras
+    cams = gltf.get("cameras", [])
+    cam_names = [c.get("name") for c in cams]
+    assert cam_names == ["studio_camera", "macro_valve_gear", "cab_view"], f"{glb_path}: cameras={cam_names}"
+
+    # Verify 124 GPU instances (96 boiler rivets + 28 oak sleepers)
+    total_gpu_inst = 0
+    for nm, exp_n in [("boiler_rivets", 96), ("rail_sleepers", 28)]:
+        nd = nodes[names[nm]]
+        attrs = nd.get("extensions", {}).get("EXT_mesh_gpu_instancing", {}).get("attributes", {})
+        _, t_vals = unpack_accessor_f32(gltf, bin_data, attrs["TRANSLATION"])
+        assert len(t_vals) == exp_n, f"{glb_path}: {nm} expected {exp_n} instances, got {len(t_vals)}"
+        total_gpu_inst += len(t_vals)
+    assert total_gpu_inst == 124
+
+    # Verify 2 Morph Targets on steam_plume
+    pl_mesh = gltf["meshes"][nodes[names["steam_plume"]]["mesh"]]
+    pl_prim = pl_mesh["primitives"][0]
+    assert pl_mesh.get("extras", {}).get("targetNames") == ["plume_billow", "plume_drift"]
+    assert len(pl_prim.get("targets", [])) == 2
+
+    # Verify exact ground seating of rail_sleepers at Y=0.0000m (via EXT_mesh_gpu_instancing translations)
+    tie_nd = nodes[names["rail_sleepers"]]
+    tie_attrs = tie_nd["extensions"]["EXT_mesh_gpu_instancing"]["attributes"]
+    _, tie_trans = unpack_accessor_f32(gltf, bin_data, tie_attrs["TRANSLATION"])
+    tie_acc = gltf["accessors"][gltf["meshes"][tie_nd["mesh"]]["primitives"][0]["attributes"]["POSITION"]]
+    min_tie_y = min(t[1] for t in tie_trans) + tie_acc["min"][1]
+    assert abs(min_tie_y) < 0.003, f"{glb_path}: rail_sleepers ground Y={min_tie_y:.5f}m"
+
+    # Verify 6-channel 'steam_express' CUBICSPLINE + STEP animation
+    clip = next(a for a in gltf["animations"] if a["name"] == "steam_express")
+    interps = {s.get("interpolation", "LINEAR") for s in clip["samplers"]}
+    assert "CUBICSPLINE" in interps and "STEP" in interps, f"{glb_path}: expected CUBICSPLINE+STEP, got {interps}"
+    rest_x = compute_world_transforms(gltf)
+    rest_v = {nm: get_node_world_verts(gltf, bin_data, rest_x[nm][0], rest_x[nm][2])
+              for nm in ["drive_wheel_f", "coupling_rods", "main_pistons", "pressure_needle"]}
+    posed_t, n_ch = verify_and_sample_animation(
+        gltf, bin_data, "steam_express", 1.25,
+        ["drive_wheel_f", "drive_wheel_r", "coupling_rods", "main_pistons", "steam_plume", "pressure_needle"],
+    )
+    assert n_ch == 6
+    wh_d = max_vert_delta(rest_v["drive_wheel_f"], get_node_world_verts(gltf, bin_data, posed_t["drive_wheel_f"][0], posed_t["drive_wheel_f"][2]))
+    rod_d = max_vert_delta(rest_v["coupling_rods"], get_node_world_verts(gltf, bin_data, posed_t["coupling_rods"][0], posed_t["coupling_rods"][2]))
+    nd_d = max_vert_delta(rest_v["pressure_needle"], get_node_world_verts(gltf, bin_data, posed_t["pressure_needle"][0], posed_t["pressure_needle"][2]))
+    assert wh_d > 0.35 and rod_d > 0.15 and nd_d > 0.02, f"{glb_path}: anim deltas wh={wh_d:.3f} rod={rod_d:.3f} needle={nd_d:.4f}"
+
+    total_tris = sum(
+        gltf["accessors"][p["indices"]]["count"] // 3
+        for m in gltf.get("meshes", [])
+        for p in m.get("primitives", [])
+    )
+    print(f"  [PASS] {glb_path.name:34s} nodes={len(nodes):2d} tris={total_tris:5d} "
+          f"ground_y={min_tie_y:.4f}m EXT={len(exts)} vars={len(root_vars)} cams={len(cams)} gpu_inst={total_gpu_inst} wh={wh_d:.3f}m")
+
+
 def main():
     args = sys.argv[1:]
     if not args:
-        print("usage: test_articulation.py [--tractor <glb...>] [--lamp <glb...>] [--robot <glb...>] [--espresso <glb...>] [--watch <glb...>] [--skinned <glb...>] [--rover <glb...>] [--tourer <glb...>] [--camera <glb...>] [--telescope <glb...>] [--microscope <glb...>] [--windmill <glb...>] [--spectrometer <glb...>] [--turbofan <glb...>] [--orrery <glb...>] [--piano <glb...>]")
+        print("usage: test_articulation.py [--tractor <glb...>] [--lamp <glb...>] [--robot <glb...>] [--espresso <glb...>] [--watch <glb...>] [--skinned <glb...>] [--rover <glb...>] [--tourer <glb...>] [--camera <glb...>] [--telescope <glb...>] [--microscope <glb...>] [--windmill <glb...>] [--spectrometer <glb...>] [--turbofan <glb...>] [--orrery <glb...>] [--piano <glb...>] [--locomotive <glb...>]")
         sys.exit(2)
     i = 0
     while i < len(args):
@@ -1651,6 +1755,11 @@ def main():
             i += 1
             while i < len(args) and not args[i].startswith("--"):
                 check_piano_glb(Path(args[i]))
+                i += 1
+        elif args[i] == "--locomotive":
+            i += 1
+            while i < len(args) and not args[i].startswith("--"):
+                check_locomotive_glb(Path(args[i]))
                 i += 1
         else:
             check_tractor_glb(Path(args[i]))

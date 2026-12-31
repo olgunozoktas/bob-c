@@ -1950,6 +1950,8 @@ int main(int argc, char **argv) {
     const char *variants[32]; int n_variants = 0;
     const char *out_dir = NULL;
     const char *opt_lod = NULL;
+    const char *opt_cam_name = NULL;
+    const char *opt_mat_variant = NULL;
     const char *batch_exts[8]; int n_exts = 0;
     const char *scripts[64]; int n_scripts = 0;
     bool force_scalar = false;
@@ -1995,6 +1997,10 @@ int main(int argc, char **argv) {
             if (n_exts < 8) batch_exts[n_exts++] = argv[++i];
         } else if (strcmp(a, "--variant") == 0 && i + 1 < argc) {
             if (n_variants < 32) variants[n_variants++] = argv[++i];
+        } else if (strcmp(a, "--camera") == 0 && i + 1 < argc) {
+            opt_cam_name = argv[++i];
+        } else if (strcmp(a, "--mat-variant") == 0 && i + 1 < argc) {
+            opt_mat_variant = argv[++i];
         } else if (strcmp(a, "--render") == 0 && i + 1 < argc) {
             render_out = argv[++i];
         } else if (strcmp(a, "--draw") == 0 && i + 1 < argc) {
@@ -2268,6 +2274,40 @@ int main(int argc, char **argv) {
                     rro.height = scene->render_cfg.height;
                     rro.spp = scene->render_cfg.spp;
                 }
+                if (opt_cam_name && opt_cam_name[0]) {
+                    bool cam_found = false;
+                    for (uint32_t ci = 0; ci < scene->extra_camera_count; ++ci) {
+                        if (strcmp(scene->extra_cameras[ci].name, opt_cam_name) == 0 && scene->extra_cameras[ci].cam.valid) {
+                            rro.camera_override = scene->extra_cameras[ci].cam;
+                            cam_found = true;
+                            break;
+                        }
+                    }
+                    if (!cam_found && strcmp(opt_cam_name, "studio_camera") == 0 && scene->camera.valid) {
+                        rro.camera_override = scene->camera;
+                        cam_found = true;
+                    }
+                    if (!cam_found) {
+                        fprintf(stderr, "warning: named camera '%s' not found; using default camera\n", opt_cam_name);
+                    }
+                }
+                bobc_material_t *saved_mats = NULL;
+                if (opt_mat_variant && opt_mat_variant[0] && scene->part_count > 0u) {
+                    saved_mats = (bobc_material_t *)malloc(scene->part_count * sizeof(bobc_material_t));
+                    if (saved_mats) {
+                        for (size_t pi = 0; pi < scene->part_count; ++pi) {
+                            bobc_mesh_t *pm = scene->parts[pi].mesh;
+                            if (!pm) continue;
+                            saved_mats[pi] = pm->mat;
+                            for (uint32_t vi = 0; vi < pm->mat_variant_count; ++vi) {
+                                if (strcmp(pm->mat_variants[vi].name, opt_mat_variant) == 0) {
+                                    pm->mat = pm->mat_variants[vi].mat;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
                 bobc_status_t rst = BOBC_OK;
                 if (opt_turntable && (rfmt == BOBC_FMT_GIF || rfmt == BOBC_FMT_Y4M)) {
                     turntable_cb_ctx_t tc = { ctx, scene, rro, rfmt, opt_frames, opt_fps };
@@ -2275,6 +2315,12 @@ int main(int argc, char **argv) {
                 } else {
                     export_cb_ctx_t ec = { ctx, scene, xopts, rro, rfmt };
                     rst = write_via_temp(render_out, render_img_cb, &ec);
+                }
+                if (saved_mats) {
+                    for (size_t pi = 0; pi < scene->part_count; ++pi) {
+                        if (scene->parts[pi].mesh) scene->parts[pi].mesh->mat = saved_mats[pi];
+                    }
+                    free(saved_mats);
                 }
                 if (rst != BOBC_OK) {
                     fprintf(stderr, "error: failed to render %s\n", render_out);

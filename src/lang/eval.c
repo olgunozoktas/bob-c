@@ -3028,8 +3028,10 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
         return val_mesh(c);
     }
 
-    /* ==================== MATERIALS, FUR, GROUPS, PIVOT ==================== */
-    if (strcmp(name, "mat") == 0 || strcmp(name, "material") == 0 || strcmp(name, "color") == 0) {
+    /* ==================== MATERIALS, VARIANTS, FUR, GROUPS, PIVOT ==================== */
+    if (strcmp(name, "mat") == 0 || strcmp(name, "material") == 0 || strcmp(name, "color") == 0 ||
+        strcmp(name, "mat_variant") == 0 || strcmp(name, "variant") == 0) {
+        bool is_variant = (strcmp(name, "mat_variant") == 0 || strcmp(name, "variant") == 0);
         const val_t *mv = arg_get(&eff, 0, NULL, NULL);
         bobc_mesh_t *c = NULL;
         if (mv && mv->kind == VAL_MESH && mv->u.mesh) {
@@ -3051,93 +3053,125 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
             c->mat.is_set = true;
             return val_mesh(c);
         }
-        const val_t *pv = arg_get(&eff, 1, "name", NULL);
-        if (pv && pv->kind == VAL_STR) bobc_material_apply_preset(&c->mat, pv->u.str);
+        bobc_material_t *dm = &c->mat;
+        if (is_variant) {
+            const val_t *vn = arg_get(&eff, 1, "variant", "name");
+            if (!vn || vn->kind != VAL_STR || !vn->u.str || !vn->u.str[0]) {
+                return val_mesh(c);
+            }
+            int32_t found_vi = -1;
+            for (uint32_t vi = 0; vi < c->mat_variant_count; ++vi) {
+                if (strcmp(c->mat_variants[vi].name, vn->u.str) == 0) {
+                    found_vi = (int32_t)vi;
+                    break;
+                }
+            }
+            if (found_vi < 0) {
+                if (c->mat_variant_count >= BOBC_MAX_MAT_VARIANTS) return val_mesh(c);
+                bobc_mat_variant_t *nv = (bobc_mat_variant_t *)bobc_realloc(
+                    ev->ctx, c->mat_variants,
+                    (size_t)c->mat_variant_count * sizeof(bobc_mat_variant_t),
+                    (size_t)(c->mat_variant_count + 1u) * sizeof(bobc_mat_variant_t));
+                if (!nv) return val_mesh(c);
+                c->mat_variants = nv;
+                found_vi = (int32_t)c->mat_variant_count++;
+                memset(&c->mat_variants[found_vi], 0, sizeof(bobc_mat_variant_t));
+                snprintf(c->mat_variants[found_vi].name, sizeof(c->mat_variants[found_vi].name), "%s", vn->u.str);
+                c->mat_variants[found_vi].mat = c->mat;
+            }
+            dm = &c->mat_variants[found_vi].mat;
+            const val_t *pv = arg_get(&eff, 2, "preset", NULL);
+            if (pv && pv->kind == VAL_STR) bobc_material_apply_preset(dm, pv->u.str);
+            else if (vn->u.str[0]) snprintf(dm->name, sizeof(dm->name), "%s", vn->u.str);
+        } else {
+            const val_t *pv = arg_get(&eff, 1, "name", NULL);
+            if (pv && pv->kind == VAL_STR) bobc_material_apply_preset(dm, pv->u.str);
+        }
         float col4[4];
         if (parse_color_val(arg_kw(&eff, "color", NULL), col4)) {
-            for (int k = 0; k < 4; ++k) c->mat.color[k] = col4[k];
-            c->mat.is_set = true;
+            for (int k = 0; k < 4; ++k) dm->color[k] = col4[k];
+            dm->is_set = true;
         }
         if (parse_color_val(arg_kw(&eff, "color2", NULL), col4)) {
-            for (int k = 0; k < 4; ++k) c->mat.color2[k] = col4[k];
+            for (int k = 0; k < 4; ++k) dm->color2[k] = col4[k];
         }
         const val_t *emv = arg_kw(&eff, "emissive", NULL);
         if (emv) {
             if (emv->kind == VAL_NUM) {
-                c->mat.emission = (float)emv->u.num;
-                c->mat.emissive[0] = c->mat.color[0];
-                c->mat.emissive[1] = c->mat.color[1];
-                c->mat.emissive[2] = c->mat.color[2];
+                dm->emission = (float)emv->u.num;
+                dm->emissive[0] = dm->color[0];
+                dm->emissive[1] = dm->color[1];
+                dm->emissive[2] = dm->color[2];
             } else if (parse_color_val(emv, col4)) {
-                for (int k = 0; k < 3; ++k) c->mat.emissive[k] = col4[k];
-                if (c->mat.emission <= 0.0f) c->mat.emission = 4.0f;
+                for (int k = 0; k < 3; ++k) dm->emissive[k] = col4[k];
+                if (dm->emission <= 0.0f) dm->emission = 4.0f;
             }
         }
         const val_t *kv;
-        if ((kv = arg_kw(&eff, "metallic", "metal")))  c->mat.metallic = (float)val_as_num(kv, 0.0);
-        if ((kv = arg_kw(&eff, "roughness", "rough"))) c->mat.roughness = (float)val_as_num(kv, 0.4);
-        if ((kv = arg_kw(&eff, "transmission", NULL))) c->mat.transmission = (float)val_as_num(kv, 0.0);
-        if ((kv = arg_kw(&eff, "ior", NULL)))          c->mat.ior = (float)val_as_num(kv, 1.5);
-        if ((kv = arg_kw(&eff, "thickness", NULL)))    c->mat.thickness = (float)val_as_num(kv, 0.0);
-        if ((kv = arg_kw(&eff, "atten_dist", "attenuation_distance"))) c->mat.atten_dist = (float)val_as_num(kv, 0.0);
+        if ((kv = arg_kw(&eff, "metallic", "metal")))  dm->metallic = (float)val_as_num(kv, 0.0);
+        if ((kv = arg_kw(&eff, "roughness", "rough"))) dm->roughness = (float)val_as_num(kv, 0.4);
+        if ((kv = arg_kw(&eff, "transmission", NULL))) dm->transmission = (float)val_as_num(kv, 0.0);
+        if ((kv = arg_kw(&eff, "ior", NULL)))          dm->ior = (float)val_as_num(kv, 1.5);
+        if ((kv = arg_kw(&eff, "thickness", NULL)))    dm->thickness = (float)val_as_num(kv, 0.0);
+        if ((kv = arg_kw(&eff, "atten_dist", "attenuation_distance"))) dm->atten_dist = (float)val_as_num(kv, 0.0);
         if (parse_color_val(arg_kw(&eff, "atten_color", "attenuation_color"), col4)) {
-            for (int k = 0; k < 3; ++k) c->mat.atten_color[k] = col4[k];
-            if (c->mat.thickness <= 0.0f) c->mat.thickness = 0.02f;
-            if (c->mat.atten_dist <= 0.0f) c->mat.atten_dist = 0.08f;
+            for (int k = 0; k < 3; ++k) dm->atten_color[k] = col4[k];
+            if (dm->thickness <= 0.0f) dm->thickness = 0.02f;
+            if (dm->atten_dist <= 0.0f) dm->atten_dist = 0.08f;
         }
-        if ((kv = arg_kw(&eff, "iridescence", "irid"))) c->mat.iridescence = (float)val_as_num(kv, 0.0);
-        if ((kv = arg_kw(&eff, "irid_ior", NULL)))      c->mat.irid_ior = (float)val_as_num(kv, 1.3);
-        if ((kv = arg_kw(&eff, "irid_thickness", "irid_nm"))) c->mat.irid_thickness = (float)val_as_num(kv, 380.0);
+        if ((kv = arg_kw(&eff, "iridescence", "irid"))) dm->iridescence = (float)val_as_num(kv, 0.0);
+        if ((kv = arg_kw(&eff, "irid_ior", NULL)))      dm->irid_ior = (float)val_as_num(kv, 1.3);
+        if ((kv = arg_kw(&eff, "irid_thickness", "irid_nm"))) dm->irid_thickness = (float)val_as_num(kv, 380.0);
         if ((kv = arg_kw(&eff, "dispersion", "abbe"))) {
             double dv = val_as_num(kv, 0.0);
-            c->mat.dispersion = (float)(dv > 0.0 ? dv : 0.0);
+            dm->dispersion = (float)(dv > 0.0 ? dv : 0.0);
         }
         if ((kv = arg_kw(&eff, "spec_factor", "specular"))) {
-            c->mat.spec_factor = (float)bobc_clamp(val_as_num(kv, 1.0), 0.0, 1.0);
+            dm->spec_factor = (float)bobc_clamp(val_as_num(kv, 1.0), 0.0, 1.0);
         }
         if (parse_color_val(arg_kw(&eff, "spec_color", "specular_color"), col4)) {
-            for (int k = 0; k < 3; ++k) c->mat.spec_color[k] = col4[k];
+            for (int k = 0; k < 3; ++k) dm->spec_color[k] = col4[k];
         }
         if ((kv = arg_kw(&eff, "unlit", "shadeless"))) {
-            c->mat.unlit = val_truthy(kv);
+            dm->unlit = val_truthy(kv);
         }
         if ((kv = arg_kw(&eff, "uv_scale", "tex_scale"))) {
             if (kv->kind == VAL_LIST && kv->u.list.count >= 2u) {
-                c->mat.uv_scale[0] = (float)val_as_num(&kv->u.list.items[0], 1.0);
-                c->mat.uv_scale[1] = (float)val_as_num(&kv->u.list.items[1], 1.0);
+                dm->uv_scale[0] = (float)val_as_num(&kv->u.list.items[0], 1.0);
+                dm->uv_scale[1] = (float)val_as_num(&kv->u.list.items[1], 1.0);
             } else {
                 float s = (float)val_as_num(kv, 1.0);
-                c->mat.uv_scale[0] = s;
-                c->mat.uv_scale[1] = s;
+                dm->uv_scale[0] = s;
+                dm->uv_scale[1] = s;
             }
         }
         if ((kv = arg_kw(&eff, "uv_offset", "tex_offset"))) {
             if (kv->kind == VAL_LIST && kv->u.list.count >= 2u) {
-                c->mat.uv_offset[0] = (float)val_as_num(&kv->u.list.items[0], 0.0);
-                c->mat.uv_offset[1] = (float)val_as_num(&kv->u.list.items[1], 0.0);
+                dm->uv_offset[0] = (float)val_as_num(&kv->u.list.items[0], 0.0);
+                dm->uv_offset[1] = (float)val_as_num(&kv->u.list.items[1], 0.0);
             }
         }
         if ((kv = arg_kw(&eff, "uv_rot", "uv_rotation"))) {
-            c->mat.uv_rot_deg = (float)val_as_num(kv, 0.0);
+            dm->uv_rot_deg = (float)val_as_num(kv, 0.0);
         }
-        if ((kv = arg_kw(&eff, "clearcoat", NULL)))    c->mat.clearcoat = (float)val_as_num(kv, 0.0);
-        if ((kv = arg_kw(&eff, "sheen", NULL)))        c->mat.sheen = (float)val_as_num(kv, 0.0);
-        if ((kv = arg_kw(&eff, "aniso", "anisotropy"))) c->mat.aniso = (float)val_as_num(kv, 0.0);
-        if ((kv = arg_kw(&eff, "wear", NULL)))         c->mat.wear = (float)val_as_num(kv, 0.0);
-        if ((kv = arg_kw(&eff, "dirt", NULL)))         c->mat.dirt = (float)val_as_num(kv, 0.0);
-        if ((kv = arg_kw(&eff, "grime", NULL)))        c->mat.grime = (float)val_as_num(kv, 0.0);
-        if ((kv = arg_kw(&eff, "subsurface", NULL)))   c->mat.subsurface = (float)val_as_num(kv, 0.0);
+        if ((kv = arg_kw(&eff, "clearcoat", NULL)))    dm->clearcoat = (float)val_as_num(kv, 0.0);
+        if ((kv = arg_kw(&eff, "sheen", NULL)))        dm->sheen = (float)val_as_num(kv, 0.0);
+        if ((kv = arg_kw(&eff, "aniso", "anisotropy"))) dm->aniso = (float)val_as_num(kv, 0.0);
+        if ((kv = arg_kw(&eff, "wear", NULL)))         dm->wear = (float)val_as_num(kv, 0.0);
+        if ((kv = arg_kw(&eff, "dirt", NULL)))         dm->dirt = (float)val_as_num(kv, 0.0);
+        if ((kv = arg_kw(&eff, "grime", NULL)))        dm->grime = (float)val_as_num(kv, 0.0);
+        if ((kv = arg_kw(&eff, "subsurface", NULL)))   dm->subsurface = (float)val_as_num(kv, 0.0);
         if ((kv = arg_kw(&eff, "emission", NULL))) {
-            c->mat.emission = (float)val_as_num(kv, 0.0);
-            if (c->mat.emission > 0.0f &&
-                c->mat.emissive[0] == 0.0f && c->mat.emissive[1] == 0.0f && c->mat.emissive[2] == 0.0f) {
-                c->mat.emissive[0] = c->mat.color[0];
-                c->mat.emissive[1] = c->mat.color[1];
-                c->mat.emissive[2] = c->mat.color[2];
+            dm->emission = (float)val_as_num(kv, 0.0);
+            if (dm->emission > 0.0f &&
+                dm->emissive[0] == 0.0f && dm->emissive[1] == 0.0f && dm->emissive[2] == 0.0f) {
+                dm->emissive[0] = dm->color[0];
+                dm->emissive[1] = dm->color[1];
+                dm->emissive[2] = dm->color[2];
             }
         }
-        if ((kv = arg_kw(&eff, "alpha", NULL)))        c->mat.color[3] = (float)val_as_num(kv, 1.0);
-        if ((kv = arg_kw(&eff, "scale", NULL)))        c->mat.scale = (float)val_as_num(kv, 1.0);
+        if ((kv = arg_kw(&eff, "alpha", NULL)))        dm->color[3] = (float)val_as_num(kv, 1.0);
+        if ((kv = arg_kw(&eff, "scale", NULL)))        dm->scale = (float)val_as_num(kv, 1.0);
         if ((kv = arg_kw(&eff, "texture", "tex")) && kv->kind == VAL_STR && kv->u.str && kv->u.str[0]) {
             if (!ev->ctx->has_assets) {
                 eval_fail(ev, BOBC_ERR_IO, line, col, "mat(texture=...) blocked: no asset loader configured", kv->u.str);
@@ -3147,9 +3181,9 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
                     bobc_texture_t *t = bobc_texture_decode_bytes(ev->ctx, raw, rlen);
                     if (ev->ctx->assets.release) ev->ctx->assets.release(ev->ctx->assets.user_data, raw, rlen);
                     if (t) {
-                        c->mat.tex = t;
+                        dm->tex = t;
                         if (!arg_kw(&eff, "color", NULL)) {
-                            c->mat.color[0] = c->mat.color[1] = c->mat.color[2] = 1.0f;
+                            dm->color[0] = dm->color[1] = dm->color[2] = 1.0f;
                         }
                     } else {
                         eval_fail(ev, BOBC_ERR_IO, line, col, "failed to decode texture image (PNG/PPM/BMP)", kv->u.str);
@@ -3160,7 +3194,7 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
             }
         }
         if ((kv = arg_kw(&eff, "bump_strength", NULL))) {
-            c->mat.bump = (float)val_as_num(kv, 0.25);
+            dm->bump = (float)val_as_num(kv, 0.25);
         }
         if ((kv = arg_kw(&eff, "bump", "normal_map"))) {
             if (kv->kind == VAL_STR && kv->u.str && kv->u.str[0]) {
@@ -3172,8 +3206,8 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
                         bobc_texture_t *bt = bobc_texture_decode_bytes(ev->ctx, raw, rlen);
                         if (ev->ctx->assets.release) ev->ctx->assets.release(ev->ctx->assets.user_data, raw, rlen);
                         if (bt) {
-                            c->mat.bump_tex = bt;
-                            if (c->mat.bump <= 0.0f) c->mat.bump = 0.25f;
+                            dm->bump_tex = bt;
+                            if (dm->bump <= 0.0f) dm->bump = 0.25f;
                         } else {
                             eval_fail(ev, BOBC_ERR_IO, line, col, "failed to decode bump map image", kv->u.str);
                         }
@@ -3183,24 +3217,24 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
                 }
             } else if (kv->kind == VAL_NUM || kv->kind == VAL_BOOL) {
                 double bv = (kv->kind == VAL_BOOL) ? (val_truthy(kv) ? 0.25 : 0.0) : kv->u.num;
-                c->mat.bump = (float)bv;
-                if (bv > 0.0 && c->mat.tex && !c->mat.bump_tex) c->mat.bump_tex = c->mat.tex;
+                dm->bump = (float)bv;
+                if (bv > 0.0 && dm->tex && !dm->bump_tex) dm->bump_tex = dm->tex;
             }
         }
         if ((kv = arg_kw(&eff, "shader", NULL)) && kv->kind == VAL_STR) {
-            if (strcmp(kv->u.str, "checker") == 0) c->mat.shader = BOBC_SHADER_CHECKER;
-            else if (strcmp(kv->u.str, "noise") == 0) c->mat.shader = BOBC_SHADER_NOISE;
-            else if (strcmp(kv->u.str, "marble") == 0) c->mat.shader = BOBC_SHADER_MARBLE;
-            else if (strcmp(kv->u.str, "wood") == 0) c->mat.shader = BOBC_SHADER_WOOD;
-            else if (strcmp(kv->u.str, "brick") == 0) c->mat.shader = BOBC_SHADER_BRICK;
-            else if (strcmp(kv->u.str, "stripes") == 0) c->mat.shader = BOBC_SHADER_STRIPES;
-            else if (strcmp(kv->u.str, "wave") == 0) c->mat.shader = BOBC_SHADER_WAVE;
-            else if (strcmp(kv->u.str, "windows") == 0) c->mat.shader = BOBC_SHADER_WINDOWS;
-            else if (strcmp(kv->u.str, "ripple") == 0) c->mat.shader = BOBC_SHADER_RIPPLE;
-            else if (strcmp(kv->u.str, "gradient") == 0) c->mat.shader = BOBC_SHADER_GRADIENT;
-            else if (strcmp(kv->u.str, "voronoi") == 0) c->mat.shader = BOBC_SHADER_VORONOI;
+            if (strcmp(kv->u.str, "checker") == 0) dm->shader = BOBC_SHADER_CHECKER;
+            else if (strcmp(kv->u.str, "noise") == 0) dm->shader = BOBC_SHADER_NOISE;
+            else if (strcmp(kv->u.str, "marble") == 0) dm->shader = BOBC_SHADER_MARBLE;
+            else if (strcmp(kv->u.str, "wood") == 0) dm->shader = BOBC_SHADER_WOOD;
+            else if (strcmp(kv->u.str, "brick") == 0) dm->shader = BOBC_SHADER_BRICK;
+            else if (strcmp(kv->u.str, "stripes") == 0) dm->shader = BOBC_SHADER_STRIPES;
+            else if (strcmp(kv->u.str, "wave") == 0) dm->shader = BOBC_SHADER_WAVE;
+            else if (strcmp(kv->u.str, "windows") == 0) dm->shader = BOBC_SHADER_WINDOWS;
+            else if (strcmp(kv->u.str, "ripple") == 0) dm->shader = BOBC_SHADER_RIPPLE;
+            else if (strcmp(kv->u.str, "gradient") == 0) dm->shader = BOBC_SHADER_GRADIENT;
+            else if (strcmp(kv->u.str, "voronoi") == 0) dm->shader = BOBC_SHADER_VORONOI;
         }
-        c->mat.is_set = true;
+        dm->is_set = true;
         return val_mesh(c);
     }
     if (strcmp(name, "fur") == 0) {

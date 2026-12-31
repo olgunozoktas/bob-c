@@ -1622,6 +1622,62 @@ static void test_phase17_cubicspline_step_and_multicamera(void) {
     bobc_ctx_destroy(ctx);
 }
 
+static void test_phase18_material_variants(void) {
+    printf("Testing Phase 18: 15th Official glTF Extension KHR_materials_variants + QEM LOD preservation...\n");
+    bobc_ctx_t *ctx = bobc_ctx_create(NULL, NULL);
+    assert(ctx != NULL);
+    bobc_doc_t *doc = bobc_doc_create(ctx);
+    assert(doc != NULL);
+
+    const char *src =
+        "boiler = cyl(0.32, 1.2, 24, axis=\"x\") | move(0, 0, 0.55)\n"
+        "  | mat(color=(0.58, 0.05, 0.08), roughness=0.14, clearcoat=0.95)\n"
+        "  | mat_variant(\"Royal Crimson\", color=(0.58, 0.05, 0.08), roughness=0.14, clearcoat=0.95)\n"
+        "  | mat_variant(\"Emerald Express\", color=(0.04, 0.36, 0.16), roughness=0.12, clearcoat=1.0)\n"
+        "  | mat_variant(\"Midnight Iron\", \"steel\", color=(0.08, 0.09, 0.11), metallic=0.85, roughness=0.22, aniso=0.6)\n"
+        "light(\"point\", at=(1.5, -1.5, 2.0), power=25)\n"
+        "camera(at=(1.8, -1.8, 1.0), look=(0, 0, 0.55), fov=38, name=\"studio_camera\")\n";
+
+    assert(bobc_doc_set_source(doc, src, strlen(src)) == BOBC_OK);
+    bobc_eval_opts_t ev = bobc_eval_opts_default();
+    assert(bobc_doc_eval(doc, &ev, NULL) == BOBC_OK);
+    const bobc_scene_t *scene = bobc_doc_scene(doc);
+    assert(scene != NULL && bobc_scene_part_count(scene) == 1);
+    assert(scene->parts[0].mesh->mat_variant_count == 3u);
+
+    /* QEM decimation must preserve all 3 material variants! */
+    bobc_mesh_t *lod1 = bobc_op_decimate(ctx, scene->parts[0].mesh, 0.5, 0u);
+    assert(lod1 != NULL && lod1->mat_variant_count == 3u);
+    assert(strcmp(lod1->mat_variants[1].name, "Emerald Express") == 0);
+    bobc_mesh_release(lod1);
+
+    mem_sink_t glb = {0};
+    bobc_writer_t gw = { &glb, mem_write_fn, 0, 0 };
+    bobc_export_opts_t eo = bobc_export_opts_default();
+    eo.format = BOBC_FMT_GLB;
+    eo.scene_all = true;
+    assert(bobc_scene_export(ctx, scene, &eo, &gw) == BOBC_OK);
+
+    uint32_t jlen = bobc_read_le32(glb.buf + 12);
+    char *jcopy = (char *)malloc((size_t)jlen + 1);
+    assert(jcopy != NULL);
+    memcpy(jcopy, glb.buf + 20, jlen);
+    jcopy[jlen] = '\0';
+
+    assert(strstr(jcopy, "\"KHR_materials_variants\"") != NULL);
+    assert(strstr(jcopy, "\"variants\":[{\"name\":\"Royal Crimson\"},{\"name\":\"Emerald Express\"},{\"name\":\"Midnight Iron\"}]") != NULL);
+    assert(strstr(jcopy, "\"mappings\":[{\"material\":1,\"variants\":[0]},{\"material\":2,\"variants\":[1]},{\"material\":3,\"variants\":[2]}]") != NULL);
+    /* Verify coexistence with KHR_lights_punctual in root extensions */
+    assert(strstr(jcopy, "\"KHR_lights_punctual\":{\"lights\":[") != NULL);
+    /* Variant 3 has aniso -> TANGENT must be emitted on the mesh! */
+    assert(strstr(jcopy, "\"TANGENT\":") != NULL);
+
+    free(jcopy);
+    free(glb.buf);
+    bobc_doc_destroy(doc);
+    bobc_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_first_milestone_and_error_recovery();
     test_kernel_closed_and_glb_bounds();
@@ -1646,6 +1702,7 @@ int main(void) {
     test_phase15_morph_targets();
     test_phase16_unlit_uv_transform_and_morph_roundtrip();
     test_phase17_cubicspline_step_and_multicamera();
+    test_phase18_material_variants();
     printf("ALL UNIT TESTS PASSED!\n");
     return 0;
 }

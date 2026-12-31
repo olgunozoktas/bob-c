@@ -2,40 +2,43 @@
 
 - **Updated:** 2026-12-31 UTC
 - **Branch:** `main` (pushed cleanly to `origin/main` under continuous autonomous directive)
-- **Active Milestone:** Phase 17 Completed, Verified & Pushed (glTF 2.0 `CUBICSPLINE` Fritsch-Carlson Monotone Hermite & `STEP` Animation Interpolation + Named Multi-Camera `cameras[]` Export + Hero Asset #18 9-Foot Concert Grand Piano proving ALL 14 Official glTF 2.0 Extensions + `CUBICSPLINE` & `STEP` + 3 Named Cameras + 2 Morph Targets + 149× GPU Instances across Watertight QEM LOD0/1/2)
+- **Active Milestone:** Phase 18 Completed, Verified & Pushed (15th Official glTF 2.0 Extension `KHR_materials_variants` + `bobc render --camera <name>` & `--mat-variant <name>` CLI + Hero Asset #19 Victorian 4-4-0 Brass & Iron Steam Locomotive proving ALL 15 Official glTF 2.0 Extensions + 3 Switchable Liveries + 124× GPU Instancing + 2 Morphs + 3 Named Cameras across Watertight QEM LOD0/1/2)
 - **Untouched Baseline Files Verified:** `examples/farm_game_pack.pipe` (0 diff)
 
 ---
 
 ## 1. Engine Improvements Implemented & Proven in C23
 
-### Phases 1–16 (`2f8c1c8..9a89d38`)
-1. Safe per-component LOD + Garland-Heckbert **watertight QEM edge-collapse** (`WT=ok` + UV, `COLOR_0`, GPU instances, morph targets & skinning weight transfer across LOD0/1/2).
+### Phases 1–17 (`2f8c1c8..fc92dec`)
+1. Safe per-component LOD + Garland-Heckbert **watertight QEM edge-collapse** (`WT=ok` + UV, `COLOR_0`, GPU instances, morph targets, skinning weights & material variants transfer across LOD0/1/2).
 2. Diagnostic render passes (`--mode mask|normal|depth`), deterministic camera override CLI (`--eye`/`--look`/`--fov`/`--ortho`), zero-alpha hidden collider proxies.
 3. True glTF 2.0 node hierarchy, local pivots, quaternions & anchors (`pivot`, `parent`, `node_rot`, `anchor`) + hierarchical `import_glb()`.
-4. 6.7× Agent-loop latency optimization in `bobc batch` & `bobc mcp` (`2.40 ms` median / `4.0 MB` RSS) + 13-tool MCP & NDJSON `audit --fix`.
+4. 6.7× Agent-loop latency optimization in `bobc batch` & `bobc mcp` (`2.55–2.58 ms` median / `3.9 MB` RSS) + 13-tool MCP & NDJSON `audit --fix`.
 5. General concave 2D `polygon(pts, h=, holes=, plane=)` extrusion, O(V+T) CSR crease-angle split corner normals (`smooth(deg)`), procedural PBR albedo & normal-map PNG baking into GLB.
-6. Spec-compliant glTF 2.0 `animations[]` export (`anim_track`) with automatic `> 120°` rotation subdivision + multi-mode `unwrap("box"|"cyl"|"sphere")`.
+6. Spec-compliant glTF 2.0 `animations[]` export (`anim_track`) with `LINEAR`, `STEP`, and overshoot-free Fritsch-Carlson `CUBICSPLINE` Hermite tangents + quaternion hemisphere continuity + multi-mode `unwrap("box"|"cyl"|"sphere")`.
 7. Dual-lobe clearcoat + Burley/GGX anisotropic brushed-metal BRDF (`aniso`) + deterministic Fresnel clear-glass refraction + aliasing-free procedural 3D fBm bump + weathering (`wear`/`dirt`/`grime`/`sheen`).
 8. Spec-compliant glTF 2.0 **Skeletal Skinning (`skins[]`, `JOINTS_0`, `WEIGHTS_0`, `inverseBindMatrices`)** + 4-bone smooth LBS + rigid single-bone bindings + `rig_clip()` + orthogonal `TANGENT` `VEC4`.
 9. **Packed glTF 2.0 ORM Weathering Baking** (`metallicRoughnessTexture` + `occlusionTexture` + weathered albedo PNG) + **FNV-1a/memcmp Content-Hash GLB PNG Deduplication** + **`bobc audit --fix` / `bobc_scene_autofix()`**.
 10. **BVH-Accelerated Crevice AO (`bake_ao`) & Vertex Gradient (`vcol_grad`) -> glTF 2.0 `COLOR_0`**.
-11. **ALL 14 Official Khronos/EXT glTF 2.0 Extensions**: `EXT_mesh_gpu_instancing`, `KHR_materials_{clearcoat,transmission,ior,volume,iridescence,dispersion,specular,anisotropy,sheen,emissive_strength,unlit}`, `KHR_texture_transform`, `KHR_lights_punctual` + lossless `import_glb()` round-trip for ALL 14 extensions & morph targets.
-12. **Native glTF 2.0 Morph Targets / Blend Shapes (`morph_target`) & `"weights"` Animation Channel**: `targets[]` with exact `min`/`max`, `weights[]`, `extras.targetNames`, QEM LOD morph transfer, CPU PBR/Draft default-weight deformation.
+11. **Named Multi-Camera `cameras[]` Export** (`camera(..., name=)` & `add_camera(...)`) + **Native glTF 2.0 Morph Targets (`morph_target`) & `"weights"` Animation Channel**.
+12. **ALL 14 Official Khronos/EXT glTF 2.0 Extensions**: `EXT_mesh_gpu_instancing`, `KHR_materials_{clearcoat,transmission,ior,volume,iridescence,dispersion,specular,anisotropy,sheen,emissive_strength,unlit}`, `KHR_texture_transform`, `KHR_lights_punctual` + lossless `import_glb()` round-trip.
 
-### Phase 17 (Current Commit)
-13. **glTF 2.0 `CUBICSPLINE` & `STEP` Animation Interpolation + Named Multi-Camera `cameras[]` Export** (`src/core/internal.h`, `src/core/api.c`, `src/cli/main.c`, `src/lang/eval.c`, `src/lang/spec.c`, `src/codec/mesh_export.c`):
-    - Added `interp="linear"|"step"|"cubic"|"cubicspline"` on `anim_track(...)` for TRS and morph `"weights"` channels, with quaternion hemisphere continuity, overshoot-free Fritsch-Carlson monotone Hermite tangents packed strictly per glTF 2.0 (`[inTangent, value, outTangent]`, `count = 3*N` or `3*N*morphs`), and full preservation across QEM LOD0/1/2.
-    - Added named multi-camera support (`camera(..., name="...")` & `add_camera(..., name="...", ortho=)`) exporting up to 16 named perspective/orthographic cameras into `cameras[]` + corresponding root camera nodes while keeping primary `scene->camera` intact for rendering and stdin camera overrides.
-14. **Hero Asset #18: 9-Foot Concert Grand Piano** (`deliverables/concert_grand_piano/concert_grand_piano.pipe`, `.glb` 808 KB + QEM `_LOD1` 563 KB + `_LOD2` 428 KB):
-    - **100/100 `bobc audit`**, 35 glTF nodes (29 watertight parts + 3 stage lights + 3 named cameras `studio_camera`, `macro_keyboard`, `overhead_harp`), **ALL 14 official glTF 2.0 extensions + `CUBICSPLINE` & `STEP` 6-channel `concert_recital` animation + 2 morph targets (`string_vibration`, `harmonic_swell`) + 149× GPU instances (`64` tuning pins + `49` white keys + `36` black keys)**, concave S-curve ebony clearcoat rim via `polygon(..., holes=)`, Sitka spruce soundboard (`KHR_texture_transform`), 4-hole bronzed cast-iron harp, velvet concert bench (`sheen`), crystal pianist's lamp (`transmission`+`volume`+`iridescence`+`dispersion`+`emissiveStrength=3.6`), unlit emerald tuner LED, and watertight QEM **12,312 -> 6,876 -> 3,762 tris** preserving ALL 14 extensions, 3 named cameras, `CUBICSPLINE`/`STEP` animation, morph targets, and 149 GPU instances across LOD0/1/2!
+### Phase 18 (Current Commit)
+13. **15th Official Khronos glTF 2.0 Extension: `KHR_materials_variants` + `--camera` & `--mat-variant` Render CLI** (`src/core/internal.h`, `src/geom/mesh.c`, `src/geom/modifiers.c`, `src/lang/eval.c`, `src/lang/spec.c`, `src/codec/mesh_export.c`, `src/cli/main.c`):
+    - Added `mat_variant("VariantName", [preset,] ...)` / `variant(...)` storing up to 8 named PBR material overrides per mesh (inheriting base material attributes unless explicitly overridden), cleanly cloned and preserved across Garland-Heckbert QEM `bobc_op_decimate` (`LOD0 -> LOD1 -> LOD2`).
+    - Refactored GLB material emission into `glb_emit_material_json(...)`, emitting root `extensions.KHR_materials_variants.variants[]` merged cleanly with `KHR_lights_punctual`, per-primitive `extensions.KHR_materials_variants.mappings[]`, `"KHR_materials_variants"` in `extensionsUsed`, and `TANGENT` generation whenever any variant uses bump/anisotropy.
+    - Added `bobc render --camera <name>` (selects any named camera from `scene->extra_cameras[]`) and `bobc render --mat-variant <name>` (renders any switchable livery natively in CPU PBR / Draft renderers).
+    - Added interactive live **`Livery: ... ↻`** `KHR_materials_variants` switcher in `docs/live_showcase.html` (18 live models).
+14. **Hero Asset #19: Victorian 4-4-0 Brass & Iron Steam Locomotive** (`deliverables/steam_locomotive/steam_locomotive.pipe`, `.glb` 2.1 MB + QEM `_LOD1` + `_LOD2`):
+    - **100/100 `bobc audit`**, 38 glTF nodes (32 watertight parts + 3 lights + 3 named cameras `studio_camera`, `macro_valve_gear`, `cab_view`), **ALL 15 official glTF 2.0 extensions in ONE GLB**, 3 switchable historic liveries (`Royal Crimson`, `Emerald Express`, `Midnight Iron`) preserved across watertight QEM **34,516 -> 19,160 -> 9,960 tris**, 6ch `steam_express` (`CUBICSPLINE` wheels/rods/pistons/morphing `steam_plume` + `STEP` pressure needle), 124× GPU instances (`96` radial 3D TRS brass rivets + `28` oak sleepers), hollow brass headlamp with Fresnel crystal lens & glowing filament.
 
 ---
 
-## 2. Deliverables Produced, Audited (`100/100`) & Visually Verified (18 Models)
+## 2. Deliverables Produced, Audited (`100/100`) & Visually Verified (19 Models)
 
 | Deliverable | Recipe & Exports | Audit / Geometry / Animations / KHR / QEM LOD | Verified Visual Renders |
 |---|---|---|---|
+| **Victorian 4-4-0 Steam Locomotive** | `deliverables/steam_locomotive/steam_locomotive.pipe`, `.glb` (2.1 MB) + QEM `_LOD1/2` | **100/100**, 38 nodes, **ALL 15 EXT (`KHR_materials_variants` 3 liveries) + `CUBICSPLINE` & `STEP` + 3 Named `cameras[]` + 2 Morphs + 124× GPU Inst**, **`steam_express` (6ch)**, QEM **34,516 -> 19,160 -> 9,960** | `loco_studio_pbr.png`, `loco_emerald_variant_pbr.png`, `loco_macro_valve_gear.png` |
 | **9-Foot Concert Grand Piano** | `deliverables/concert_grand_piano/concert_grand_piano.pipe`, `.glb` (808 KB) + QEM `_LOD1/2` | **100/100**, 35 nodes, **ALL 14 EXT + `CUBICSPLINE` & `STEP` + 3 Named `cameras[]` + 2 Morphs + 149× GPU Inst**, **`concert_recital` (6ch)**, QEM **12,312 -> 6,876 -> 3,762** | `piano_studio_pbr.png`, `piano_macro_keyboard.png` |
 | **Brass & Holographic Celestial Orrery** | `deliverables/celestial_orrery/celestial_orrery.pipe`, `.glb` (1.2 MB) + QEM `_LOD1/2` | **100/100**, 22 nodes, **ALL 14 EXT (`unlit` + `uv_transform` + `gpu_inst=120`) + Morphs (2) + `COLOR_0` + ORM + `cameras[]`**, **`orrery_orbit` (5ch)**, QEM **17,312 -> 9,496 -> 4,820** | `orrery_studio_pbr.png`, `orrery_macro_sun_gears.png` |
 | **Cutaway High-Bypass Jet Turbofan** | `deliverables/jet_turbofan/jet_turbofan.pipe`, `.glb` (718 KB) + QEM `_LOD1/2` | **100/100**, 26 nodes, **Morph Targets (2) + `"weights"` anim + ALL 12 EXT (`gpu_inst=88`) + `COLOR_0` + `cameras[]`**, **`turbofan_spool` (2ch)**, QEM **13,488 -> 8,136 -> 4,934** | `turbofan_studio_pbr.png`, `turbofan_macro_core.png` |
@@ -60,17 +63,18 @@
 ## 3. Verified Commands & Exact Results
 
 ```bash
-ctest --preset release --output-on-failure         # 2/2 Passed (incl. Phase 17 CUBICSPLINE, STEP & multi-camera test)
+ctest --preset release --output-on-failure         # 2/2 Passed (incl. Phase 18 KHR_materials_variants test)
 ctest --preset release-static --output-on-failure  # 2/2 Passed
-ctest --preset sanitizer --output-on-failure       # 2/2 Passed (ASan+LSan+UBSan clean + ASan concert_grand_piano LOD export clean)
-bash tools/build_wasm.sh                           # docs/bobc_scalar.wasm (555K, 0 v128 verified!), bobc_simd128.wasm (550K)
+ctest --preset sanitizer --output-on-failure       # 2/2 Passed (ASan+LSan+UBSan clean + ASan steam_locomotive LOD export clean)
+bash tools/build_wasm.sh                           # docs/bobc_scalar.wasm (558K, 0 v128 verified!), bobc_simd128.wasm (553K)
 python3 tests/test_lod_regression.py               # 100% PASS
-python3 tests/test_articulation.py ...             # 48/48 GLBs PASS (all 16 articulated heroes LOD0/1/2, CUBICSPLINE+STEP+3 cams+ALL 14 EXT!)
-python3 tools/bench_agent_workflow.py ./build/release/bobc # 18/18 deliverables 3x byte-identical (batch 2.40ms / 4.0MB RSS, mcp 2.44ms / 4.2MB RSS)
+python3 tests/test_articulation.py ...             # 51/51 GLBs PASS (all 17 articulated heroes LOD0/1/2, ALL 15 EXT + 3 liveries!)
+python3 tools/bench_agent_workflow.py ./build/release/bobc # 19/19 deliverables 3x byte-identical (batch 2.58ms / 3.9MB RSS, mcp 2.55ms / 3.9MB RSS)
 ```
 
 ---
 
-## 4. Next Autonomous Phase (Phase 18 — Ready to Launch)
-1. **glTF 2.0 `KHR_materials_variants` (Multi-Variant Asset Switching: e.g. `mat_variant(name, ...)` exporting `extensions.KHR_materials_variants.variants[]` + per-primitive `mappings[]` -> 15th Official Khronos glTF 2.0 Extension!) + `bobc render --camera <name>` Named Camera Selection CLI** in C23 (`src/core/internal.h`, `src/geom/mesh.c`, `src/lang/eval.c`, `src/codec/mesh_export.c`, `src/cli/main.c`).
-2. **Hero Asset #19:** Victorian Brass & Iron Steam Locomotive (`deliverables/steam_locomotive/`) proving `KHR_materials_variants` (3 switchable historic liveries: Royal Crimson, Emerald Express & Midnight Coal in ONE GLB!), `CUBICSPLINE` piston & valve-gear articulation, `STEP` semaphore/gauge indexing, 3 named embedded cameras (`studio_camera`, `cab_interior`, `side_elevation`) rendered via `--camera`, morphing steam plume, GPU-instanced boiler rivets, and ALL 15 official glTF 2.0 extensions!
+## 4. Next Autonomous Phase (Phase 19 — Ready to Launch)
+1. **Lossless `KHR_materials_variants` `import_glb()` Round-Trip + First-Class Fine PBR Parameters (`clearcoat_roughness=`, `sheen_color=`, `sheen_roughness=`, `aniso_rot=`) + Enhanced Hierarchical OpenUSD (`.usda` / `.usdz`) Scene Export** (emitting hierarchical `Xform`, `UsdPreviewSurface` materials with `clearcoat`/`clearcoatRoughness`/`ior`/`opacity`/`emissiveColor`, `UsdGeom.Camera`, and variant sets `variantSets = "livery"` so Apple VisionOS / QuickLook / Omniverse / Blender / Unreal get full scene fidelity with zero dependencies!).
+2. **Hero Asset #20:** Artisanal Japanese Five-Story Pagoda Shrine or Baroque Venetian Gondola / Mechanical Pipe Organ proving ALL 15 glTF 2.0 extensions + `clearcoat_roughness`/`sheen_color`/`sheen_roughness`/`aniso_rot` + lossless 15-extension `import_glb()` round-trip + hierarchical `.usda`/`.usdz` export + watertight QEM LOD0/1/2!
+

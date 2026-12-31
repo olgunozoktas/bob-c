@@ -47,6 +47,7 @@
     </div>
     <div class="controls" id="lod-btns"></div>
     <div class="controls">
+      <button class="btn" id="btn-variant" style="display:none">Livery</button>
       <button class="btn" id="btn-wire">Wireframe</button>
       <button class="btn" id="btn-spin">Turntable</button>
       <button class="btn" id="btn-reset">Reset Cam</button>
@@ -67,7 +68,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
-const MODELS = [{"key": "piano", "title": "Concert Grand Piano", "clip": "concert_recital", "meta": "35 nodes \u00b7 ALL 14 glTF Extensions + CUBICSPLINE & STEP Anim + 3 Named Cameras + 2 Morph Targets + 149x GPU Inst \u00b7 QEM LOD", "lods": {"LOD0": "assets/concert_grand_piano.glb", "LOD1": "assets/concert_grand_piano_LOD1.glb", "LOD2": "assets/concert_grand_piano_LOD2.glb"}}, {"key": "orrery", "title": "Celestial Orrery Planetarium", "clip": "orrery_orbit", "meta": "22 nodes \u00b7 ALL 14 glTF Extensions (Unlit + UV Transform + Dispersion + Specular + 120x GPU Inst) + Morph Targets \u00b7 5ch nested orbits \u00b7 QEM LOD", "lods": {"LOD0": "assets/celestial_orrery.glb", "LOD1": "assets/celestial_orrery_LOD1.glb", "LOD2": "assets/celestial_orrery_LOD2.glb"}}, {"key": "turbofan", "title": "Cutaway Jet Turbofan", "clip": "turbofan_spool", "meta": "26 nodes \u00b7 glTF 2.0 Morph Targets (afterburner_open + thrust_vector_up) + weights anim + 720\u00b0 fan + ALL 12 EXT + 88x GPU Inst \u00b7 QEM LOD", "lods": {"LOD0": "assets/jet_turbofan.glb", "LOD1": "assets/jet_turbofan_LOD1.glb", "LOD2": "assets/jet_turbofan_LOD2.glb"}}, {"key": "spectrometer", "title": "Optical Prism Spectrometer", "clip": "spectrometer_sweep", "meta": "24 nodes \u00b7 ALL 12 glTF Extensions (Dispersion + Specular + 108x GPU Inst + Volume + Iridescence) \u00b7 3ch sweep \u00b7 QEM LOD", "lods": {"LOD0": "assets/optical_spectrometer.glb", "LOD1": "assets/optical_spectrometer_LOD1.glb", "LOD2": "assets/optical_spectrometer_LOD2.glb"}}, {"key": "windmill", "title": "Alpine Windmill Diorama", "clip": "windmill_breeze", "meta": "21 nodes \u00b7 ALL 10 glTF Extensions (EXT_mesh_gpu_instancing 94x + Volume + Iridescence) + COLOR_0 \u00b7 360\u00b0 sails \u00b7 QEM LOD", "lods": {"LOD0": "assets/alpine_windmill.glb", "LOD1": "assets/alpine_windmill_LOD1.glb", "LOD2": "assets/alpine_windmill_LOD2.glb"}}, {"key": "microscope", "title": "Research Microscope", "clip": "microscope_inspect", "meta": "25 nodes \u00b7 ALL 9 KHR (Volume + Iridescence) + COLOR_0 AO \u00b7 4-objective turret + ruby crystal \u00b7 QEM LOD", "lods": {"LOD0": "assets/research_microscope.glb", "LOD1": "assets/research_microscope_LOD1.glb", "LOD2": "assets/research_microscope_LOD2.glb"}}, {"key": "telescope", "title": "Brass Equatorial Telescope", "clip": "telescope_slew", "meta": "26 nodes \u00b7 COLOR_0 BVH crevice AO + ALL 7 KHR + cameras[] \u00b7 4ch equatorial slew & focus \u00b7 QEM LOD", "lods": {"LOD0": "assets/brass_telescope.glb", "LOD1": "assets/brass_telescope_LOD1.glb", "LOD2": "assets/brass_telescope_LOD2.glb"}}, {"key": "camera", "title": "Rangefinder Camera", "clip": "camera_shutter", "meta": "19 nodes \u00b7 ALL 7 KHR extensions + cameras[] \u00b7 50mm f/1.4 + advance lever & focus ring \u00b7 QEM LOD", "lods": {"LOD0": "assets/vintage_camera.glb", "LOD1": "assets/vintage_camera_LOD1.glb", "LOD2": "assets/vintage_camera_LOD2.glb"}}, {"key": "tourer", "title": "Grand Tourer Supercar", "clip": "tourer_showcase", "meta": "29 nodes \u00b7 6 KHR extensions + cameras[] \u00b7 scissor doors + steer + 4-wheel spin \u00b7 QEM LOD", "lods": {"LOD0": "assets/grand_tourer.glb", "LOD1": "assets/grand_tourer_LOD1.glb", "LOD2": "assets/grand_tourer_LOD2.glb"}}, {"key": "rover", "title": "6\u00d76 Mars Rover", "clip": "rover_traverse", "meta": "36 nodes \u00b7 12ch 6-wheel roll + 4-wheel counter-steer + Mastcam-Z \u00b7 Baked ORM + TANGENT", "lods": {"LOD0": "assets/expedition_rover.glb", "LOD1": "assets/expedition_rover_LOD1.glb", "LOD2": "assets/expedition_rover_LOD2.glb"}}, {"key": "astronaut", "title": "Skinned Astronaut", "clip": "walk_cycle", "meta": "27 nodes \u00b7 17-bone glTF skin + TANGENT \u00b7 walk_cycle & wave_hello \u00b7 QEM LOD", "lods": {"LOD0": "assets/astronaut_explorer.glb", "LOD1": "assets/astronaut_explorer_LOD1.glb", "LOD2": "assets/astronaut_explorer_LOD2.glb"}}, {"key": "watch", "title": "Chronograph Watch", "clip": "clockwork_sweep", "meta": "15 nodes \u00b7 360\u00b0 second sweep + 720\u00b0 balance gear \u00b7 sapphire IOR 1.77", "lods": {"LOD0": "assets/chronograph_watch.glb", "LOD1": "assets/chronograph_watch_LOD1.glb", "LOD2": "assets/chronograph_watch_LOD2.glb"}}, {"key": "espresso", "title": "E61 Espresso Machine", "clip": "brew_cycle", "meta": "17 nodes \u00b7 E61 lever + steam wand + portafilter \u00b7 wood/glass KHR", "lods": {"LOD0": "assets/espresso_machine.glb", "LOD1": "assets/espresso_machine_LOD1.glb", "LOD2": "assets/espresso_machine_LOD2.glb"}}, {"key": "robot_arm", "title": "5-Axis Robot Arm", "clip": "pick_and_place", "meta": "12 nodes \u00b7 5-axis chain \u00b7 2 baked normal maps \u00b7 KHR clearcoat", "lods": {"LOD0": "assets/robot_arm.glb", "LOD1": "assets/robot_arm_LOD1.glb", "LOD2": "assets/robot_arm_LOD2.glb"}}, {"key": "tractor_game", "title": "Drivable Game Tractor", "clip": "drive_turn", "meta": "16 nodes \u00b7 4-wheel spin + \u00b122\u00b0 steer \u00b7 KHR clearcoat/glass", "lods": {"LOD0": "assets/tractor_game_realistic.glb", "LOD1": "assets/tractor_game_realistic_LOD1.glb", "LOD2": "assets/tractor_game_realistic_LOD2.glb"}}, {"key": "desk_lamp", "title": "Articulated Desk Lamp", "clip": null, "meta": "8 nodes \u00b7 3-hinge kinematic chain \u00b7 QEM 6640\u21923320\u21921656 tris", "lods": {"LOD0": "assets/desk_lamp.glb", "LOD1": "assets/desk_lamp_LOD1.glb", "LOD2": "assets/desk_lamp_LOD2.glb"}}, {"key": "tractor_photoreal", "title": "Photoreal Tractor (v3)", "clip": null, "meta": "17 parts \u00b7 36,312 tris \u00b7 concave fenders \u00b7 KHR clearcoat/glass", "lods": {"LOD0": "assets/tractor_photoreal.glb"}}];
+const MODELS = [{"key": "locomotive", "title": "Victorian Steam Locomotive", "clip": "steam_express", "meta": "38 nodes \u00b7 ALL 15 glTF Extensions (KHR_materials_variants 3 Liveries!) + CUBICSPLINE & STEP + 3 Named Cameras + Morph Plume + 124x GPU Inst \u00b7 QEM LOD", "lods": {"LOD0": "assets/steam_locomotive.glb", "LOD1": "assets/steam_locomotive_LOD1.glb", "LOD2": "assets/steam_locomotive_LOD2.glb"}}, {"key": "piano", "title": "Concert Grand Piano", "clip": "concert_recital", "meta": "35 nodes \u00b7 ALL 14 glTF Extensions + CUBICSPLINE & STEP Anim + 3 Named Cameras + 2 Morph Targets + 149x GPU Inst \u00b7 QEM LOD", "lods": {"LOD0": "assets/concert_grand_piano.glb", "LOD1": "assets/concert_grand_piano_LOD1.glb", "LOD2": "assets/concert_grand_piano_LOD2.glb"}}, {"key": "orrery", "title": "Celestial Orrery Planetarium", "clip": "orrery_orbit", "meta": "22 nodes \u00b7 ALL 14 glTF Extensions (Unlit + UV Transform + Dispersion + Specular + 120x GPU Inst) + Morph Targets \u00b7 5ch nested orbits \u00b7 QEM LOD", "lods": {"LOD0": "assets/celestial_orrery.glb", "LOD1": "assets/celestial_orrery_LOD1.glb", "LOD2": "assets/celestial_orrery_LOD2.glb"}}, {"key": "turbofan", "title": "Cutaway Jet Turbofan", "clip": "turbofan_spool", "meta": "26 nodes \u00b7 glTF 2.0 Morph Targets (afterburner_open + thrust_vector_up) + weights anim + 720\u00b0 fan + ALL 12 EXT + 88x GPU Inst \u00b7 QEM LOD", "lods": {"LOD0": "assets/jet_turbofan.glb", "LOD1": "assets/jet_turbofan_LOD1.glb", "LOD2": "assets/jet_turbofan_LOD2.glb"}}, {"key": "spectrometer", "title": "Optical Prism Spectrometer", "clip": "spectrometer_sweep", "meta": "24 nodes \u00b7 ALL 12 glTF Extensions (Dispersion + Specular + 108x GPU Inst + Volume + Iridescence) \u00b7 3ch sweep \u00b7 QEM LOD", "lods": {"LOD0": "assets/optical_spectrometer.glb", "LOD1": "assets/optical_spectrometer_LOD1.glb", "LOD2": "assets/optical_spectrometer_LOD2.glb"}}, {"key": "windmill", "title": "Alpine Windmill Diorama", "clip": "windmill_breeze", "meta": "21 nodes \u00b7 ALL 10 glTF Extensions (EXT_mesh_gpu_instancing 94x + Volume + Iridescence) + COLOR_0 \u00b7 360\u00b0 sails \u00b7 QEM LOD", "lods": {"LOD0": "assets/alpine_windmill.glb", "LOD1": "assets/alpine_windmill_LOD1.glb", "LOD2": "assets/alpine_windmill_LOD2.glb"}}, {"key": "microscope", "title": "Research Microscope", "clip": "microscope_inspect", "meta": "25 nodes \u00b7 ALL 9 KHR (Volume + Iridescence) + COLOR_0 AO \u00b7 4-objective turret + ruby crystal \u00b7 QEM LOD", "lods": {"LOD0": "assets/research_microscope.glb", "LOD1": "assets/research_microscope_LOD1.glb", "LOD2": "assets/research_microscope_LOD2.glb"}}, {"key": "telescope", "title": "Brass Equatorial Telescope", "clip": "telescope_slew", "meta": "26 nodes \u00b7 COLOR_0 BVH crevice AO + ALL 7 KHR + cameras[] \u00b7 4ch equatorial slew & focus \u00b7 QEM LOD", "lods": {"LOD0": "assets/brass_telescope.glb", "LOD1": "assets/brass_telescope_LOD1.glb", "LOD2": "assets/brass_telescope_LOD2.glb"}}, {"key": "camera", "title": "Rangefinder Camera", "clip": "camera_shutter", "meta": "19 nodes \u00b7 ALL 7 KHR extensions + cameras[] \u00b7 50mm f/1.4 + advance lever & focus ring \u00b7 QEM LOD", "lods": {"LOD0": "assets/vintage_camera.glb", "LOD1": "assets/vintage_camera_LOD1.glb", "LOD2": "assets/vintage_camera_LOD2.glb"}}, {"key": "tourer", "title": "Grand Tourer Supercar", "clip": "tourer_showcase", "meta": "29 nodes \u00b7 6 KHR extensions + cameras[] \u00b7 scissor doors + steer + 4-wheel spin \u00b7 QEM LOD", "lods": {"LOD0": "assets/grand_tourer.glb", "LOD1": "assets/grand_tourer_LOD1.glb", "LOD2": "assets/grand_tourer_LOD2.glb"}}, {"key": "rover", "title": "6\u00d76 Mars Rover", "clip": "rover_traverse", "meta": "36 nodes \u00b7 12ch 6-wheel roll + 4-wheel counter-steer + Mastcam-Z \u00b7 Baked ORM + TANGENT", "lods": {"LOD0": "assets/expedition_rover.glb", "LOD1": "assets/expedition_rover_LOD1.glb", "LOD2": "assets/expedition_rover_LOD2.glb"}}, {"key": "astronaut", "title": "Skinned Astronaut", "clip": "walk_cycle", "meta": "27 nodes \u00b7 17-bone glTF skin + TANGENT \u00b7 walk_cycle & wave_hello \u00b7 QEM LOD", "lods": {"LOD0": "assets/astronaut_explorer.glb", "LOD1": "assets/astronaut_explorer_LOD1.glb", "LOD2": "assets/astronaut_explorer_LOD2.glb"}}, {"key": "watch", "title": "Chronograph Watch", "clip": "clockwork_sweep", "meta": "15 nodes \u00b7 360\u00b0 second sweep + 720\u00b0 balance gear \u00b7 sapphire IOR 1.77", "lods": {"LOD0": "assets/chronograph_watch.glb", "LOD1": "assets/chronograph_watch_LOD1.glb", "LOD2": "assets/chronograph_watch_LOD2.glb"}}, {"key": "espresso", "title": "E61 Espresso Machine", "clip": "brew_cycle", "meta": "17 nodes \u00b7 E61 lever + steam wand + portafilter \u00b7 wood/glass KHR", "lods": {"LOD0": "assets/espresso_machine.glb", "LOD1": "assets/espresso_machine_LOD1.glb", "LOD2": "assets/espresso_machine_LOD2.glb"}}, {"key": "robot_arm", "title": "5-Axis Robot Arm", "clip": "pick_and_place", "meta": "12 nodes \u00b7 5-axis chain \u00b7 2 baked normal maps \u00b7 KHR clearcoat", "lods": {"LOD0": "assets/robot_arm.glb", "LOD1": "assets/robot_arm_LOD1.glb", "LOD2": "assets/robot_arm_LOD2.glb"}}, {"key": "tractor_game", "title": "Drivable Game Tractor", "clip": "drive_turn", "meta": "16 nodes \u00b7 4-wheel spin + \u00b122\u00b0 steer \u00b7 KHR clearcoat/glass", "lods": {"LOD0": "assets/tractor_game_realistic.glb", "LOD1": "assets/tractor_game_realistic_LOD1.glb", "LOD2": "assets/tractor_game_realistic_LOD2.glb"}}, {"key": "desk_lamp", "title": "Articulated Desk Lamp", "clip": null, "meta": "8 nodes \u00b7 3-hinge kinematic chain \u00b7 QEM 6640\u21923320\u21921656 tris", "lods": {"LOD0": "assets/desk_lamp.glb", "LOD1": "assets/desk_lamp_LOD1.glb", "LOD2": "assets/desk_lamp_LOD2.glb"}}, {"key": "tractor_photoreal", "title": "Photoreal Tractor (v3)", "clip": null, "meta": "17 parts \u00b7 36,312 tris \u00b7 concave fenders \u00b7 KHR clearcoat/glass", "lods": {"LOD0": "assets/tractor_photoreal.glb"}}];
 const stage = document.getElementById("stage");
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -98,7 +99,8 @@ const grid = new THREE.GridHelper(6, 24, 0x30363d, 0x21262d);
 scene.add(grid);
 
 const loader = new GLTFLoader();
-let currentRoot = null, mixer = null, activeAction = null, clipDuration = 0, currentClips = [], currentClipIdx = 0;
+let currentRoot = null, currentGltf = null, mixer = null, activeAction = null, clipDuration = 0, currentClips = [], currentClipIdx = 0;
+let currentVariants = [], currentVarIdx = 0;
 let playing = true, wireframe = false, turntable = false;
 let currentModelIdx = 0, currentLod = "LOD0";
 const clock = new THREE.Clock();
@@ -107,6 +109,7 @@ const tabsEl = document.getElementById("tabs");
 const lodEl = document.getElementById("lod-btns");
 const scrub = document.getElementById("scrub");
 const btnPlay = document.getElementById("btn-play");
+const btnVariant = document.getElementById("btn-variant");
 const clipBadge = document.getElementById("clip-badge");
 clipBadge.style.cursor = "pointer";
 clipBadge.title = "Click to switch clip when multiple clips exist";
@@ -122,6 +125,20 @@ clipBadge.onclick = () => {
   btnPlay.textContent = "Pause";
   btnPlay.classList.add("on");
   clipBadge.textContent = `Clip [${currentClipIdx + 1}/${currentClips.length}]: ${clip.name} (${clip.duration.toFixed(1)}s)`;
+};
+btnVariant.onclick = async () => {
+  if (!currentGltf || currentVariants.length < 2) return;
+  currentVarIdx = (currentVarIdx + 1) % currentVariants.length;
+  const parser = currentGltf.parser;
+  currentRoot.traverse(async (obj) => {
+    if (!obj.isMesh || !obj.userData.gltfExtensions || !obj.userData.gltfExtensions.KHR_materials_variants) return;
+    const mapping = obj.userData.gltfExtensions.KHR_materials_variants.mappings.find(m => m.variants.includes(currentVarIdx));
+    if (mapping) {
+      obj.material = await parser.getDependency("material", mapping.material);
+      obj.material.wireframe = wireframe;
+    }
+  });
+  btnVariant.textContent = `Livery: ${currentVariants[currentVarIdx].name} ↻`;
 };
 
 function fitCamera(obj) {
@@ -171,11 +188,22 @@ function loadModel(idx, lodKey) {
   });
 
   if (currentRoot) { scene.remove(currentRoot); currentRoot = null; }
+  currentGltf = null; currentVariants = []; currentVarIdx = 0;
+  btnVariant.style.display = "none";
   mixer = null; activeAction = null; clipDuration = 0; currentClips = []; currentClipIdx = 0;
 
   loader.load(m.lods[lodKey], (gltf) => {
+    currentGltf = gltf;
     currentRoot = gltf.scene;
     scene.add(currentRoot);
+    const mv = gltf.parser?.json?.extensions?.KHR_materials_variants?.variants;
+    if (mv && mv.length > 0) {
+      currentVariants = mv;
+      currentVarIdx = 0;
+      btnVariant.style.display = "inline-block";
+      btnVariant.classList.add("on");
+      btnVariant.textContent = `Livery: ${mv[0].name} ↻`;
+    }
     const st = countStats(currentRoot);
     document.getElementById("stats").textContent =
       `Nodes: ${st.nodes} · Meshes: ${st.meshes} · Tris: ${st.tris.toLocaleString()} · Clips: ${gltf.animations.length}`;

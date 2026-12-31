@@ -1,0 +1,365 @@
+# =============================================================================
+# Bob-C Hero Asset #19: Victorian 4-4-0 Brass & Iron Steam Locomotive (Phase 18)
+# =============================================================================
+# Proves ALL 15 Official Khronos/EXT glTF 2.0 Extensions in ONE 100/100 GLB:
+#   1. KHR_materials_variants (3 switchable historic liveries:
+#      "Royal Crimson", "Emerald Express", "Midnight Iron" preserved across LOD0/1/2!)
+#   2. EXT_mesh_gpu_instancing (124x instances: 96 boiler rivets + 28 oak sleepers)
+#   3. KHR_materials_clearcoat        4. KHR_materials_transmission
+#   5. KHR_materials_ior              6. KHR_materials_volume
+#   7. KHR_materials_iridescence      8. KHR_materials_dispersion
+#   9. KHR_materials_specular        10. KHR_materials_anisotropy
+#  11. KHR_materials_sheen           12. KHR_materials_emissive_strength
+#  13. KHR_materials_unlit           14. KHR_texture_transform
+#  15. KHR_lights_punctual
+# Plus: CUBICSPLINE + STEP animations, 2 Morph Targets (plume_billow, plume_drift),
+#       3 Named Embedded Cameras (studio_camera, macro_valve_gear, cab_view),
+#       BVH bake_ao (COLOR_0), packed ORM + TANGENT, watertight QEM LOD0/1/2.
+# =============================================================================
+
+units("m")
+
+# --- Livery Helper (attaches all 3 KHR_materials_variants!) ---
+def m_livery(x) = x
+  | mat("red_plastic", color=(0.56, 0.045, 0.068), roughness=0.14, metallic=0.08, clearcoat=0.95, spec_factor=0.92)
+  | mat_variant("Royal Crimson", color=(0.56, 0.045, 0.068), roughness=0.14, metallic=0.08, clearcoat=0.95, spec_factor=0.92)
+  | mat_variant("Emerald Express", color=(0.032, 0.34, 0.14), roughness=0.12, metallic=0.08, clearcoat=1.0, spec_factor=0.95)
+  | mat_variant("Midnight Iron", "steel", color=(0.09, 0.105, 0.135), roughness=0.20, metallic=0.78, aniso=0.55, clearcoat=0.55)
+
+def m_cast_iron(x)   = x | mat("steel", color=(0.11, 0.115, 0.125), metallic=0.82, roughness=0.42, wear=0.35, dirt=0.28, bump=0.012)
+def m_black_gloss(x) = x | mat("black_plastic", color=(0.055, 0.058, 0.065), roughness=0.18, metallic=0.25, clearcoat=0.70)
+def m_brass(x)       = x | mat("brass", color=(0.90, 0.72, 0.30), metallic=0.96, roughness=0.14, aniso=0.72)
+def m_copper(x)      = x | mat("copper", color=(0.86, 0.48, 0.30), metallic=0.94, roughness=0.18, aniso=0.68)
+def m_steel_rod(x)   = x | mat("chrome", color=(0.86, 0.88, 0.91), metallic=0.98, roughness=0.10, aniso=0.82)
+def m_oak_wood(x)    = x | mat("wood", color=(0.44, 0.28, 0.16), color2=(0.28, 0.17, 0.09), roughness=0.62, uv_scale=(2.6, 1.4), uv_offset=(0.05, 0.02), uv_rot=8)
+def m_velvet(x)      = x | mat("fabric", color=(0.54, 0.05, 0.08), roughness=0.88, sheen=0.92)
+def m_coal(x)        = x | mat("concrete", color=(0.06, 0.06, 0.07), roughness=0.92, bump=0.018)
+def m_steam(x)       = x | mat("ceramic", color=(0.94, 0.95, 0.97), roughness=0.82, sheen=0.65)
+def m_lens_glass(x)  = x | mat("glass", color=(0.98, 0.98, 1.0), transmission=0.92, ior=1.56, roughness=0.02, thickness=0.032, atten_dist=0.32, atten_color=(1.0, 0.94, 0.78), iridescence=0.42, irid_ior=1.35, irid_thickness=360, dispersion=0.10, spec_factor=1.0, spec_color=(1.0, 0.98, 0.90))
+def m_lamp_glow(x)   = x | mat("neon", color=(1.0, 0.90, 0.60), emissive=(1.0, 0.86, 0.48), emission=5.4, roughness=0.12)
+def m_fire_glow(x)   = x | mat("neon", color=(1.0, 0.36, 0.08), emissive=(1.0, 0.30, 0.05), emission=4.8, roughness=0.25)
+def m_signal_unlit(x)= x | mat(color=(0.18, 0.96, 0.56), unlit=true)
+
+# =============================================================================
+# 1. Railroad Track Bed: 28 GPU-Instanced Oak Sleepers (Z=0..0.048) + Twin Steel Rails (Z=0.048..0.092)
+# =============================================================================
+_tie_proto = box(0.088, 0.96, 0.048) | bevel("top_rim", 0.004, 1)
+_tie_insts = [(-2.35 + i * 0.172, 0.0, 0.024, 0.0, 1.0) for i in range(28)]
+rail_sleepers = m_oak_wood(_tie_proto | gpu_instances(_tie_insts))
+
+def make_rail(ry) = join(
+    box(4.85, 0.052, 0.012) | move(0.0, ry, 0.054),
+    box(4.85, 0.018, 0.024) | move(0.0, ry, 0.070),
+    box(4.85, 0.036, 0.014) | move(0.0, ry, 0.085)
+)
+steel_rails = m_steel_rod(join(make_rail(-0.30), make_rail(0.30)))
+
+# Rail top is Z = 0.092m!
+
+# =============================================================================
+# 2. Underframe Chassis, Cowcatcher & Twin Outside Steam Cylinders
+# =============================================================================
+_beam_l = box(2.44, 0.045, 0.15) | move(0.42, -0.22, 0.37)
+_beam_r = box(2.44, 0.045, 0.15) | move(0.42,  0.22, 0.37)
+_runboard_l = box(2.48, 0.14, 0.026) | move(0.42, -0.41, 0.56)
+_runboard_r = box(2.48, 0.14, 0.026) | move(0.42,  0.41, 0.56)
+_buffer_beam = box(0.11, 0.94, 0.18) | bevel("all", 0.008, 1) | move(1.60, 0.0, 0.38)
+_buf_l = join(cyl(0.032, 0.12, 16, axis="x") | move(1.70, -0.32, 0.38), cyl(0.068, 0.022, 20, axis="x") | move(1.76, -0.32, 0.38))
+_buf_r = join(cyl(0.032, 0.12, 16, axis="x") | move(1.70,  0.32, 0.38), cyl(0.068, 0.022, 20, axis="x") | move(1.76,  0.32, 0.38))
+_saddle = box(0.46, 0.56, 0.24) | move(1.26, 0.0, 0.52)
+_rear_draw = box(0.32, 0.12, 0.06) | move(-0.86, 0.0, 0.36)
+loco_frame = m_cast_iron(
+    join(_beam_l, _beam_r, _runboard_l, _runboard_r, _buffer_beam, _buf_l, _buf_r, _saddle, _rear_draw)
+    | smooth(30)
+    | bake_ao(samples=20, radius=0.40, strength=0.42)
+)
+
+# Slatted Victorian Cowcatcher (Pilot)
+_cc_bars = [
+    tube([(1.64, -0.38 + i * 0.076, 0.36), (1.98 - abs(-0.38 + i * 0.076) * 0.55, -0.38 + i * 0.076, 0.125)], r=0.010, segs=8)
+    for i in range(11)
+]
+_cc_lip = tube([(1.64, -0.40, 0.125), (1.99, 0.0, 0.125), (1.64, 0.40, 0.125)], r=0.014, segs=10)
+_cc_top = tube([(1.64, -0.40, 0.36), (1.72, 0.0, 0.36), (1.64, 0.40, 0.36)], r=0.014, segs=10)
+cowcatcher = m_black_gloss(join(_cc_bars + [_cc_lip, _cc_top]) | smooth(28))
+
+# Outside Steam Cylinders + Valve Chests + Slide Bars
+def make_cyl_unit(sy) = join(
+    cyl(0.125, 0.42, 22, axis="x") | move(1.26, sy * 0.39, 0.35),
+    box(0.32, 0.15, 0.13) | move(1.26, sy * 0.36, 0.49),
+    cyl(0.012, 0.42, 10, axis="x") | move(0.86, sy * 0.39, 0.41),
+    cyl(0.012, 0.42, 10, axis="x") | move(0.86, sy * 0.39, 0.29)
+)
+steam_cylinders = m_cast_iron(join(make_cyl_unit(-1), make_cyl_unit(1)) | smooth(32))
+
+_cyl_caps = join(
+    cyl(0.132, 0.028, 22, axis="x") | move(1.48, -0.39, 0.35),
+    cyl(0.132, 0.028, 22, axis="x") | move(1.48,  0.39, 0.35),
+    cyl(0.132, 0.024, 22, axis="x") | move(1.04, -0.39, 0.35),
+    cyl(0.132, 0.024, 22, axis="x") | move(1.04,  0.39, 0.35)
+)
+cylinder_brass_caps = m_brass(_cyl_caps | smooth(32))
+
+# =============================================================================
+# 3. Articulated Driving Wheels (R=0.33m, Z_center=0.422m) + Pilot Bogie + Coupling Rods
+# =============================================================================
+def make_drive_wheel_pair(wx) = join(
+    # Axle
+    cyl(0.036, 0.68, 16, axis="y") | move(wx, 0.0, 0.422),
+    # Left & Right wheel rims (tread outer R = 0.330 -> touches railhead at Z = 0.092m!)
+    pipe(0.330, 0.275, 0.056, 28, axis="y") | move(wx, -0.30, 0.422),
+    pipe(0.330, 0.275, 0.056, 28, axis="y") | move(wx,  0.30, 0.422),
+    # Inner rail flanges (R = 0.352m inside rail gauge at Y = +/-0.264)
+    pipe(0.352, 0.290, 0.016, 28, axis="y") | move(wx, -0.264, 0.422),
+    pipe(0.352, 0.290, 0.016, 28, axis="y") | move(wx,  0.264, 0.422),
+    # Hubs + Crankpins
+    cyl(0.088, 0.072, 18, axis="y") | move(wx, -0.30, 0.422),
+    cyl(0.088, 0.072, 18, axis="y") | move(wx,  0.30, 0.422),
+    cyl(0.024, 0.080, 12, axis="y") | move(wx, -0.34, 0.282),
+    cyl(0.024, 0.080, 12, axis="y") | move(wx,  0.34, 0.282),
+    # 10 radial spokes per side
+    join([
+        box(0.020, 0.028, 0.54) | rot(0, i * 36, 0) | move(wx, sy * 0.30, 0.422)
+        for i in range(5) for sy in [-1, 1]
+    ])
+)
+
+drive_wheel_f = m_livery(make_drive_wheel_pair(0.46)  | smooth(32) | pivot(0.46,  0.0, 0.422))
+drive_wheel_r = m_livery(make_drive_wheel_pair(-0.26) | smooth(32) | pivot(-0.26, 0.0, 0.422))
+
+# Articulated Polished Steel Side Coupling Rods & Main Pistons (CUBICSPLINE orbital/reciprocating!)
+_rod_l = join(
+    box(0.84, 0.022, 0.044) | move(0.10, -0.358, 0.282),
+    cyl(0.036, 0.030, 16, axis="y") | move( 0.46, -0.358, 0.282),
+    cyl(0.036, 0.030, 16, axis="y") | move(-0.26, -0.358, 0.282)
+)
+_rod_r = join(
+    box(0.84, 0.022, 0.044) | move(0.10,  0.358, 0.282),
+    cyl(0.036, 0.030, 16, axis="y") | move( 0.46,  0.358, 0.282),
+    cyl(0.036, 0.030, 16, axis="y") | move(-0.26,  0.358, 0.282)
+)
+coupling_rods = m_steel_rod(join(_rod_l, _rod_r) | smooth(28) | pivot(0.10, 0.0, 0.282))
+
+_piston_l = join(
+    cyl(0.018, 0.36, 12, axis="x") | move(0.96, -0.39, 0.35),
+    box(0.095, 0.055, 0.11) | move(0.78, -0.39, 0.35),
+    tube([(0.78, -0.39, 0.35), (0.46, -0.382, 0.282)], r=0.017, segs=10)
+)
+_piston_r = join(
+    cyl(0.018, 0.36, 12, axis="x") | move(0.96,  0.39, 0.35),
+    box(0.095, 0.055, 0.11) | move(0.78,  0.39, 0.35),
+    tube([(0.78,  0.39, 0.35), (0.46,  0.382, 0.282)], r=0.017, segs=10)
+)
+main_pistons = m_steel_rod(join(_piston_l, _piston_r) | smooth(28) | pivot(0.78, 0.0, 0.35))
+
+# 4-Wheel Leading Pilot Bogie (R=0.165m -> center Z = 0.092 + 0.165 = 0.257m)
+def make_small_axle(wx, r) = join(
+    cyl(0.024, 0.66, 12, axis="y") | move(wx, 0.0, 0.092 + r),
+    cyl(r, 0.048, 22, axis="y") | move(wx, -0.30, 0.092 + r),
+    cyl(r, 0.048, 22, axis="y") | move(wx,  0.30, 0.092 + r),
+    cyl(r + 0.020, 0.014, 22, axis="y") | move(wx, -0.268, 0.092 + r),
+    cyl(r + 0.020, 0.014, 22, axis="y") | move(wx,  0.268, 0.092 + r)
+)
+pilot_wheels = m_cast_iron(join(make_small_axle(1.06, 0.165), make_small_axle(1.44, 0.165)) | smooth(30))
+
+# =============================================================================
+# 4. Boiler Barrel (3-Livery KHR_materials_variants!), Smokebox, Flared Stack & Brass Domes
+# =============================================================================
+_boiler_drum = cyl(0.325, 1.32, 32, axis="x") | move(0.42, 0.0, 0.87)
+_firebox_wrapper = box(0.44, 0.64, 0.62) | bevel("top_rim", 0.06, 3) | move(-0.04, 0.0, 0.78)
+boiler_body = m_livery(
+    join(_boiler_drum, _firebox_wrapper)
+    | smooth(35)
+    | bake_ao(samples=24, radius=0.45, strength=0.38)
+)
+
+# 96 GPU-Instanced Brass Boiler Band Rivets (4 bands x 24 rivets with 3D radial TRS!)
+_rivet_proto = sphere(0.011, 10, 8)
+_rivet_insts = [
+    (
+        (bx, 0.330 * cos(k * 15 * pi / 180.0), 0.87 + 0.330 * sin(k * 15 * pi / 180.0)),
+        (k * 15, 0, 0),
+        (1.0, 1.0, 1.0)
+    )
+    for bx in [0.96, 0.62, 0.28, -0.06]
+    for k in range(24)
+]
+boiler_rivets = m_brass(_rivet_proto | gpu_instances(_rivet_insts))
+
+# Matte Cast-Iron Smokebox, Dished Front Door & Victorian Diamond Smokestack
+_sb_cyl = cyl(0.335, 0.50, 32, axis="x") | move(1.30, 0.0, 0.87)
+_sb_door = ellipsoid(0.075, 0.29, 0.29, 24, 14) | move(1.55, 0.0, 0.87)
+_sb_ring = torus(0.336, 0.014, 28, 12) | rot(0, 90, 0) | move(1.54, 0.0, 0.87)
+_stack_base = cyl(0.115, 0.07, 22) | move(1.32, 0.0, 1.21)
+_stack_shaft = cone(0.092, 0.138, 0.32, 24) | move(1.32, 0.0, 1.38)
+_stack_crown = cone(0.138, 0.172, 0.11, 24) | move(1.32, 0.0, 1.58)
+smokebox_stack = m_cast_iron(join(_sb_cyl, _sb_door, _sb_ring, _stack_base, _stack_shaft, _stack_crown) | smooth(32))
+
+# Gleaming Polished Brass Bands, Steam Dome, Sand Dome, Whistle & Stack Crown Ring
+_band_rings = [torus(0.328, 0.0085, 28, 10) | rot(0, 90, 0) | move(bx, 0.0, 0.87) for bx in [0.96, 0.62, 0.28, -0.06]]
+_steam_dome = join(cyl(0.145, 0.22, 24) | move(0.22, 0.0, 1.24), sphere(0.145, 24, 14) | move(0.22, 0.0, 1.35))
+_sand_dome = join(cyl(0.130, 0.18, 24) | move(0.76, 0.0, 1.23), sphere(0.130, 24, 12) | move(0.76, 0.0, 1.32))
+_whistle = join(cyl(0.022, 0.16, 14) | move(-0.08, 0.08, 1.24), sphere(0.024, 12, 8) | move(-0.08, 0.08, 1.32))
+_safety_valve = cyl(0.028, 0.14, 14) | move(-0.08, -0.08, 1.23)
+_stack_brass_lip = torus(0.172, 0.014, 24, 10) | move(1.32, 0.0, 1.635)
+_door_dart = join(cyl(0.028, 0.04, 14, axis="x") | move(1.62, 0.0, 0.87), box(0.016, 0.16, 0.018) | rot(35, 0, 0) | move(1.64, 0.0, 0.87))
+_handrail_l = tube([(1.50, -0.34, 0.92), (-0.18, -0.34, 0.92)], r=0.009, segs=10)
+_handrail_r = tube([(1.50,  0.34, 0.92), (-0.18,  0.34, 0.92)], r=0.009, segs=10)
+brass_fittings = m_brass(join(_band_rings + [_steam_dome, _sand_dome, _whistle, _safety_valve, _stack_brass_lip, _door_dart, _handrail_l, _handrail_r]) | smooth(35))
+
+# Copper Steam Feed Pipes
+copper_piping = m_copper(
+    join(
+        tube([(1.18, -0.33, 0.56), (1.05, -0.35, 0.72), (-0.16, -0.35, 0.72)], r=0.013, segs=10),
+        tube([(1.18,  0.33, 0.56), (1.05,  0.35, 0.72), (-0.16,  0.35, 0.72)], r=0.013, segs=10)
+    ) | smooth(30)
+)
+
+# =============================================================================
+# 5. Optical Victorian Headlamp (ALL Optical KHR Extensions: transmission+ior+volume+iridescence+dispersion+specular+emissive!)
+# =============================================================================
+headlamp_housing = m_brass(
+    join(
+        box(0.18, 0.22, 0.24) | bevel("all", 0.012, 2) | move(1.50, 0.0, 1.24),
+        pipe(0.112, 0.092, 0.07, 24, axis="x") | move(1.605, 0.0, 1.24),
+        box(0.14, 0.18, 0.04) | move(1.50, 0.0, 1.11)
+    ) | smooth(30)
+)
+headlamp_crystal = m_lens_glass(ellipsoid(0.032, 0.092, 0.092, 22, 14) | move(1.635, 0.0, 1.24) | smooth(35))
+headlamp_filament = m_lamp_glow(sphere(0.038, 16, 10) | move(1.595, 0.0, 1.24))
+
+# =============================================================================
+# 6. Morphing Billowing Steam Plume (2 Morph Targets: plume_billow & plume_drift + CUBICSPLINE weights!)
+# =============================================================================
+_plume_rest = join(
+    sphere(0.115, 18, 12) | move(1.30, 0.0, 1.70),
+    sphere(0.145, 18, 12) | move(1.14, 0.02, 1.79),
+    sphere(0.158, 18, 12) | move(0.92, -0.02, 1.86),
+    sphere(0.130, 16, 10) | move(0.70, 0.01, 1.90)
+) | deform("noise", amount=0.026, scale=5.5, seed=11) | smooth(40)
+_plume_billow = _plume_rest | scale(1.12, 1.18, 1.14) | move(-0.08, 0.0, 0.06)
+_plume_drift  = _plume_rest | move(-0.18, 0.06, 0.08)
+steam_plume = m_steam(
+    _plume_rest
+    | morph_target(_plume_billow, name="plume_billow", weight=0.15)
+    | morph_target(_plume_drift, name="plume_drift", weight=0.0)
+)
+
+# =============================================================================
+# 7. Engineer's Cab (3-Livery KHR_materials_variants!), Velvet Seat, Firebox Glow, STEP Gauge & Unlit Lamps
+# =============================================================================
+_cab_front = box(0.055, 0.92, 0.92) | move(-0.20, 0.0, 0.95)
+_cab_win_fl = cyl(0.11, 0.12, 18, axis="x") | move(-0.20, -0.26, 1.14)
+_cab_win_fr = cyl(0.11, 0.12, 18, axis="x") | move(-0.20,  0.26, 1.14)
+_cab_front_cut = _cab_front - _cab_win_fl - _cab_win_fr
+
+_cab_side_l = box(0.68, 0.055, 0.92) | move(-0.52, -0.44, 0.95)
+_cab_side_r = box(0.68, 0.055, 0.92) | move(-0.52,  0.44, 0.95)
+_win_cut_l = box(0.38, 0.14, 0.36) | move(-0.50, -0.44, 1.12)
+_win_cut_r = box(0.38, 0.14, 0.36) | move(-0.50,  0.44, 1.12)
+_cab_l_cut = _cab_side_l - _win_cut_l
+_cab_r_cut = _cab_side_r - _win_cut_r
+
+cab_shell = m_livery(
+    join(_cab_front_cut, _cab_l_cut, _cab_r_cut)
+    | smooth(30)
+    | bake_ao(samples=20, radius=0.40, strength=0.38)
+)
+
+# Arched Overhanging Cab Roof
+_roof_pts = [(-0.52, 1.40), (-0.42, 1.48), (-0.22, 1.54), (0.0, 1.56), (0.22, 1.54), (0.42, 1.48), (0.52, 1.40), (0.52, 1.37), (0.0, 1.52), (-0.52, 1.37)]
+cab_roof = m_black_gloss(polygon(_roof_pts, h=0.82, plane="yz") | move(-0.53, 0.0, 0.0) | smooth(35))
+
+# Oak Cab Floorboards (KHR_texture_transform) + Velvet Seat (KHR_materials_sheen) + Glowing Firebox
+cab_floor = m_oak_wood(box(0.72, 0.86, 0.045) | move(-0.52, 0.0, 0.47))
+cab_velvet_seat = m_velvet(
+    join(
+        box(0.24, 0.28, 0.065) | bevel("top_rim", 0.014, 2) | move(-0.56, 0.28, 0.72),
+        box(0.055, 0.28, 0.24) | bevel("all", 0.010, 2) | move(-0.66, 0.28, 0.85)
+    ) | smooth(35)
+)
+firebox_glow = m_fire_glow(
+    join(
+        box(0.06, 0.28, 0.22) | move(-0.24, 0.0, 0.66),
+        sphere(0.065, 12, 8) | move(-0.26, -0.05, 0.63),
+        sphere(0.065, 12, 8) | move(-0.26,  0.06, 0.64)
+    ) | smooth(30)
+)
+
+# Brass Pressure Gauge Dial + STEP-Animated Pressure Needle + Unlit Emerald Cab Marker Lamps
+pressure_gauge = m_brass(cyl(0.065, 0.035, 20, axis="x") | move(-0.24, 0.24, 0.96) | smooth(30))
+pressure_needle = m_black_gloss(
+    box(0.012, 0.010, 0.055) | move(-0.262, 0.24, 0.982) | pivot(-0.262, 0.24, 0.96)
+)
+signal_lamps_unlit = m_signal_unlit(
+    join(
+        sphere(0.022, 14, 10) | move(1.62, -0.38, 0.50),
+        sphere(0.022, 14, 10) | move(1.62,  0.38, 0.50)
+    )
+)
+
+# =============================================================================
+# 8. Matching 6-Wheel Coal Tender (3-Livery KHR_materials_variants!)
+# =============================================================================
+_tender_outer = box(1.16, 0.88, 0.66) | bevel("all", 0.014, 2) | move(-1.54, 0.0, 0.78)
+_tender_cavity = box(1.02, 0.74, 0.42) | move(-1.54, 0.0, 0.98)
+_tender_coping = box(1.22, 0.94, 0.045) | bevel("all", 0.008, 1) | move(-1.54, 0.0, 1.11)
+tender_body = m_livery(
+    join(_tender_outer - _tender_cavity, _tender_coping)
+    | smooth(30)
+    | bake_ao(samples=20, radius=0.40, strength=0.40)
+)
+
+tender_frame = m_cast_iron(
+    join(
+        box(1.24, 0.88, 0.14) | move(-1.54, 0.0, 0.39),
+        cyl(0.062, 0.024, 18, axis="x") | move(-2.22, -0.30, 0.39),
+        cyl(0.062, 0.024, 18, axis="x") | move(-2.22,  0.30, 0.39)
+    ) | smooth(28)
+)
+
+tender_wheels = m_cast_iron(
+    join(make_small_axle(-1.14, 0.185), make_small_axle(-1.54, 0.185), make_small_axle(-1.94, 0.185))
+    | smooth(30)
+)
+
+coal_pile = m_coal(
+    ellipsoid(0.49, 0.35, 0.19, 22, 14)
+    | deform("noise", amount=0.045, scale=7.0, seed=19)
+    | move(-1.54, 0.0, 1.12)
+    | smooth(28)
+    | bake_ao(samples=16, radius=0.30, strength=0.50)
+)
+
+# =============================================================================
+# 9. Animations: CUBICSPLINE (wheels, coupling rods, pistons & morphing steam plume) + STEP (cab pressure gauge!)
+# =============================================================================
+anim_track("drive_wheel_f", clip="steam_express", interp="cubic",
+    rot=[(0.0, (0, 0, 0)), (2.0, (0, 360, 0)), (4.0, (0, 720, 0))])
+anim_track("drive_wheel_r", clip="steam_express", interp="cubic",
+    rot=[(0.0, (0, 0, 0)), (2.0, (0, 360, 0)), (4.0, (0, 720, 0))])
+anim_track("coupling_rods", clip="steam_express", interp="cubic",
+    pos=[(0.0, (0.0, 0.0, 0.0)), (0.5, (0.14, 0.0, 0.14)), (1.0, (0.0, 0.0, 0.28)),
+         (1.5, (-0.14, 0.0, 0.14)), (2.0, (0.0, 0.0, 0.0)), (2.5, (0.14, 0.0, 0.14)),
+         (3.0, (0.0, 0.0, 0.28)), (3.5, (-0.14, 0.0, 0.14)), (4.0, (0.0, 0.0, 0.0))])
+anim_track("main_pistons", clip="steam_express", interp="cubic",
+    pos=[(0.0, (0.0, 0.0, 0.0)), (0.5, (0.12, 0.0, 0.0)), (1.5, (-0.12, 0.0, 0.0)),
+         (2.5, (0.12, 0.0, 0.0)), (3.5, (-0.12, 0.0, 0.0)), (4.0, (0.0, 0.0, 0.0))])
+anim_track("steam_plume", clip="steam_express", interp="cubic",
+    weights=[(0.0, [0.15, 0.0]), (1.0, [0.95, 0.45]), (2.0, [0.30, 0.90]), (3.0, [1.0, 0.35]), (4.0, [0.15, 0.0])])
+anim_track("pressure_needle", clip="steam_express", interp="step",
+    rot=[(0.0, (0, 0, 0)), (1.0, (45, 0, 0)), (2.0, (90, 0, 0)), (3.0, (60, 0, 0)), (4.0, (0, 0, 0))])
+
+# =============================================================================
+# 10. Studio Lighting (KHR_lights_punctual) & 3 Named Embedded Cameras
+# =============================================================================
+world(top=(0.24, 0.30, 0.40), horizon=(0.48, 0.44, 0.40), bottom=(0.16, 0.14, 0.12))
+ground(color=(0.24, 0.22, 0.20), roughness=0.55, metallic=0.02)
+light("area", at=(3.8, -3.4, 3.6), look=(0.0, 0.0, 0.78), color=(1.0, 0.95, 0.86), power=62, size=2.2)
+light("spot", at=(-3.2, -2.6, 3.0), look=(-0.3, 0.0, 0.78), color=(0.82, 0.90, 1.0), power=40, angle=52)
+light("point", at=(1.6, 2.2, 2.6), color=(1.0, 0.88, 0.72), power=32)
+
+# 3 Named Embedded Cameras — selectable directly via `bobc render --camera <name>`!
+camera(at=(3.85, -3.65, 1.84), look=(-0.12, 0.0, 0.86), fov=36, name="studio_camera")
+camera(at=(1.55, -1.78, 0.72), look=(0.48, -0.15, 0.56), fov=36, name="macro_valve_gear")
+add_camera(at=(-1.15, -1.55, 1.25), look=(-0.42, 0.05, 0.86), fov=40, name="cab_view")

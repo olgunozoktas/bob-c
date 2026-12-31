@@ -29,12 +29,13 @@ static const char SPEC_CORE[] =
   "Hierarchy: pivot(\"center\"|\"base\"|(x,y,z)) parent(\"name\") node_rot(rx,ry,rz) anchor(at=(x,y,z),parent=,rot=)\n"
   "Animation: anim_track(target, clip=\"name\", interp=\"linear\"|\"step\"|\"cubic\", rot=[(t,(rx,ry,rz)),...], pos=[(t,(dx,dy,dz)),...], scale=[(t,(sx,sy,sz)),...], weights=[(t,[w0,w1]),...]) rig_clip(rig, \"walk\"|\"run\"|\"wave\"|\"idle\"|\"flap\", clip=, duration=, samples=)\n"
   "2D sketches: rect2d circle2d ellipse2d slot2d regpoly2d | fillet2d chamfer2d offset2d union2d cut2d\n"
-  "Look: mat(\"preset\"|color=(r,g,b),texture=\"img.png|.jpg\",bump=,metallic=,roughness=,transmission=,ior=,thickness=,atten_dist=,atten_color=,iridescence=,irid_ior=,irid_thickness=,dispersion=,spec_factor=,spec_color=,unlit=,uv_scale=,uv_offset=,uv_rot=,clearcoat=,sheen=,aniso=,wear=,dirt=,grime=,emissive=) ground(...) light(...) camera(at,look,fov=,name=) add_camera(at,look,fov=,name=) render(size=(w,h),spp=) clips(...)\n"
+  "Look: mat(\"preset\"|color=(r,g,b),texture=\"img.png|.jpg\",bump=,metallic=,roughness=,transmission=,ior=,thickness=,atten_dist=,atten_color=,iridescence=,irid_ior=,irid_thickness=,dispersion=,spec_factor=,spec_color=,unlit=,uv_scale=,uv_offset=,uv_rot=,clearcoat=,sheen=,aniso=,wear=,dirt=,grime=,emissive=) mat_variant(\"name\", ...) ground(...) light(...) camera(at,look,fov=,name=) add_camera(at,look,fov=,name=) render(size=(w,h),spp=) clips(...)\n"
   "Checks & Kinematics: volume(p) bbox(p) clearance(a,b) swing_clear(a,b,origin=,axis=,deg=) slide_clear(a,b,dir=,dist=) section(p,z) features(p) assert <cond>[, \"msg\"]\n";
 
 static const char SPEC_MATERIALS[] =
 "Materials:\n"
 "  mat(name, color=(r,g,b[,a]), texture=\"file.png|.jpg\" (PNG alpha cuts holes in leaves/fences), bump=\"file.png|.jpg\"|strength, bump_strength=, metallic=, roughness=, transmission=, ior=, thickness=, atten_dist=, atten_color=, iridescence=, irid_ior=, irid_thickness=, dispersion=, spec_factor=, spec_color=, unlit=, uv_scale=, uv_offset=, uv_rot=, clearcoat=, sheen=, aniso=, wear=, dirt=, grime=, subsurface=, emissive=, emission=, shader=, color2=, scale=)\n"
+"  mat_variant(\"VariantName\", [preset,] color=..., ...) attaches switchable glTF 2.0 KHR_materials_variants liveries (preserved across QEM LOD0/1/2).\n"
 "  Presets: steel brushed_steel chrome aluminum gold brass copper glass water plastic rubber ceramic wood walnut marble concrete fabric neon leather skin brick clay leaf windows alpine\n"
 "  Color words tint presets (e.g. red_plastic, dark_walnut); CSS hex strings \"#cc2222\" supported.\n"
 "  Shaders: checker noise marble wood gradient brick voronoi wave stripes alpine windows ripple\n";
@@ -65,7 +66,7 @@ static const char SPEC_SCULTA[] =
 static const char SPEC_CLI[] =
 "CLI & Agent-First MCP:\n"
 "  bobc eval [--json|--full] [--visibility] [--strict|--no-strict] [--critique] [--out f.TYPE]... [--lod 0.5,0.25] [--out-dir DIR] [--ext EXT]...\n"
-"            [--draw f.svg] [--callouts] [--fit SPEC] [--render f.png|.gif|.y4m] [--fast] [--aa] [--transparent] [--turntable] [--preview]\n"
+"            [--draw f.svg] [--callouts] [--fit SPEC] [--render f.png|.gif|.y4m] [--camera NAME] [--mat-variant NAME] [--fast] [--aa] [--transparent] [--turntable] [--preview]\n"
 "            [--view quad|iso|front|right|top] [--mode draft|wire|section|pbr] [--scene] [--merge] [--spp N] [--size WxH] [--frames N] [--fps F]\n"
 "            [--max-mem MB] [--set k=v]... [--variant \"a=1;b=2\"]... [file|-]\n"
 "  bobc verify [--min-wall W] [--max-size XxYxZ] [--no-overlap] [--require-visible] [--max-overhang PCT] [--min-vol V] [--max-vol V] [--json] [file|-]\n"
@@ -74,7 +75,7 @@ static const char SPEC_CLI[] =
 "  bobc diff [--json] OLD.pipe NEW.pipe\n"
 "  bobc sweep --param NAME --range MIN:MAX[:STEPS] [--target-vol V] [--part NAME] [--json] [file|-]\n"
 "  bobc serve FILE.pipe [--port 8080] [--view iso|quad|front|top|right] [--mode draft|wire|section|pbr]\n"
-"  bobc render --out f.png|.gif|.y4m [--fast] [--aa] [--transparent] [--turntable] [--frames N] [--fps F] [options] [file|-]\n"
+"  bobc render --out f.png|.gif|.y4m [--camera NAME] [--mat-variant NAME] [--fast] [--aa] [--transparent] [--turntable] [--frames N] [--fps F] [options] [file|-]\n"
 "  bobc draw --out f.svg [--callouts] [--fit H7] [file|-]\n"
 "  bobc lint [--critique] [--json] [file|-]\n"
 "  bobc inspect [--json] FILE.(glb|gltf|stl|obj|3mf|ply|off)\n"

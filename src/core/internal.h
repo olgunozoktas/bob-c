@@ -292,6 +292,13 @@ typedef struct bobc_instance {
 } bobc_instance_t;
 
 #define BOBC_MAX_MORPH_TARGETS 16u
+#define BOBC_MAX_MAT_VARIANTS  8u
+
+/* glTF 2.0 KHR_materials_variants entry */
+typedef struct bobc_mat_variant {
+    char name[48];
+    bobc_material_t mat;
+} bobc_mat_variant_t;
 
 /* glTF 2.0 Morph Target / Blend Shape (deltas in Bob-C Z-up coords, arrays length vert_cap) */
 typedef struct bobc_morph_target {
@@ -341,6 +348,10 @@ struct bobc_mesh {
     /* Optional glTF 2.0 Morph Targets / Blend Shapes (deltas in Bob-C Z-up coords, length vert_cap) */
     struct bobc_morph_target *morphs;
     uint32_t morph_count;
+
+    /* Optional glTF 2.0 KHR_materials_variants switchable materials */
+    bobc_mat_variant_t *mat_variants;
+    uint32_t mat_variant_count;
 
     /* Cached bounding box & invariants */
     double bbox_min[3];

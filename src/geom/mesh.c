@@ -249,6 +249,9 @@ void bobc_mesh_release(bobc_mesh_t *m) {
         }
         bobc_free(ctx, m->morphs, (size_t)m->morph_count * sizeof(bobc_morph_target_t));
     }
+    if (m->mat_variants) {
+        bobc_free(ctx, m->mat_variants, (size_t)m->mat_variant_count * sizeof(bobc_mat_variant_t));
+    }
     bobc_free(ctx, m, sizeof(bobc_mesh_t));
 }
 
@@ -341,6 +344,13 @@ bobc_mesh_t *bobc_mesh_clone(const bobc_mesh_t *m) {
                     memcpy(c->morphs[k].dz, m->morphs[k].dz, (size_t)m->vert_count * sizeof(float));
                 }
             }
+        }
+    }
+    if (m->mat_variant_count > 0u && m->mat_variants) {
+        c->mat_variants = (bobc_mat_variant_t *)bobc_alloc(c->ctx, (size_t)m->mat_variant_count * sizeof(bobc_mat_variant_t));
+        if (c->mat_variants) {
+            memcpy(c->mat_variants, m->mat_variants, (size_t)m->mat_variant_count * sizeof(bobc_mat_variant_t));
+            c->mat_variant_count = m->mat_variant_count;
         }
     }
     c->mat = m->mat;
