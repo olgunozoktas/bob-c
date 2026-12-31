@@ -2,18 +2,18 @@
 
 - **Updated:** 2026-12-31 UTC
 - **Branch:** `main` (pushed cleanly to `origin/main` under continuous autonomous directive)
-- **Active Milestone:** Phase 13 Completed, Verified & Pushed (10th glTF 2.0 Extension `EXT_mesh_gpu_instancing` + Biome Surface Scatter `gpu_scatter` & `gpu_instances` + QEM LOD Instance Preservation + CPU Path-Tracer & Draft Instanced Rendering + Hero Asset #14 Alpine Highland Windmill & Forest Biome Diorama proving ALL 10 glTF Extensions + 94 Hardware GPU Instances + `COLOR_0` Terrain + 360° `windmill_breeze` across Watertight QEM LOD0/1/2)
+- **Active Milestone:** Phase 14 Completed, Verified & Pushed (11th & 12th Official glTF 2.0 Extensions `KHR_materials_dispersion` Abbe Chromatic Dispersion & `KHR_materials_specular` Tinted Dielectric Fresnel in CPU Path Tracer + Export + Lossless Round-Trip Import of `dispersion`/`specular`/`EXT_mesh_gpu_instancing` + Hero Asset #15 Optical Prism Spectrometer proving ALL 12 glTF 2.0 Extensions + 108× GPU Instances + 3ch `spectrometer_sweep` across Watertight QEM LOD0/1/2)
 - **Untouched Baseline Files Verified:** `examples/farm_game_pack.pipe` (0 diff)
 
 ---
 
 ## 1. Engine Improvements Implemented & Proven in C23
 
-### Phases 1–12 (`2f8c1c8..ffa3c6b`)
-1. Safe per-component LOD + Garland-Heckbert **watertight QEM edge-collapse** (`WT=ok` + UV, `COLOR_0`, & skinning weight transfer across LOD0/1/2).
+### Phases 1–13 (`2f8c1c8..112e80f`)
+1. Safe per-component LOD + Garland-Heckbert **watertight QEM edge-collapse** (`WT=ok` + UV, `COLOR_0`, GPU instances & skinning weight transfer across LOD0/1/2).
 2. Diagnostic render passes (`--mode mask|normal|depth`), deterministic camera override CLI (`--eye`/`--look`/`--fov`/`--ortho`), zero-alpha hidden collider proxies.
 3. True glTF 2.0 node hierarchy, local pivots, quaternions & anchors (`pivot`, `parent`, `node_rot`, `anchor`) + hierarchical `import_glb()`.
-4. 6.7× Agent-loop latency optimization in `bobc batch` & `bobc mcp` (`2.28–2.29 ms` median, `3.7–4.2 MB` peak RSS) + 13-tool MCP & NDJSON `audit --fix`.
+4. 6.7× Agent-loop latency optimization in `bobc batch` & `bobc mcp` (`2.30–2.31 ms` median, `3.9 MB` peak RSS) + 13-tool MCP & NDJSON `audit --fix`.
 5. General concave 2D `polygon(pts, h=, plane=)` extrusion, O(V+T) CSR crease-angle split corner normals (`smooth(deg)`), procedural PBR albedo & normal-map PNG baking into GLB.
 6. Spec-compliant glTF 2.0 `animations[]` export (`anim_track`) with automatic `> 120°` rotation subdivision + multi-mode `unwrap("box"|"cyl"|"sphere")`.
 7. Dual-lobe clearcoat + Burley/GGX anisotropic brushed-metal BRDF (`aniso`) + deterministic Fresnel clear-glass refraction + aliasing-free procedural 3D fBm bump + weathering (`wear`/`dirt`/`grime`/`sheen`).
@@ -21,21 +21,22 @@
 9. **Packed glTF 2.0 ORM Weathering Baking** (`metallicRoughnessTexture` + `occlusionTexture` + weathered albedo PNG) + **FNV-1a/memcmp Content-Hash GLB PNG Deduplication** (40–50% smaller multi-part GLBs) + **`bobc audit --fix` / `bobc_scene_autofix()`**.
 10. **BVH-Accelerated Deterministic Hemispheric Crevice AO (`bake_ao`) & Composable Linear Vertex Gradient (`vcol_grad`) -> glTF 2.0 `COLOR_0`** exported, losslessly round-tripped, QEM-transferred, and shaded in CPU path tracer & draft renderer.
 11. **8th & 9th Khronos glTF 2.0 Extensions (`KHR_materials_volume` & `KHR_materials_iridescence`)**: physical Beer-Lambert volumetric glass absorption & Airy thin-film optical interference in CPU Path Tracer + lossless `import_glb()` round-trip.
+12. **10th glTF 2.0 Extension (`EXT_mesh_gpu_instancing`)**: hardware GPU instancing + biome surface scatter (`gpu_scatter` & `gpu_instances`), QEM LOD instance preservation, and CPU Path Tracer / Draft instanced rendering.
 
-### Phase 13 (Current Commit)
-12. **10th glTF 2.0 Extension: Hardware GPU Instancing (`EXT_mesh_gpu_instancing`) + Biome Scatter (`gpu_scatter` & `gpu_instances`)** (`src/core/internal.h`, `src/geom/mesh.c`, `src/geom/modifiers.c`, `src/core/api.c`, `src/lang/eval.c`, `src/lang/spec.c`, `src/codec/mesh_export.c`, `src/render/pathtrace.c`, `src/render/draft.c`):
-    - Added per-mesh `bobc_instance_t` TRS array (`instances`/`instance_count`) preserved across clone, rehash, `bobc_scene_bounds`, `bobc_scene_part_report`, `bobc_scene_autofix`, and Garland-Heckbert QEM `decimate` LOD generation.
-    - Added deterministic Poisson-disk/slope/elevation/exclusion-zone surface scatter `gpu_scatter(surface, n=, seed=, scale_min=, scale_max=, min_dist=, min_z=, max_z=, max_slope=, exclude_r=, exclude_at=, align_normal=, sink=, center_base=)` and explicit list `gpu_instances(list)` (100% double-precision freestanding-WASM safe!).
-    - Exported spec-compliant `EXT_mesh_gpu_instancing` (`TRANSLATION` VEC3 Y-up meters with min/max, `ROTATION` VEC4 unit quaternions, `SCALE` VEC3 Y-up) on glTF 2.0 nodes + `"EXT_mesh_gpu_instancing"` in `extensionsUsed`, and expanded all instances with exact cofactor inverse-transpose normal transforms in CPU Path Tracer BVH and Draft rasterizer.
-13. **Hero Asset #14: Alpine Highland Windmill & Forest Biome Diorama** (`deliverables/alpine_windmill/alpine_windmill.pipe`, `.glb` 1.4 MB + QEM `_LOD1` 1.3 MB + `_LOD2` 1.2 MB):
-    - **100/100 `bobc audit`**, 21 glTF nodes (17 watertight parts + 3 punctual lights + 1 embedded hero camera), **ALL 10 glTF 2.0 extensions**, **94 hardware GPU instances** (`28` spruce trunks + `28` 4-tiered spruce canopies + `22` mossy alpine boulders + `16` oak pasture posts from 4 compact prototypes!), 8 `COLOR_0` AO/biome meshes, volumetric Beer-Lambert turquoise stream, arched oak footbridge, oxidized copper iridescent weathervane, HDR `4.6` glowing windows, linen `sheen=0.85` 360° animated sails (`windmill_breeze`), and watertight QEM **5,864 -> 3,594 -> 2,458 prototype tris** (preserving all 94 instances on every LOD!).
+### Phase 14 (Current Commit)
+13. **11th & 12th Khronos glTF 2.0 Extensions: `KHR_materials_dispersion` & `KHR_materials_specular` + Lossless `EXT_mesh_gpu_instancing` Round-Trip** (`src/core/internal.h`, `src/geom/mesh.c`, `src/lang/eval.c`, `src/lang/spec.c`, `src/codec/mesh_export.c`, `src/codec/mesh_import.c`, `src/render/pathtrace.c`):
+    - Added `dispersion=` (`KHR_materials_dispersion`), `spec_factor=`/`specular=`, and `spec_color=`/`specular_color=` (`KHR_materials_specular`) to `mat(...)`, exported into glTF 2.0/GLB + `extensionsUsed`, and losslessly round-tripped alongside full `EXT_mesh_gpu_instancing` (`TRANSLATION`/`ROTATION`/`SCALE` Y-up quaternion -> Z-up Euler recovery) in `import_glb()`.
+    - Implemented unbiased spectral RGB wavelength-split Abbe chromatic dispersion (`656nm`/`587nm`/`486nm`) on refractive glass/crystal rays AND dielectric `F0 * spec_factor * spec_color` tinted Fresnel reflectance in `src/render/pathtrace.c` (100% freestanding-WASM compatible!).
+14. **Hero Asset #15: Antique Brass & Diamond-Prism Optical Goniometer Spectrometer** (`deliverables/optical_spectrometer/optical_spectrometer.pipe`, `.glb` 842 KB + QEM `_LOD1` 719 KB + `_LOD2` 635 KB):
+    - **100/100 `bobc audit`**, 24 glTF nodes (20 watertight parts + 3 studio lights + 1 embedded camera), **ALL 12 official glTF 2.0 extensions in ONE GLB**, **108 hardware GPU instances** (`72` engraved degree-ring index ticks + `36` brass knurl studs), equilateral flint dispersion prism (`dispersion=0.95`), faceted octahedral diamond calibrator (`ior=2.42`, `dispersion=1.15`), sapphire-tinted specular ebony tray & nacre pearl (`KHR_materials_specular`), HDR `8.5` collimated slit lamp, 3-channel `spectrometer_sweep`, and watertight QEM **5,744 -> 2,944 -> 1,546 prototype tris** (preserving all 108 GPU instances across LOD0/1/2!).
 
 ---
 
-## 2. Deliverables Produced, Audited (`100/100`) & Visually Verified (14 Models)
+## 2. Deliverables Produced, Audited (`100/100`) & Visually Verified (15 Models)
 
 | Deliverable | Recipe & Exports | Audit / Geometry / Animations / KHR / QEM LOD | Verified Visual Renders |
 |---|---|---|---|
+| **Brass Optical Prism Spectrometer** | `deliverables/optical_spectrometer/optical_spectrometer.pipe`, `.glb` (842 KB) + QEM `_LOD1/2` | **100/100**, 24 nodes, **ALL 12 EXT (`dispersion=3`, `specular=4`, `gpu_inst=108` + Volume + Iridescence) + `COLOR_0` + `cameras[]`**, **`spectrometer_sweep` (3ch)**, QEM **5,744 -> 2,944 -> 1,546** | `spectrometer_studio_pbr.png`, `spectrometer_macro_prism.png` |
 | **Alpine Windmill & Forest Diorama** | `deliverables/alpine_windmill/alpine_windmill.pipe`, `.glb` (1.4 MB) + QEM `_LOD1/2` | **100/100**, 21 nodes, **ALL 10 EXT (`EXT_mesh_gpu_instancing` 94× + Volume + Iridescence) + `COLOR_0` + `cameras[]`**, **`windmill_breeze` (360°)**, QEM **5,864 -> 3,594 -> 2,458** | `windmill_studio_pbr.png`, `windmill_macro_sails.png` |
 | **Trinocular Research Microscope** | `deliverables/research_microscope/research_microscope.pipe`, `.glb` (1.3 MB) + QEM `_LOD1/2` | **100/100**, 25 nodes, **ALL 9 KHR (`vol=4`, `irid=5`) + `COLOR_0` AO + `cameras[]`**, **`microscope_inspect` (4ch)**, QEM **19,060 -> 9,810 -> 4,664** | `microscope_studio_pbr.png`, `microscope_macro_optics.png` |
 | **Brass Equatorial Telescope** | `deliverables/brass_telescope/brass_telescope.pipe`, `.glb` (2.2 MB) + QEM `_LOD1/2` | **100/100**, 26 nodes, **`COLOR_0` AO (`0.08..0.99` on 12m) + ALL 7 KHR + `cameras[]`**, **`telescope_slew` (4ch)**, QEM **19,280 -> 9,958 -> 4,740** | `telescope_studio_pbr.png`, `telescope_macro_mount.png` |
@@ -56,13 +57,13 @@
 ## 3. Verified Commands & Exact Results
 
 ```bash
-ctest --preset release --output-on-failure         # 2/2 Passed (incl. Phase 13 EXT_mesh_gpu_instancing + gpu_scatter + QEM LOD + PBR test)
+ctest --preset release --output-on-failure         # 2/2 Passed (incl. Phase 14 Dispersion + Specular + GPU Instancing round-trip test)
 ctest --preset release-static --output-on-failure  # 2/2 Passed
-ctest --preset sanitizer --output-on-failure       # 2/2 Passed (ASan+LSan+UBSan clean + ASan alpine_windmill export clean)
-bash tools/build_wasm.sh                           # docs/bobc_scalar.wasm (533K, 0 v128 verified!), bobc_simd128.wasm (530K)
+ctest --preset sanitizer --output-on-failure       # 2/2 Passed (ASan+LSan+UBSan clean + ASan optical_spectrometer export clean)
+bash tools/build_wasm.sh                           # docs/bobc_scalar.wasm (538K, 0 v128 verified!), bobc_simd128.wasm (533K)
 python3 tests/test_lod_regression.py               # 100% PASS
-python3 tests/test_articulation.py ...             # 36/36 GLBs PASS (all 12 articulated heroes LOD0/1/2, ALL 10 glTF extensions verified!)
-python3 tools/bench_agent_workflow.py ./build/release/bobc # 14/14 deliverables 3x byte-identical (mcp 2.28ms / 4.2MB RSS, batch 2.29ms / 3.7MB RSS)
+python3 tests/test_articulation.py ...             # 39/39 GLBs PASS (all 13 articulated heroes LOD0/1/2, ALL 12 glTF extensions verified!)
+python3 tools/bench_agent_workflow.py ./build/release/bobc # 15/15 deliverables 3x byte-identical (mcp 2.31ms / 3.9MB RSS, batch 2.30ms / 3.9MB RSS)
 ```
 
 ---

@@ -281,6 +281,9 @@ static bobc_status_t import_glb(bobc_ctx_t *ctx, const uint8_t *data, size_t len
         double  t[3];
         double  r[4]; /* quaternion x,y,z,w */
         double  s[3];
+        uint32_t inst_t;
+        uint32_t inst_r;
+        uint32_t inst_s;
     } glb_node_t;
     glb_node_t *gnodes = NULL;
     uint32_t nnode = 0;
@@ -314,6 +317,7 @@ static bobc_status_t import_glb(bobc_ctx_t *ctx, const uint8_t *data, size_t len
                 nd->parent_idx = -1;
                 nd->r[3] = 1.0;
                 nd->s[0] = nd->s[1] = nd->s[2] = 1.0;
+                nd->inst_t = nd->inst_r = nd->inst_s = UINT32_MAX;
                 uint32_t mi = 0;
                 if (find_json_u32(p, q, "mesh", &mi)) nd->mesh_idx = (int32_t)mi;
                 float tv[4] = {0, 0, 0, 0};
@@ -322,6 +326,13 @@ static bobc_status_t import_glb(bobc_ctx_t *ctx, const uint8_t *data, size_t len
                 if (find_json_vec4(p, q, "rotation", rv)) { nd->r[0] = rv[0]; nd->r[1] = rv[1]; nd->r[2] = rv[2]; nd->r[3] = rv[3]; }
                 float sv[4] = {1, 1, 1, 1};
                 if (find_json_vec4(p, q, "scale", sv)) { nd->s[0] = sv[0]; nd->s[1] = sv[1]; nd->s[2] = sv[2]; }
+                const char *ge = strstr(p, "\"EXT_mesh_gpu_instancing\"");
+                if (ge && ge < q) {
+                    uint32_t acc_v = UINT32_MAX;
+                    if (find_json_u32(ge, q, "TRANSLATION", &acc_v)) nd->inst_t = acc_v;
+                    if (find_json_u32(ge, q, "ROTATION", &acc_v))    nd->inst_r = acc_v;
+                    if (find_json_u32(ge, q, "SCALE", &acc_v))       nd->inst_s = acc_v;
+                }
                 nnode++;
                 p = q + 1;
             }
@@ -363,12 +374,12 @@ static bobc_status_t import_glb(bobc_ctx_t *ctx, const uint8_t *data, size_t len
     bool imported_any = false;
     bool has_uv = false;
     bool has_vcol = false;
+    uint32_t cur_mesh_idx = 0;
     const char *meshes_s = strstr(jstr, "\"meshes\"");
     if (meshes_s && meshes_s < jend && nbv > 0 && nacc > 0) {
         const char *m_end = find_json_array_end(meshes_s, jend);
         /* Walk each mesh object in meshes[] by index */
         const char *mp = strchr(meshes_s, '[');
-        uint32_t cur_mesh_idx = 0;
         if (mp && mp < m_end) mp++;
         while (mp && mp < m_end) {
             while (mp < m_end && *mp != '{') mp++;
@@ -552,6 +563,57 @@ static bobc_status_t import_glb(bobc_ctx_t *ctx, const uint8_t *data, size_t len
             mp = mobj_end;
         }
     }
+    /* Round-trip EXT_mesh_gpu_instancing when the imported GLB contains a single instanced node */
+    if (gnodes && nnode > 0u && imported_any && cur_mesh_idx == 1u) {
+        for (uint32_t ni = 0; ni < nnode; ++ni) {
+            if (gnodes[ni].mesh_idx == 0 && gnodes[ni].inst_t < nacc && acc_bv[gnodes[ni].inst_t] < nbv &&
+                acc_type[gnodes[ni].inst_t] == 3 && acc_ct[gnodes[ni].inst_t] == 5126) {
+                uint32_t icnt = acc_cnt[gnodes[ni].inst_t];
+                if (icnt > 0u && icnt <= 4096u) {
+                    uint64_t toff = (uint64_t)bv_off[acc_bv[gnodes[ni].inst_t]] + (uint64_t)acc_off[gnodes[ni].inst_t];
+                    bool has_r = (gnodes[ni].inst_r < nacc && acc_bv[gnodes[ni].inst_r] < nbv &&
+                                  acc_cnt[gnodes[ni].inst_r] == icnt && acc_type[gnodes[ni].inst_r] == 4 && acc_ct[gnodes[ni].inst_r] == 5126);
+                    bool has_s = (gnodes[ni].inst_s < nacc && acc_bv[gnodes[ni].inst_s] < nbv &&
+                                  acc_cnt[gnodes[ni].inst_s] == icnt && acc_type[gnodes[ni].inst_s] == 3 && acc_ct[gnodes[ni].inst_s] == 5126);
+                    uint64_t roff = has_r ? ((uint64_t)bv_off[acc_bv[gnodes[ni].inst_r]] + (uint64_t)acc_off[gnodes[ni].inst_r]) : 0ULL;
+                    uint64_t soff = has_s ? ((uint64_t)bv_off[acc_bv[gnodes[ni].inst_s]] + (uint64_t)acc_off[gnodes[ni].inst_s]) : 0ULL;
+                    if (toff + (uint64_t)icnt * 12ULL <= blen &&
+                        (!has_r || roff + (uint64_t)icnt * 16ULL <= blen) &&
+                        (!has_s || soff + (uint64_t)icnt * 12ULL <= blen)) {
+                        bobc_instance_t *insts = (bobc_instance_t *)bobc_alloc(ctx, (size_t)icnt * sizeof(bobc_instance_t));
+                        if (insts) {
+                            const uint8_t *tp = bin + toff;
+                            const uint8_t *rp = has_r ? (bin + roff) : NULL;
+                            const uint8_t *sp = has_s ? (bin + soff) : NULL;
+                            for (uint32_t k = 0; k < icnt; ++k) {
+                                float gt[3], gr[4] = {0,0,0,1}, gs[3] = {1,1,1};
+                                memcpy(gt, tp + (size_t)k * 12u, 12);
+                                if (rp) memcpy(gr, rp + (size_t)k * 16u, 16);
+                                if (sp) memcpy(gs, sp + (size_t)k * 12u, 12);
+                                /* glTF Y-up -> Bob-C Z-up: (x, -z, y) */
+                                insts[k].pos[0] = gt[0];
+                                insts[k].pos[1] = -gt[2];
+                                insts[k].pos[2] = gt[1];
+                                double qx = gr[0], qy = -gr[2], qz = gr[1], qw = gr[3];
+                                double rx = atan2(2.0 * (qw * qx + qy * qz), 1.0 - 2.0 * (qx * qx + qy * qy));
+                                double ry = asin(bobc_clamp(2.0 * (qw * qy - qz * qx), -1.0, 1.0));
+                                double rz = atan2(2.0 * (qw * qz + qx * qy), 1.0 - 2.0 * (qy * qy + qz * qz));
+                                insts[k].rot_deg[0] = (float)(rx * (180.0 / BOBC_PI));
+                                insts[k].rot_deg[1] = (float)(ry * (180.0 / BOBC_PI));
+                                insts[k].rot_deg[2] = (float)(rz * (180.0 / BOBC_PI));
+                                insts[k].scale[0] = gs[0];
+                                insts[k].scale[1] = gs[2];
+                                insts[k].scale[2] = gs[1];
+                            }
+                            m->instances = insts;
+                            m->instance_count = icnt;
+                        }
+                    }
+                }
+                break;
+            }
+        }
+    }
     free(gnodes);
 
     if (!imported_any && nbv > 0 && nacc > 0) {
@@ -590,7 +652,7 @@ static bobc_status_t import_glb(bobc_ctx_t *ctx, const uint8_t *data, size_t len
         }
     }
 
-    /* Import first PBR material with gamma-exact sRGB conversion & full 7-KHR extension round-trip */
+    /* Import first PBR material with gamma-exact sRGB conversion & full 11-KHR extension round-trip */
     uint32_t tex_idx = UINT32_MAX;
     const char *mats_s = strstr(jstr, "\"materials\"");
     if (mats_s && mats_s < jend) {
@@ -619,7 +681,7 @@ static bobc_status_t import_glb(bobc_ctx_t *ctx, const uint8_t *data, size_t len
             if (find_json_f32(m0, m0_end, "clearcoatFactor", &cf)) { m->mat.clearcoat = cf; m->mat.is_set = true; }
             if (find_json_f32(m0, m0_end, "transmissionFactor", &tf)) { m->mat.transmission = tf; m->mat.is_set = true; }
             if (find_json_f32(m0, m0_end, "ior", &iorf)) { m->mat.ior = iorf; m->mat.is_set = true; }
-            float thf = 0.0f, adf = 0.0f, irf = 0.0f, irior = 1.3f, irnm = 380.0f;
+            float thf = 0.0f, adf = 0.0f, irf = 0.0f, irior = 1.3f, irnm = 380.0f, dispf = 0.0f, spf = 1.0f;
             if (find_json_f32(m0, m0_end, "thicknessFactor", &thf)) { m->mat.thickness = thf; m->mat.is_set = true; }
             if (find_json_f32(m0, m0_end, "attenuationDistance", &adf)) { m->mat.atten_dist = adf; m->mat.is_set = true; }
             float ac[3] = { 1, 1, 1 };
@@ -634,6 +696,17 @@ static bobc_status_t import_glb(bobc_ctx_t *ctx, const uint8_t *data, size_t len
             if (find_json_f32(m0, m0_end, "iridescenceFactor", &irf)) { m->mat.iridescence = irf; m->mat.is_set = true; }
             if (find_json_f32(m0, m0_end, "iridescenceIor", &irior)) { m->mat.irid_ior = irior; m->mat.is_set = true; }
             if (find_json_f32(m0, m0_end, "iridescenceThicknessMaximum", &irnm)) { m->mat.irid_thickness = irnm; m->mat.is_set = true; }
+            if (find_json_f32(m0, m0_end, "dispersion", &dispf)) { m->mat.dispersion = dispf; m->mat.is_set = true; }
+            if (find_json_f32(m0, m0_end, "specularFactor", &spf)) { m->mat.spec_factor = spf; m->mat.is_set = true; }
+            float spc[3] = { 1, 1, 1 };
+            if (find_json_vec3(m0, m0_end, "specularColorFactor", spc)) {
+                for (int k = 0; k < 3; ++k) {
+                    double v = bobc_clamp((double)spc[k], 0.0, 1.0);
+                    double sv = (v <= 0.0031308) ? (12.92 * v) : (1.055 * pow(v, 1.0 / 2.4) - 0.055);
+                    m->mat.spec_color[k] = (float)bobc_clamp(sv, 0.0, 1.0);
+                }
+                m->mat.is_set = true;
+            }
             if (find_json_f32(m0, m0_end, "anisotropyStrength", &af)) { m->mat.aniso = af; m->mat.is_set = true; }
             float sc[3] = { 0, 0, 0 };
             if (find_json_vec3(m0, m0_end, "sheenColorFactor", sc)) {

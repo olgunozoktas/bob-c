@@ -182,6 +182,9 @@ typedef struct bobc_material {
     float iridescence;       /* KHR_materials_iridescence iridescenceFactor (0..1) */
     float irid_ior;          /* KHR_materials_iridescence iridescenceIor (default 1.3) */
     float irid_thickness;    /* KHR_materials_iridescence iridescenceThicknessMaximum (nm) */
+    float dispersion;        /* KHR_materials_dispersion (20 / Abbe_number, >= 0) */
+    float spec_factor;       /* KHR_materials_specular specularFactor (default 1.0) */
+    float spec_color[3];     /* KHR_materials_specular specularColorFactor (sRGB 0..1, default 1,1,1) */
     float clearcoat;
     float sheen;
     float subsurface;

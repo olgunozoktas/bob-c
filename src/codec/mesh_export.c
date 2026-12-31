@@ -586,6 +586,7 @@ static bobc_status_t export_glb(
     uint32_t emitted = 0;
     bool used_ext_clearcoat = false, used_ext_transmission = false, used_ext_ior = false;
     bool used_ext_volume = false, used_ext_iridescence = false;
+    bool used_ext_dispersion = false, used_ext_specular = false;
     bool used_ext_aniso = false, used_ext_sheen = false, used_ext_emissive_strength = false, used_ext_lights = false;
     bool used_ext_gpu_instancing = false;
     for (uint32_t ni = 0; ni < n_nodes; ++ni) {
@@ -999,6 +1000,9 @@ static bobc_status_t export_glb(
         bool has_ior = (has_tr && fabs((double)m->mat.ior - 1.5) > 0.005 && m->mat.ior >= 1.0f);
         bool has_vol = (has_tr && m->mat.thickness > 0.0005f);
         bool has_irid = (m->mat.iridescence > 0.01f && a > 0.01f);
+        bool has_disp = (has_tr && m->mat.dispersion > 0.0005f);
+        bool has_spec = (a > 0.01f && (m->mat.spec_factor < 0.995f ||
+                         m->mat.spec_color[0] < 0.995f || m->mat.spec_color[1] < 0.995f || m->mat.spec_color[2] < 0.995f));
         bool has_aniso = (m->mat.aniso > 0.01f && a > 0.01f);
         bool has_sheen = (m->mat.sheen > 0.01f && a > 0.01f);
         bool has_em_str = (m->mat.emission > 1.001f);
@@ -1008,6 +1012,8 @@ static bobc_status_t export_glb(
         if (has_ior) used_ext_ior = true;
         if (has_vol) used_ext_volume = true;
         if (has_irid) used_ext_iridescence = true;
+        if (has_disp) used_ext_dispersion = true;
+        if (has_spec) used_ext_specular = true;
         if (has_aniso) used_ext_aniso = true;
         if (has_sheen) used_ext_sheen = true;
         if (has_em_str) used_ext_emissive_strength = true;
@@ -1108,7 +1114,7 @@ static bobc_status_t export_glb(
         if (ok && is_blend) {
             ok = bobc_buf_append(&mats_json, ",\"alphaMode\":\"BLEND\"", 20);
         }
-        if (ok && (has_cc || has_tr || has_ior || has_vol || has_irid || has_aniso || has_sheen || has_em_str)) {
+        if (ok && (has_cc || has_tr || has_ior || has_vol || has_irid || has_disp || has_spec || has_aniso || has_sheen || has_em_str)) {
             bool ext_sep = false;
             ok = bobc_buf_append(&mats_json, ",\"extensions\":{", 15);
             if (ok && has_cc) {
@@ -1152,6 +1158,23 @@ static bobc_status_t export_glb(
                 snprintf(tmp, sizeof(tmp),
                     "%s\"KHR_materials_iridescence\":{\"iridescenceFactor\":%.4g,\"iridescenceIor\":%.4g,\"iridescenceThicknessMaximum\":%.4g}",
                     ext_sep ? "," : "", (double)bobc_clamp(m->mat.iridescence, 0.0, 1.0), (double)ir_ior, (double)ir_nm);
+                ok = bobc_buf_append(&mats_json, tmp, strlen(tmp));
+                ext_sep = true;
+            }
+            if (ok && has_disp) {
+                snprintf(tmp, sizeof(tmp),
+                    "%s\"KHR_materials_dispersion\":{\"dispersion\":%.4g}",
+                    ext_sep ? "," : "", (double)m->mat.dispersion);
+                ok = bobc_buf_append(&mats_json, tmp, strlen(tmp));
+                ext_sep = true;
+            }
+            if (ok && has_spec) {
+                float sr = srgb_to_lin(m->mat.spec_color[0]);
+                float sg = srgb_to_lin(m->mat.spec_color[1]);
+                float sb = srgb_to_lin(m->mat.spec_color[2]);
+                snprintf(tmp, sizeof(tmp),
+                    "%s\"KHR_materials_specular\":{\"specularFactor\":%.4g,\"specularColorFactor\":[%.5g,%.5g,%.5g]}",
+                    ext_sep ? "," : "", (double)bobc_clamp(m->mat.spec_factor, 0.0, 1.0), (double)sr, (double)sg, (double)sb);
                 ok = bobc_buf_append(&mats_json, tmp, strlen(tmp));
                 ext_sep = true;
             }
@@ -1777,6 +1800,7 @@ static bobc_status_t export_glb(
     }
     if (used_ext_clearcoat || used_ext_transmission || used_ext_ior ||
         used_ext_volume || used_ext_iridescence ||
+        used_ext_dispersion || used_ext_specular ||
         used_ext_aniso || used_ext_sheen || used_ext_emissive_strength ||
         used_ext_lights || used_ext_gpu_instancing) {
         bool sep = false;
@@ -1805,6 +1829,18 @@ static bobc_status_t export_glb(
             static const char k_irid[] = "\"KHR_materials_iridescence\"";
             if (sep && !bobc_buf_append(&json, ",", 1)) { st = BOBC_ERR_OOM; goto cleanup; }
             if (!bobc_buf_append(&json, k_irid, sizeof(k_irid) - 1u)) { st = BOBC_ERR_OOM; goto cleanup; }
+            sep = true;
+        }
+        if (used_ext_dispersion) {
+            static const char k_disp[] = "\"KHR_materials_dispersion\"";
+            if (sep && !bobc_buf_append(&json, ",", 1)) { st = BOBC_ERR_OOM; goto cleanup; }
+            if (!bobc_buf_append(&json, k_disp, sizeof(k_disp) - 1u)) { st = BOBC_ERR_OOM; goto cleanup; }
+            sep = true;
+        }
+        if (used_ext_specular) {
+            static const char k_spec[] = "\"KHR_materials_specular\"";
+            if (sep && !bobc_buf_append(&json, ",", 1)) { st = BOBC_ERR_OOM; goto cleanup; }
+            if (!bobc_buf_append(&json, k_spec, sizeof(k_spec) - 1u)) { st = BOBC_ERR_OOM; goto cleanup; }
             sep = true;
         }
         if (used_ext_aniso) {

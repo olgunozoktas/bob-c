@@ -14,6 +14,9 @@ void bobc_material_default(bobc_material_t *m) {
     m->atten_color[0] = 1.0f; m->atten_color[1] = 1.0f; m->atten_color[2] = 1.0f;
     m->irid_ior = 1.3f;
     m->irid_thickness = 380.0f;
+    m->dispersion = 0.0f;
+    m->spec_factor = 1.0f;
+    m->spec_color[0] = 1.0f; m->spec_color[1] = 1.0f; m->spec_color[2] = 1.0f;
     m->scale = 1.0f;
     m->is_set = false;
 }

@@ -1127,10 +1127,94 @@ def check_windmill_glb(glb_path: Path):
           f"ground_y={b_plinth[1]:.4f}m EXT={len(exts)} gpu_inst={total_gpu_instances} COLOR_0={vcol_meshes}m sail_sweep={sail_sweep:.2f}m")
 
 
+def check_spectrometer_glb(glb_path: Path):
+    gltf, bin_data = parse_glb(glb_path)
+    nodes = gltf.get("nodes", [])
+    name_to_idx = {nd.get("name"): i for i, nd in enumerate(nodes)}
+    for req in [
+        "tripod_feet", "cast_iron_base", "ebony_tray", "pearl_calibrator", "diamond_calibrator",
+        "degree_circle", "degree_ticks", "knurled_studs", "prism_table", "velvet_pad",
+        "flint_prism", "prism_clamp", "collimator_tube", "collimator_slit_glow", "collimator_lens",
+        "viewer_arm", "viewer_tube", "viewer_eyecup", "viewer_lens", "focus_knob",
+    ]:
+        assert req in name_to_idx, f"{glb_path}: missing spectrometer node '{req}'"
+
+    # Verify ALL 12 Official glTF 2.0 Extensions in ONE GLB!
+    exts = set(gltf.get("extensionsUsed", []))
+    for need in (
+        "KHR_materials_dispersion",
+        "KHR_materials_specular",
+        "EXT_mesh_gpu_instancing",
+        "KHR_materials_volume",
+        "KHR_materials_iridescence",
+        "KHR_materials_transmission",
+        "KHR_materials_ior",
+        "KHR_materials_anisotropy",
+        "KHR_materials_clearcoat",
+        "KHR_materials_sheen",
+        "KHR_materials_emissive_strength",
+        "KHR_lights_punctual",
+    ):
+        assert need in exts, f"{glb_path}: missing extension '{need}' (got {sorted(exts)})"
+
+    mats = gltf.get("materials", [])
+    disp_mats = sum(1 for m in mats if "KHR_materials_dispersion" in m.get("extensions", {}))
+    spec_mats = sum(1 for m in mats if "KHR_materials_specular" in m.get("extensions", {}))
+    assert disp_mats >= 3, f"{glb_path}: expected >= 3 KHR_materials_dispersion materials, got {disp_mats}"
+    assert spec_mats >= 4, f"{glb_path}: expected >= 4 KHR_materials_specular materials, got {spec_mats}"
+
+    # Verify 108 hardware GPU instances (72 degree ticks + 36 knurled studs) preserved on every LOD!
+    total_gpu_inst = 0
+    for iname, expected_n in (("degree_ticks", 72), ("knurled_studs", 36)):
+        nd = nodes[name_to_idx[iname]]
+        gpu_ext = nd.get("extensions", {}).get("EXT_mesh_gpu_instancing")
+        assert gpu_ext and "attributes" in gpu_ext, f"{glb_path}: '{iname}' missing EXT_mesh_gpu_instancing"
+        c_t = gltf["accessors"][gpu_ext["attributes"]["TRANSLATION"]]["count"]
+        assert c_t == expected_n, f"{glb_path}: '{iname}' expected {expected_n} instances, got {c_t}"
+        total_gpu_inst += c_t
+    assert total_gpu_inst == 108
+
+    # Verify embedded glTF 2.0 cameras[] + COLOR_0 AO meshes
+    assert len(gltf.get("cameras", [])) >= 1, f"{glb_path}: missing embedded glTF camera"
+    vcol_meshes = sum(
+        1 for mesh in gltf.get("meshes", [])
+        if any("COLOR_0" in p.get("attributes", {}) for p in mesh.get("primitives", []))
+    )
+    assert vcol_meshes >= 6, f"{glb_path}: expected >= 6 COLOR_0 AO meshes, got {vcol_meshes}"
+
+    # Verify exact ground seating on tripod_feet & ebony_tray
+    rest_x = compute_world_transforms(gltf)
+    rest_v = {nm: get_node_world_verts(gltf, bin_data, rest_x[nm][0], rest_x[nm][2])
+              for nm in ["tripod_feet", "cast_iron_base", "flint_prism", "viewer_tube", "focus_knob"]}
+    b_feet, _, _ = bbox_and_center(rest_v["tripod_feet"])
+    tol = 0.005 if "_LOD" in glb_path.name else 0.002
+    assert abs(b_feet[1]) < tol, f"{glb_path}: tripod_feet ground Y={b_feet[1]:.5f}m"
+
+    # Verify 3-channel 'spectrometer_sweep' animation at t=1.5s (viewer_arm +42 deg, prism_table +24 deg, focus_knob 180 deg)
+    posed_t, n_ch = verify_and_sample_animation(
+        gltf, bin_data, "spectrometer_sweep", 1.5,
+        ["viewer_arm", "prism_table", "focus_knob"],
+    )
+    assert n_ch == 3
+    assert max_vert_delta(rest_v["cast_iron_base"], get_node_world_verts(gltf, bin_data, posed_t["cast_iron_base"][0], posed_t["cast_iron_base"][2])) == 0.0
+    viewer_sweep = max_vert_delta(rest_v["viewer_tube"], get_node_world_verts(gltf, bin_data, posed_t["viewer_tube"][0], posed_t["viewer_tube"][2]))
+    prism_rot = max_vert_delta(rest_v["flint_prism"], get_node_world_verts(gltf, bin_data, posed_t["flint_prism"][0], posed_t["flint_prism"][2]))
+    assert viewer_sweep > 0.18, f"{glb_path}: viewer_tube sweep too small ({viewer_sweep:.4f}m)"
+    assert prism_rot > 0.015, f"{glb_path}: flint_prism rotation too small ({prism_rot:.4f}m)"
+
+    total_tris = sum(
+        gltf["accessors"][p["indices"]]["count"] // 3
+        for m in gltf.get("meshes", [])
+        for p in m.get("primitives", [])
+    )
+    print(f"  [PASS] {glb_path.name:34s} nodes={len(nodes):2d} tris={total_tris:5d} "
+          f"ground_y={b_feet[1]:.4f}m EXT={len(exts)} disp={disp_mats} spec={spec_mats} gpu_inst={total_gpu_inst} sweep={viewer_sweep:.3f}m")
+
+
 def main():
     args = sys.argv[1:]
     if not args:
-        print("usage: test_articulation.py [--tractor <glb...>] [--lamp <glb...>] [--robot <glb...>] [--espresso <glb...>] [--watch <glb...>] [--skinned <glb...>] [--rover <glb...>] [--tourer <glb...>] [--camera <glb...>] [--telescope <glb...>] [--microscope <glb...>] [--windmill <glb...>]")
+        print("usage: test_articulation.py [--tractor <glb...>] [--lamp <glb...>] [--robot <glb...>] [--espresso <glb...>] [--watch <glb...>] [--skinned <glb...>] [--rover <glb...>] [--tourer <glb...>] [--camera <glb...>] [--telescope <glb...>] [--microscope <glb...>] [--windmill <glb...>] [--spectrometer <glb...>]")
         sys.exit(2)
     i = 0
     while i < len(args):
@@ -1195,6 +1279,11 @@ def main():
             i += 1
             while i < len(args) and not args[i].startswith("--"):
                 check_windmill_glb(Path(args[i]))
+                i += 1
+        elif args[i] == "--spectrometer":
+            i += 1
+            while i < len(args) and not args[i].startswith("--"):
+                check_spectrometer_glb(Path(args[i]))
                 i += 1
         else:
             check_tractor_glb(Path(args[i]))

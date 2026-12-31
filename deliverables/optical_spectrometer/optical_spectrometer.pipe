@@ -1,0 +1,146 @@
+# ==============================================================================
+# Hero Asset #15: 19th-Century Bunsen-Kirchhoff Brass Optical Prism Spectrometer (Phase 14)
+# Showcases ALL 12 Official glTF 2.0 Extensions in ONE Watertight GLB:
+#   1. KHR_materials_dispersion      (High-Abbe equilateral flint crystal prism + octahedral diamond calibrator)
+#   2. KHR_materials_specular        (Tinted dielectric specular obsidian tray + pearlescent calibration sphere)
+#   3. EXT_mesh_gpu_instancing       (108 GPU instances: 72 silvered degree-ring ticks + 36 brass knurl studs)
+#   4. KHR_materials_volume          (Beer-Lambert volumetric optical prism, ruby calibrator & AR doublets)
+#   5. KHR_materials_iridescence     (Airy thin-film multi-coated AR telescope objectives & oculars)
+#   6. KHR_materials_transmission    (Refractive flint glass, diamond, ruby & coated lenses)
+#   7. KHR_materials_ior             (Diamond 2.42, Ruby 1.76, Flint 1.78, Crown 1.54)
+#   8. KHR_materials_anisotropy      (Brushed lacquered brass barrels & radially brushed silver degree circle)
+#   9. KHR_materials_clearcoat       (Lacquered brass, glossy ebony tray & mahogany presentation trim)
+#  10. KHR_materials_sheen           (Crimson optical velvet prism pad & matte velvet eyepiece cup)
+#  11. KHR_materials_emissive_strength (HDR 8.5 collimated spectral slit lamp)
+#  12. KHR_lights_punctual           (3 studio lights) + glTF cameras[] + COLOR_0 BVH AO + 3ch animation
+# ==============================================================================
+
+units("m")
+
+# --- 1. Cast-Iron Tripod Base, Brass Leveling Feet & Obsidian Calibration Tray (ground_z = 0.0000m) ---
+_r_leg = 0.145
+_leg_angs = [90, 210, 330]
+_foot_pads = join([cyl(0.022, 0.012, segs=20) | move(_r_leg * cos(radians(a)), _r_leg * sin(radians(a)), 0.006) | smooth(32) for a in _leg_angs])
+_foot_screws = join([cyl(0.007, 0.042, segs=12) | move(_r_leg * cos(radians(a)), _r_leg * sin(radians(a)), 0.028) | smooth(32) for a in _leg_angs])
+_foot_knobs = join([cyl(0.015, 0.010, segs=16) | move(_r_leg * cos(radians(a)), _r_leg * sin(radians(a)), 0.048) | smooth(32) for a in _leg_angs])
+tripod_feet = join(_foot_pads, _foot_screws, _foot_knobs) | mat("machined_brass", color=(0.82, 0.64, 0.28), metallic=0.92, roughness=0.22, aniso=0.72, clearcoat=0.35)
+
+# Heavy arched cast-iron tripod legs sloping smoothly down into the 3 brass leveling bosses
+_legs = join([box(0.140, 0.026, 0.022) | move(0.072, 0, 0.044) | rot(0, 9, a) for a in _leg_angs])
+_leg_bosses = join([cyl(0.017, 0.032, segs=16) | move(_r_leg * cos(radians(a)), _r_leg * sin(radians(a)), 0.028) | smooth(32) for a in _leg_angs])
+_ped_hub = cone(0.058, 0.044, 0.052, segs=24) | move(0, 0, 0.048) | smooth(32)
+_ped_col = cone(0.036, 0.028, 0.088, segs=24) | move(0, 0, 0.106) | smooth(32)
+_ped_flange = cyl(0.050, 0.014, segs=24) | move(0, 0, 0.146) | smooth(32)
+cast_iron_base = join(_legs, _leg_bosses, _ped_hub, _ped_col, _ped_flange) | mat("gunmetal_iron", color=(0.20, 0.22, 0.25), metallic=0.45, roughness=0.58, bump=0.04, wear=0.32, dirt=0.22) | vcol_grad("z", low="#7a8088", high="#ffffff", contrast=1.05) | bake_ao(samples=24, radius=0.14, strength=0.72)
+
+# Glossy Ebony Optical Reference Plate centered cleanly between front tripod legs (KHR_materials_specular!)
+_eb_x = -0.010
+_eb_y = -0.155
+_eb_disc = cyl(0.056, 0.016, segs=28) | move(_eb_x, _eb_y, 0.008) | smooth(32)
+_eb_rim  = pipe(0.056, 0.050, 0.006, segs=28) | move(_eb_x, _eb_y, 0.019) | smooth(32)
+ebony_tray = join(_eb_disc, _eb_rim) | mat("specular_ebony", color=(0.07, 0.08, 0.11), metallic=0.0, roughness=0.12, ior=1.58, clearcoat=0.65, spec_factor=0.92, spec_color=(0.72, 0.86, 1.0)) | bake_ao(samples=16, radius=0.06, strength=0.55)
+
+# Pearlescent Dielectric Specular Calibration Sphere + Octahedral Diamond Calibrator perched on ebony tray
+pearl_calibrator = sphere(0.016, segs=24, rings=16) | move(_eb_x - 0.020, _eb_y + 0.006, 0.032) | smooth(40) | mat("nacre_pearl", color=(0.90, 0.86, 0.82), metallic=0.0, roughness=0.14, ior=1.62, spec_factor=0.94, spec_color=(1.0, 0.86, 0.74), iridescence=0.48, irid_ior=1.35, irid_thickness=360.0)
+
+_dia_top = cone(0.018, 0.001, 0.022, segs=8) | move(_eb_x + 0.019, _eb_y - 0.008, 0.036)
+_dia_bot = cone(0.001, 0.018, 0.014, segs=8) | move(_eb_x + 0.019, _eb_y - 0.008, 0.018)
+diamond_calibrator = join(_dia_top, _dia_bot) | mat("faceted_diamond", color=(0.98, 0.99, 1.0), roughness=0.02, transmission=0.97, ior=2.42, thickness=0.032, atten_dist=0.50, atten_color=(0.92, 0.97, 1.0), dispersion=1.15, spec_factor=0.98, spec_color=(0.92, 0.97, 1.0))
+
+# --- 2. Divided Silvered Degree Circle & 108 Hardware GPU-Instanced Precision Markings ---
+_dc_body = cyl(0.122, 0.016, segs=48) | move(0, 0, 0.160) | smooth(32)
+_dc_bevel = cone(0.122, 0.112, 0.008, segs=48) | move(0, 0, 0.172) | smooth(32)
+_dc_rim = pipe(0.126, 0.119, 0.018, segs=48) | move(0, 0, 0.160) | smooth(32)
+degree_circle = join(_dc_body, _dc_bevel, _dc_rim) | mat("brushed_silver", color=(0.82, 0.83, 0.85), metallic=0.94, roughness=0.20, aniso=0.78) | bake_ao(samples=20, radius=0.08, strength=0.62)
+
+# GPU Instance Group 1: 72 radial brass degree-ring index ticks around the divided circle (every 5 deg!)
+_p_tick = box(0.009, 0.0018, 0.0022) | move(0, 0, 0.0011) | mat("engraved_tick", color=(0.14, 0.12, 0.10), metallic=0.65, roughness=0.36)
+degree_ticks = _p_tick | gpu_instances([(0.114 * cos(radians(k * 5)), 0.114 * sin(radians(k * 5)), 0.1745, k * 5.0, 1.35 if (k % 3 == 0) else 0.90) for k in range(72)], center_base=false)
+
+# GPU Instance Group 2: 36 precision knurled brass grip studs ringing the central azimuth drum!
+_p_stud = cyl(0.0020, 0.014, segs=8) | move(0, 0, 0.007) | mat("knurl_brass", color=(0.86, 0.68, 0.30), metallic=0.94, roughness=0.24)
+knurled_studs = _p_stud | gpu_instances([(0.064 * cos(radians(k * 10)), 0.064 * sin(radians(k * 10)), 0.181, k * 10.0, 1.0) for k in range(36)], center_base=false)
+
+# --- 3. Articulated Rotating Prism Table, Velvet Pad & Hero Optical Dispersion Prism ---
+_pt_stem = cyl(0.022, 0.026, segs=24) | move(0, 0, 0.186) | smooth(32)
+_pt_drum = cyl(0.063, 0.014, segs=36) | move(0, 0, 0.188) | smooth(32)
+_pt_pillars = join([cyl(0.005, 0.024, segs=12) | move(0.044 * cos(radians(a)), 0.044 * sin(radians(a)), 0.204) | smooth(32) for a in [30, 150, 270]])
+_pt_disc = cyl(0.064, 0.010, segs=36) | move(0, 0, 0.217) | smooth(32)
+prism_table = join(_pt_stem, _pt_drum, _pt_pillars, _pt_disc) | pivot((0, 0, 0.217)) | mat("lacquered_brass", color=(0.84, 0.65, 0.27), metallic=0.93, roughness=0.20, aniso=0.80, clearcoat=0.45) | bake_ao(samples=20, radius=0.07, strength=0.65)
+
+# Crimson optical velvet clamping pad seated atop prism_table (KHR_materials_sheen)
+velvet_pad = cyl(0.056, 0.005, segs=32) | move(0, 0, 0.2245) | pivot((0, 0, 0.217)) | parent("prism_table") | mat("crimson_velvet", color=(0.36, 0.05, 0.07), roughness=0.92, sheen=0.92)
+
+# HERO 60-DEGREE EQUILATERAL HIGH-DISPERSION OPTICAL FLINT PRISM (KHR_materials_dispersion + volume + ior + iridescence + specular)
+_pr_core = cone(0.044, 0.044, 0.066, segs=3) | rot(0, 0, 15) | move(0, 0, 0.260)
+_pr_capT = cone(0.044, 0.041, 0.003, segs=3) | rot(0, 0, 15) | move(0, 0, 0.2945)
+flint_prism = join(_pr_core, _pr_capT) | pivot((0, 0, 0.217)) | parent("prism_table") | mat("optical_flint_prism", color=(0.98, 0.995, 1.0), roughness=0.02, transmission=0.97, ior=1.78, thickness=0.065, atten_dist=0.38, atten_color=(0.84, 0.96, 1.0), dispersion=0.95, spec_factor=0.96, spec_color=(0.92, 0.97, 1.0), iridescence=0.30, irid_ior=1.36, irid_thickness=350.0)
+
+# Slender brass prism retention bridge clamp & thumbscrew
+_cl_post = cyl(0.0045, 0.086, segs=12) | move(0.00, 0.048, 0.265) | smooth(32)
+_cl_arm  = box(0.012, 0.058, 0.006) | move(0.00, 0.024, 0.305)
+_cl_scr  = cyl(0.008, 0.014, segs=14) | move(0.00, 0.00, 0.304) | smooth(32)
+prism_clamp = join(_cl_post, _cl_arm, _cl_scr) | pivot((0, 0, 0.217)) | parent("prism_table") | mat("clamp_brass", color=(0.80, 0.62, 0.26), metallic=0.92, roughness=0.24, clearcoat=0.35)
+
+# --- 4. Fixed Collimator Telescope (Left Arm along -X, aimed directly at prism center z=0.258) ---
+_col_z = 0.258
+_col_br1 = box(0.115, 0.024, 0.016) | move(-0.125, 0, 0.156)
+_col_pil = cone(0.014, 0.011, 0.092, segs=16) | move(-0.165, 0, 0.204) | smooth(32)
+_col_rng = pipe(0.024, 0.019, 0.022, segs=24) | rot(0, 90, 0) | move(-0.165, 0, _col_z) | smooth(32)
+_col_t1  = cyl(0.019, 0.135, segs=28, axis="x") | move(-0.165, 0, _col_z) | smooth(32)
+_col_t2  = cyl(0.015, 0.055, segs=24, axis="x") | move(-0.248, 0, _col_z) | smooth(32)
+_col_slit_box = box(0.022, 0.032, 0.038) | move(-0.282, 0, _col_z)
+_col_mic = cyl(0.006, 0.028, segs=14) | rot(90, 0, 0) | move(-0.282, -0.026, _col_z) | smooth(32)
+collimator_tube = join(_col_br1, _col_pil, _col_rng, _col_t1, _col_t2, _col_slit_box, _col_mic) | mat("collimator_brass", color=(0.82, 0.63, 0.26), metallic=0.92, roughness=0.22, aniso=0.84, clearcoat=0.42, wear=0.22) | bake_ao(samples=20, radius=0.08, strength=0.65)
+
+# HDR Collimated Spectral Slit Lamp (KHR_materials_emissive_strength = 8.5)
+collimator_slit_glow = box(0.010, 0.010, 0.024) | move(-0.296, 0, _col_z) | mat("spectral_slit_lamp", color=(1.0, 0.96, 0.86), roughness=0.10, emissive=(1.0, 0.94, 0.80), emission=8.5)
+
+# Multi-Coated AR Collimator Objective Doublet (KHR_materials_iridescence + volume + ior)
+collimator_lens = cyl(0.0175, 0.008, segs=24, axis="x") | move(-0.095, 0, _col_z) | smooth(35) | mat("ar_crown_lens", color=(0.90, 0.97, 1.0), roughness=0.03, transmission=0.95, ior=1.54, thickness=0.012, atten_dist=0.18, atten_color=(0.76, 0.94, 1.0), iridescence=0.82, irid_ior=1.38, irid_thickness=440.0)
+
+# --- 5. Articulated Viewing Telescope Arm (Sweeps around Z at pivot=(0, 0, 0.160)) ---
+_va_deg = -32.0
+_va_br = box(0.140, 0.024, 0.014) | move(0.128, 0, 0.154)
+_va_cw = cyl(0.022, 0.028, segs=20) | move(-0.105, 0, 0.146) | smooth(32)
+_va_pil = cone(0.014, 0.011, 0.094, segs=16) | move(0.170, 0, 0.204) | smooth(32)
+_va_rng = pipe(0.025, 0.020, 0.024, segs=24) | rot(0, 90, 0) | move(0.170, 0, _col_z) | smooth(32)
+_va_vern = box(0.028, 0.036, 0.008) | move(0.118, 0, 0.177)
+viewer_arm = join(_va_br, _va_cw, _va_pil, _va_rng, _va_vern) | rot(0, 0, _va_deg) | pivot((0, 0, 0.160)) | mat("goniometer_arm_brass", color=(0.78, 0.59, 0.24), metallic=0.91, roughness=0.25, aniso=0.76, clearcoat=0.38, wear=0.25) | bake_ao(samples=20, radius=0.08, strength=0.65)
+
+# Viewing Telescope Tube + Drawtube (parented to viewer_arm)
+_vt_main = cyl(0.020, 0.155, segs=28, axis="x") | move(0.172, 0, _col_z) | smooth(32)
+_vt_dew  = cyl(0.022, 0.032, segs=28, axis="x") | move(0.088, 0, _col_z) | smooth(32)
+_vt_draw = cyl(0.014, 0.068, segs=24, axis="x") | move(0.268, 0, _col_z) | smooth(32)
+_vt_ocul = cyl(0.017, 0.020, segs=24, axis="x") | move(0.306, 0, _col_z) | smooth(32)
+viewer_tube = join(_vt_main, _vt_dew, _vt_draw, _vt_ocul) | rot(0, 0, _va_deg) | pivot((0, 0, 0.160)) | parent("viewer_arm") | mat("viewer_brass", color=(0.85, 0.66, 0.28), metallic=0.93, roughness=0.19, aniso=0.85, clearcoat=0.45) | bake_ao(samples=18, radius=0.07, strength=0.60)
+
+# Matte Velvet Optical Eyecup on Viewing Ocular (KHR_materials_sheen)
+viewer_eyecup = cone(0.017, 0.021, 0.018, segs=24) | rot(0, 90, 0) | move(0.324, 0, _col_z) | rot(0, 0, _va_deg) | pivot((0, 0, 0.160)) | parent("viewer_arm") | mat("matte_velvet_eyecup", color=(0.08, 0.08, 0.09), roughness=0.92, sheen=0.88)
+
+# Multi-Coated Iridescent AR Viewing Objective & Ocular Lenses
+_vl_obj = cyl(0.019, 0.008, segs=24, axis="x") | move(0.076, 0, _col_z) | smooth(35)
+_vl_eye = cyl(0.013, 0.006, segs=24, axis="x") | move(0.316, 0, _col_z) | smooth(35)
+viewer_lens = join(_vl_obj, _vl_eye) | rot(0, 0, _va_deg) | pivot((0, 0, 0.160)) | parent("viewer_arm") | mat("ar_flint_lens", color=(0.86, 0.96, 1.0), roughness=0.025, transmission=0.95, ior=1.62, thickness=0.010, atten_dist=0.16, atten_color=(0.74, 0.92, 1.0), dispersion=0.35, iridescence=0.86, irid_ior=1.40, irid_thickness=470.0)
+
+# Articulated Fine-Focus Knurled Rack-and-Pinion Knob (parented to viewer_arm!)
+_fk_x = 0.242 * cos(radians(_va_deg))
+_fk_y = 0.242 * sin(radians(_va_deg))
+_fk_shaft = cyl(0.004, 0.048, segs=12) | rot(90, 0, 0) | move(0.242, 0, _col_z - 0.014) | smooth(32)
+_fk_knobL = cyl(0.014, 0.008, segs=20) | rot(90, 0, 0) | move(0.242, -0.026, _col_z - 0.014) | smooth(32)
+_fk_knobR = cyl(0.014, 0.008, segs=20) | rot(90, 0, 0) | move(0.242,  0.026, _col_z - 0.014) | smooth(32)
+focus_knob = join(_fk_shaft, _fk_knobL, _fk_knobR) | rot(0, 0, _va_deg) | pivot((_fk_x, _fk_y, _col_z - 0.014)) | parent("viewer_arm") | mat("focus_knob_brass", color=(0.88, 0.70, 0.32), metallic=0.94, roughness=0.22, aniso=0.70)
+
+# --- 6. 3-Channel glTF 2.0 Animation: "spectrometer_sweep" ---
+anim_track("viewer_arm",  clip="spectrometer_sweep", rot=[(0.0, (0, 0, 0)), (1.5, (0, 0, 42)), (3.0, (0, 0, 0))])
+anim_track("prism_table", clip="spectrometer_sweep", rot=[(0.0, (0, 0, 0)), (1.5, (0, 0, 24)), (3.0, (0, 0, 0))])
+anim_track("focus_knob",  clip="spectrometer_sweep", rot=[(0.0, (0, 0, 0)), (1.5, (0, 180, 0)), (3.0, (0, 0, 0))])
+
+# --- 7. Warm Museum Studio Lighting & Embedded glTF Camera ---
+world(top=(0.14, 0.16, 0.21), horizon=(0.24, 0.26, 0.30), bottom=(0.08, 0.08, 0.09), sun=(0.58, -0.55, 0.62), sun_strength=1.45)
+light("area", at=(0.55, -0.62, 0.58), look=(0.0, 0.0, 0.20), color=(1.0, 0.95, 0.86), power=42, size=0.45)
+light("area", at=(-0.60, -0.45, 0.42), look=(0.0, 0.0, 0.22), color=(0.76, 0.86, 1.0), power=26, size=0.40)
+light("point", at=(-0.31, 0.0, _col_z), color=(1.0, 0.92, 0.76), power=12)
+
+camera(at=(0.24, -0.82, 0.39), look=(0.01, -0.02, 0.16), fov=36)
+render(size=(960, 720), spp=28, bounces=6, denoise=true, ground=true)

@@ -2957,6 +2957,16 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
         if ((kv = arg_kw(&eff, "iridescence", "irid"))) c->mat.iridescence = (float)val_as_num(kv, 0.0);
         if ((kv = arg_kw(&eff, "irid_ior", NULL)))      c->mat.irid_ior = (float)val_as_num(kv, 1.3);
         if ((kv = arg_kw(&eff, "irid_thickness", "irid_nm"))) c->mat.irid_thickness = (float)val_as_num(kv, 380.0);
+        if ((kv = arg_kw(&eff, "dispersion", "abbe"))) {
+            double dv = val_as_num(kv, 0.0);
+            c->mat.dispersion = (float)(dv > 0.0 ? dv : 0.0);
+        }
+        if ((kv = arg_kw(&eff, "spec_factor", "specular"))) {
+            c->mat.spec_factor = (float)bobc_clamp(val_as_num(kv, 1.0), 0.0, 1.0);
+        }
+        if (parse_color_val(arg_kw(&eff, "spec_color", "specular_color"), col4)) {
+            for (int k = 0; k < 3; ++k) c->mat.spec_color[k] = col4[k];
+        }
         if ((kv = arg_kw(&eff, "clearcoat", NULL)))    c->mat.clearcoat = (float)val_as_num(kv, 0.0);
         if ((kv = arg_kw(&eff, "sheen", NULL)))        c->mat.sheen = (float)val_as_num(kv, 0.0);
         if ((kv = arg_kw(&eff, "aniso", "anisotropy"))) c->mat.aniso = (float)val_as_num(kv, 0.0);

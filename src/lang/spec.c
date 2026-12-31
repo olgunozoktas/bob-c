@@ -29,12 +29,12 @@ static const char SPEC_CORE[] =
   "Hierarchy: pivot(\"center\"|\"base\"|(x,y,z)) parent(\"name\") node_rot(rx,ry,rz) anchor(at=(x,y,z),parent=,rot=)\n"
   "Animation: anim_track(target, clip=\"name\", rot=[(t,(rx,ry,rz)),...], pos=[(t,(dx,dy,dz)),...], scale=[(t,(sx,sy,sz)),...]) rig_clip(rig, \"walk\"|\"run\"|\"wave\"|\"idle\"|\"flap\", clip=, duration=, samples=)\n"
   "2D sketches: rect2d circle2d ellipse2d slot2d regpoly2d | fillet2d chamfer2d offset2d union2d cut2d\n"
-  "Look: mat(\"preset\"|color=(r,g,b),texture=\"img.png|.jpg\",bump=,metallic=,roughness=,transmission=,ior=,thickness=,atten_dist=,atten_color=,iridescence=,irid_ior=,irid_thickness=,clearcoat=,sheen=,aniso=,wear=,dirt=,grime=,emissive=) ground(...) light(...) camera(at,look,fov=) render(size=(w,h),spp=) clips(...)\n"
+  "Look: mat(\"preset\"|color=(r,g,b),texture=\"img.png|.jpg\",bump=,metallic=,roughness=,transmission=,ior=,thickness=,atten_dist=,atten_color=,iridescence=,irid_ior=,irid_thickness=,dispersion=,spec_factor=,spec_color=,clearcoat=,sheen=,aniso=,wear=,dirt=,grime=,emissive=) ground(...) light(...) camera(at,look,fov=) render(size=(w,h),spp=) clips(...)\n"
   "Checks & Kinematics: volume(p) bbox(p) clearance(a,b) swing_clear(a,b,origin=,axis=,deg=) slide_clear(a,b,dir=,dist=) section(p,z) features(p) assert <cond>[, \"msg\"]\n";
 
 static const char SPEC_MATERIALS[] =
 "Materials:\n"
-"  mat(name, color=(r,g,b[,a]), texture=\"file.png|.jpg\" (PNG alpha cuts holes in leaves/fences), bump=\"file.png|.jpg\"|strength, bump_strength=, metallic=, roughness=, transmission=, ior=, thickness=, atten_dist=, atten_color=, iridescence=, irid_ior=, irid_thickness=, clearcoat=, sheen=, aniso=, wear=, dirt=, grime=, subsurface=, emissive=, emission=, shader=, color2=, scale=)\n"
+"  mat(name, color=(r,g,b[,a]), texture=\"file.png|.jpg\" (PNG alpha cuts holes in leaves/fences), bump=\"file.png|.jpg\"|strength, bump_strength=, metallic=, roughness=, transmission=, ior=, thickness=, atten_dist=, atten_color=, iridescence=, irid_ior=, irid_thickness=, dispersion=, spec_factor=, spec_color=, clearcoat=, sheen=, aniso=, wear=, dirt=, grime=, subsurface=, emissive=, emission=, shader=, color2=, scale=)\n"
 "  Presets: steel brushed_steel chrome aluminum gold brass copper glass water plastic rubber ceramic wood walnut marble concrete fabric neon leather skin brick clay leaf windows alpine\n"
 "  Color words tint presets (e.g. red_plastic, dark_walnut); CSS hex strings \"#cc2222\" supported.\n"
 "  Shaders: checker noise marble wood gradient brick voronoi wave stripes alpine windows ripple\n";

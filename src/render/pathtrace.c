@@ -685,7 +685,7 @@ static inline bobc_v3 eval_thin_film_rgb(double cos_i, double irid_ior, double t
 /* Energy-conserving Cook-Torrance GGX dual-lobe BRDF (isotropic/anisotropic metallic + clearcoat + sheen + thin-film iridescence) */
 static bobc_v3 eval_direct_brdf(
     bobc_v3 n, bobc_v3 v, bobc_v3 l, bobc_v3 albedo,
-    double metallic, double roughness, double clearcoat, double sheen, double aniso, double f0_diel,
+    double metallic, double roughness, double clearcoat, double sheen, double aniso, bobc_v3 f0_diel,
     double iridescence, double irid_ior, double irid_nm)
 {
     double ndl = v3_dot(n, l);
@@ -724,9 +724,9 @@ static bobc_v3 eval_direct_brdf(
     double fm = 1.0 - hdv;
     double fm2 = fm * fm;
     double f_sch = fm2 * fm2 * fm;
-    bobc_v3 f0 = v3(f0_diel * (1.0 - metallic) + albedo.x * metallic,
-                    f0_diel * (1.0 - metallic) + albedo.y * metallic,
-                    f0_diel * (1.0 - metallic) + albedo.z * metallic);
+    bobc_v3 f0 = v3(f0_diel.x * (1.0 - metallic) + albedo.x * metallic,
+                    f0_diel.y * (1.0 - metallic) + albedo.y * metallic,
+                    f0_diel.z * (1.0 - metallic) + albedo.z * metallic);
     bobc_v3 F = v3(f0.x + (1.0 - f0.x) * f_sch,
                    f0.y + (1.0 - f0.y) * f_sch,
                    f0.z + (1.0 - f0.z) * f_sch);
@@ -820,13 +820,14 @@ static bobc_v3 trace_ray(
     bobc_v3 throughput = v3(1, 1, 1);
     bobc_v3 radiance = v3(0, 0, 0);
     uint32_t max_b = opts->max_bounces ? opts->max_bounces : 4u;
+    int disp_ch = -1; /* -1 = broadband RGB; 0=R(656nm), 1=G(587nm), 2=B(486nm) after dispersive hit */
     *out_hit_any = false;
     if (out_g_alb) *out_g_alb = v3(0.5, 0.5, 0.5);
     if (out_g_nrm) *out_g_nrm = v3(0.0, 0.0, 1.0);
-    int cutout_hops = 0;
 
+    int cutout_hops = 0;
     for (uint32_t bounce = 0; bounce < max_b; ++bounce) {
-        double t = 1e30;
+        double t = 1e20;
         bobc_v3 n = v3(0, 0, 1);
         bobc_v3 vcol = v3(1, 1, 1);
         int part = -1;
@@ -875,7 +876,9 @@ static bobc_v3 trace_ray(
         bobc_v3 albedo;
         double metallic = 0.0, roughness = 0.6, trans = 0.0, ior = 1.5, clearcoat = 0.0, sheen = 0.0, aniso = 0.0;
         double vol_thick = 0.0, vol_adist = 0.0, irid = 0.0, irid_ior = 1.3, irid_nm = 380.0;
+        double dispersion = 0.0, spec_fac = 1.0;
         bobc_v3 vol_acol = v3(1.0, 1.0, 1.0);
+        bobc_v3 spec_col = v3(1.0, 1.0, 1.0);
         if (hit_ground) {
             /* Seamless soft studio cyclorama backdrop floor */
             double r2 = p.x * p.x + p.y * p.y;
@@ -906,6 +909,11 @@ static bobc_v3 trace_ray(
             irid = bobc_clamp(mat->iridescence, 0.0, 1.0);
             irid_ior = mat->irid_ior > 1.05f ? (double)mat->irid_ior : 1.3;
             irid_nm = mat->irid_thickness > 20.0f ? (double)mat->irid_thickness : 380.0;
+            dispersion = mat->dispersion > 0.0f ? (double)mat->dispersion : 0.0;
+            spec_fac = bobc_clamp((double)mat->spec_factor, 0.0, 1.0);
+            spec_col = v3(pow(bobc_clamp((double)mat->spec_color[0], 0.0, 1.0), 2.2),
+                          pow(bobc_clamp((double)mat->spec_color[1], 0.0, 1.0), 2.2),
+                          pow(bobc_clamp((double)mat->spec_color[2], 0.0, 1.0), 2.2));
             clearcoat = bobc_clamp(mat->clearcoat, 0.0, 1.0);
             sheen = bobc_clamp(mat->sheen, 0.0, 1.0);
             aniso = bobc_clamp(mat->aniso, 0.0, 0.98);
@@ -975,7 +983,12 @@ static bobc_v3 trace_ray(
 
         bobc_v3 view_dir = v3_neg(rd);
         double r0 = (ior - 1.0) / (ior + 1.0);
-        double f0_diel = r0 * r0;
+        double f0_base = r0 * r0;
+        bobc_v3 f0_diel_rgb = v3(
+            bobc_clamp(f0_base * spec_fac * spec_col.x, 0.0, 1.0),
+            bobc_clamp(f0_base * spec_fac * spec_col.y, 0.0, 1.0),
+            bobc_clamp(f0_base * spec_fac * spec_col.z, 0.0, 1.0));
+        double f0_diel = (f0_diel_rgb.x + f0_diel_rgb.y + f0_diel_rgb.z) * (1.0 / 3.0);
         bool clear_glass = (trans > 0.50);
         bobc_v3 nee_alb = clear_glass ? v3(0.0, 0.0, 0.0) : albedo;
 
@@ -993,7 +1006,7 @@ static bobc_v3 trace_ray(
                     bobc_v3 brdf = eval_direct_brdf(n, view_dir, key_dir, nee_alb,
                                                     clear_glass ? 0.0 : metallic, roughness,
                                                     clear_glass ? 0.0 : clearcoat,
-                                                    clear_glass ? 0.0 : sheen, aniso, f0_diel,
+                                                    clear_glass ? 0.0 : sheen, aniso, f0_diel_rgb,
                                                     irid, irid_ior, irid_nm);
                     double lstr = scene->world.has_sun ? (0.85 + 0.35 * scene->world.sun_strength) : 1.45;
                     double att = clear_glass ? (lstr * 0.65) : (lstr * (1.0 - trans * 0.8));
@@ -1036,7 +1049,7 @@ static bobc_v3 trace_ray(
                         bobc_v3 brdf = eval_direct_brdf(n, view_dir, ldir, nee_alb,
                                                         clear_glass ? 0.0 : metallic, roughness,
                                                         clear_glass ? 0.0 : clearcoat,
-                                                        clear_glass ? 0.0 : sheen, aniso, f0_diel,
+                                                        clear_glass ? 0.0 : sheen, aniso, f0_diel_rgb,
                                                         irid, irid_ior, irid_nm);
                         double att = l_weight * (clear_glass ? (atten * 0.55) : (atten * (1.0 - trans * 0.8)));
                         radiance.x += throughput.x * brdf.x * lt->color[0] * att;
@@ -1047,7 +1060,7 @@ static bobc_v3 trace_ray(
             }
         }
 
-        /* Physically-based scatter: Dielectric glass (Beer-Lambert volume + AR iridescence), Clearcoat, Metallic GGX, or Dielectric Fresnel + Diffuse */
+        /* Physically-based scatter: Dielectric glass (Beer-Lambert volume + Abbe dispersion + AR iridescence), Clearcoat, Metallic GGX, or Dielectric Specular + Diffuse */
         bobc_v3 next_d;
         double cos_i = bobc_clamp(-v3_dot(rd, n), 0.0, 1.0);
         double u_sel = rng_f(rng);
@@ -1055,13 +1068,13 @@ static bobc_v3 trace_ray(
         double coat_p = clearcoat * schlick_fresnel(cos_i, 0.04) * 0.65;
 
         if (clear_glass) {
-            /* Deterministic Fresnel reflection (+ thin-film AR iridescence) + clean Snell refraction + Beer-Lambert volume absorption */
+            /* Deterministic Fresnel reflection (+ thin-film AR iridescence) + clean Snell refraction (+ Abbe dispersion + Beer-Lambert volume) */
             double f_glass = front_face ? schlick_fresnel(cos_i, f0_diel) : 0.0;
             if (f_glass > 1e-4) {
                 bobc_v3 rdir = v3_sub(rd, v3_mul(n, 2.0 * v3_dot(rd, n)));
                 bobc_v3 env_r = eval_sky(scene, acc, rdir, 1u);
                 double rg = f_glass * 0.65;
-                bobc_v3 rtint = v3(1.0, 1.0, 1.0);
+                bobc_v3 rtint = spec_col;
                 if (irid > 0.01) {
                     bobc_v3 tf = eval_thin_film_rgb(cos_i, irid_ior, irid_nm);
                     rtint = v3_lerp(rtint, v3(0.25 + 1.25 * tf.x, 0.25 + 1.25 * tf.y, 0.25 + 1.25 * tf.z), irid);
@@ -1079,7 +1092,20 @@ static bobc_v3 trace_ray(
                 throughput.y *= pow(vol_acol.y, ratio);
                 throughput.z *= pow(vol_acol.z, ratio);
             }
-            double eta = front_face ? (1.0 / ior) : ior;
+            /* Physical Abbe chromatic dispersion (KHR_materials_dispersion): unbiased RGB wavelength split */
+            double ior_eff = ior;
+            if (dispersion > 1e-4) {
+                if (disp_ch < 0) {
+                    disp_ch = (int)(pcg_next(rng) % 3u);
+                    if (disp_ch == 0) { throughput.x *= 3.0; throughput.y = 0.0; throughput.z = 0.0; }
+                    else if (disp_ch == 1) { throughput.x = 0.0; throughput.y *= 3.0; throughput.z = 0.0; }
+                    else { throughput.x = 0.0; throughput.y = 0.0; throughput.z *= 3.0; }
+                }
+                double d_shift = (disp_ch == 0) ? -1.0 : ((disp_ch == 1) ? 0.0 : 1.25);
+                ior_eff = ior + d_shift * (0.045 * dispersion);
+                if (ior_eff < 1.02) ior_eff = 1.02;
+            }
+            double eta = front_face ? (1.0 / ior_eff) : ior_eff;
             double sin2_t = eta * eta * (1.0 - cos_i * cos_i);
             if (sin2_t > 0.999) {
                 /* Grazing thin-shell pass-through avoids dark total-internal-reflection rings on thin domes */
@@ -1097,7 +1123,19 @@ static bobc_v3 trace_ray(
             if (cutout_hops < 4 && bounce > 0) { bounce--; cutout_hops++; }
             else if (cutout_hops < 4 && bounce == 0) { bounce = (uint32_t)-1; cutout_hops++; }
         } else if (trans > 0.05 && u_sel < trans) {
-            double eta = front_face ? (1.0 / ior) : ior;
+            double ior_eff = ior;
+            if (dispersion > 1e-4) {
+                if (disp_ch < 0) {
+                    disp_ch = (int)(pcg_next(rng) % 3u);
+                    if (disp_ch == 0) { throughput.x *= 3.0; throughput.y = 0.0; throughput.z = 0.0; }
+                    else if (disp_ch == 1) { throughput.x = 0.0; throughput.y *= 3.0; throughput.z = 0.0; }
+                    else { throughput.x = 0.0; throughput.y = 0.0; throughput.z *= 3.0; }
+                }
+                double d_shift = (disp_ch == 0) ? -1.0 : ((disp_ch == 1) ? 0.0 : 1.25);
+                ior_eff = ior + d_shift * (0.045 * dispersion);
+                if (ior_eff < 1.02) ior_eff = 1.02;
+            }
+            double eta = front_face ? (1.0 / ior_eff) : ior_eff;
             double sin2_t = eta * eta * (1.0 - cos_i * cos_i);
             if (sin2_t > 1.0 || rng_f(rng) < fresnel) {
                 next_d = v3_sub(rd, v3_mul(n, 2.0 * v3_dot(rd, n)));
@@ -1136,11 +1174,12 @@ static bobc_v3 trace_ray(
             bobc_v3 fuzz = cosine_hemisphere(n, rng);
             next_d = v3_norm(v3_lerp(refl, fuzz, roughness * roughness));
             ro = v3_add(p, v3_mul(n, 2e-4));
+            bobc_v3 dtint = spec_col;
             if (irid > 0.01) {
                 bobc_v3 tf = eval_thin_film_rgb(cos_i, irid_ior, irid_nm);
-                bobc_v3 it = v3_lerp(v3(1.0, 1.0, 1.0), v3(0.3 + 0.9 * tf.x, 0.3 + 0.9 * tf.y, 0.3 + 0.9 * tf.z), irid * 0.75);
-                throughput = v3(throughput.x * it.x, throughput.y * it.y, throughput.z * it.z);
+                dtint = v3_lerp(dtint, v3(0.3 + 0.9 * tf.x, 0.3 + 0.9 * tf.y, 0.3 + 0.9 * tf.z), irid * 0.75);
             }
+            throughput = v3(throughput.x * dtint.x, throughput.y * dtint.y, throughput.z * dtint.z);
         } else {
             next_d = cosine_hemisphere(n, rng);
             ro = v3_add(p, v3_mul(n, 2e-4));

@@ -1338,6 +1338,76 @@ static void test_phase13_gpu_instancing(void) {
     bobc_ctx_destroy(ctx);
 }
 
+static void test_phase14_dispersion_specular_and_instancing_roundtrip(void) {
+    printf("Testing Phase 14: KHR_materials_dispersion, KHR_materials_specular & EXT_mesh_gpu_instancing round-trip...\n");
+    bobc_ctx_t *ctx = bobc_ctx_create(NULL, NULL);
+    assert(ctx != NULL);
+    bobc_doc_t *doc = bobc_doc_create(ctx);
+    assert(doc != NULL);
+
+    /* Single instanced dispersive crystal mesh -> tests all 3 Phase 14 features + lossless GLB round-trip! */
+    const char *src =
+        "_prism = cone(0.22, 0.22, 0.45, segs=3) | move(0, 0, 0.225)\n"
+        "  | mat(\"diamond\", color=(0.98, 0.99, 1.0), roughness=0.03, transmission=0.96, ior=2.42,"
+        "        thickness=0.20, atten_dist=0.80, atten_color=(0.92, 0.96, 1.0),"
+        "        dispersion=0.85, spec_factor=0.82, spec_color=(0.76, 0.88, 1.0))\n"
+        "prisms = _prism | gpu_instances([(0.0, 0.0, 0.0, 30.0, 1.0), (0.8, -0.4, 0.1, 75.0, 1.15), (-0.7, 0.5, 0.0, 145.0, 0.9)])\n"
+        "camera(at=(0.0, -2.4, 0.8), look=(0.0, 0.0, 0.25), fov=36)\n";
+
+    assert(bobc_doc_set_source(doc, src, strlen(src)) == BOBC_OK);
+    bobc_eval_opts_t ev = bobc_eval_opts_default();
+    assert(bobc_doc_eval(doc, &ev, NULL) == BOBC_OK);
+    const bobc_scene_t *scene = bobc_doc_scene(doc);
+    assert(scene != NULL && bobc_scene_part_count(scene) == 1);
+
+    mem_sink_t glb = {0};
+    bobc_writer_t gw = { &glb, mem_write_fn, 0, 0 };
+    bobc_export_opts_t eo = bobc_export_opts_default();
+    eo.format = BOBC_FMT_GLB;
+    eo.scene_all = true;
+    assert(bobc_scene_export(ctx, scene, &eo, &gw) == BOBC_OK);
+    uint32_t jlen = bobc_read_le32(glb.buf + 12);
+    char *jcopy = (char *)malloc((size_t)jlen + 1);
+    assert(jcopy != NULL);
+    memcpy(jcopy, glb.buf + 20, jlen);
+    jcopy[jlen] = '\0';
+    assert(strstr(jcopy, "\"KHR_materials_dispersion\"") != NULL);
+    assert(strstr(jcopy, "\"KHR_materials_specular\"") != NULL);
+    assert(strstr(jcopy, "\"EXT_mesh_gpu_instancing\"") != NULL);
+    assert(strstr(jcopy, "\"dispersion\":0.85") != NULL);
+    assert(strstr(jcopy, "\"specularFactor\":0.82") != NULL);
+    free(jcopy);
+
+    /* Lossless round-trip import of dispersion, specular, AND all 3 GPU instances! */
+    bobc_mesh_t *imp = NULL;
+    assert(bobc_import_mesh_bytes(ctx, glb.buf, glb.len, BOBC_FMT_GLB, &imp) == BOBC_OK && imp != NULL);
+    assert(fabsf(imp->mat.dispersion - 0.85f) < 0.005f);
+    assert(fabsf(imp->mat.spec_factor - 0.82f) < 0.005f);
+    assert(fabsf(imp->mat.spec_color[0] - 0.76f) < 0.015f);
+    assert(fabsf(imp->mat.spec_color[1] - 0.88f) < 0.015f);
+    assert(fabsf(imp->mat.spec_color[2] - 1.00f) < 0.015f);
+    assert(imp->instance_count == 3u && imp->instances != NULL);
+    assert(fabsf(imp->instances[1].pos[0] - 0.8f) < 0.002f);
+    assert(fabsf(imp->instances[1].pos[1] - (-0.4f)) < 0.002f);
+    assert(fabsf(imp->instances[1].pos[2] - 0.1f) < 0.002f);
+    assert(fabsf(imp->instances[1].rot_deg[2] - 75.0f) < 0.25f);
+    assert(fabsf(imp->instances[1].scale[0] - 1.15f) < 0.005f);
+    bobc_mesh_release(imp);
+    free(glb.buf);
+
+    /* Path-trace dispersive crystal prism and verify clean execution under ASan/UBSan */
+    uint8_t *rgba = (uint8_t *)calloc(64u * 64u * 4u, 1);
+    assert(rgba != NULL);
+    bobc_render_opts_t ro = bobc_render_opts_default();
+    ro.width = 64; ro.height = 64; ro.spp = 6; ro.denoise = false;
+    ro.mode = BOBC_RENDER_PATHTRACE;
+    assert(bobc_render_rgba8(ctx, scene, &ro, NULL, rgba) == BOBC_OK);
+    free(rgba);
+
+    bobc_doc_destroy(doc);
+    bobc_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_first_milestone_and_error_recovery();
     test_kernel_closed_and_glb_bounds();
@@ -1358,6 +1428,7 @@ int main(void) {
     test_phase11_vertex_ao_color0();
     test_phase12_volume_and_iridescence();
     test_phase13_gpu_instancing();
+    test_phase14_dispersion_specular_and_instancing_roundtrip();
     printf("ALL UNIT TESTS PASSED!\n");
     return 0;
 }
