@@ -34,8 +34,9 @@ void bobc_scene_destroy(bobc_scene_t *s) {
     if (s->drops) bobc_free(ctx, s->drops, s->drop_cap * sizeof(bobc_drop_spec_t));
     for (size_t i = 0; i < s->anim_track_count; ++i) {
         bobc_anim_track_t *tr = &s->anim_tracks[i];
+        uint32_t stride = tr->val_stride ? tr->val_stride : 3u;
         if (tr->times) bobc_free(ctx, tr->times, (size_t)tr->count * sizeof(float));
-        if (tr->vals) bobc_free(ctx, tr->vals, (size_t)tr->count * 3u * sizeof(double));
+        if (tr->vals) bobc_free(ctx, tr->vals, (size_t)tr->count * (size_t)stride * sizeof(double));
     }
     if (s->anim_tracks) bobc_free(ctx, s->anim_tracks, s->anim_track_cap * sizeof(bobc_anim_track_t));
     for (size_t i = 0; i < s->warning_count; ++i) {
@@ -49,11 +50,13 @@ void bobc_scene_destroy(bobc_scene_t *s) {
     bobc_free(ctx, s, sizeof(bobc_scene_t));
 }
 
-bool bobc_scene_add_anim_track(
+bool bobc_scene_add_anim_track_ex(
     bobc_scene_t *s, const char *clip, const char *target, bobc_anim_path_t path,
-    const float *times, const double *vals3, uint32_t count, bool relative)
+    const float *times, const double *vals, uint32_t count, uint32_t val_stride, bool relative)
 {
-    if (!s || !target || !target[0] || !times || !vals3 || count < 2u) return false;
+    if (!s || !target || !target[0] || !times || !vals || count < 2u || val_stride == 0u || val_stride > BOBC_MAX_MORPH_TARGETS) {
+        return false;
+    }
     if (s->anim_track_count == s->anim_track_cap) {
         size_t ncap = s->anim_track_cap ? s->anim_track_cap * 2u : 8u;
         bobc_anim_track_t *nt = (bobc_anim_track_t *)bobc_realloc(
@@ -63,28 +66,29 @@ bool bobc_scene_add_anim_track(
         s->anim_track_cap = ncap;
     }
     float *ts = (float *)bobc_alloc(s->ctx, (size_t)count * sizeof(float));
-    double *vs = (double *)bobc_alloc(s->ctx, (size_t)count * 3u * sizeof(double));
+    double *vs = (double *)bobc_alloc(s->ctx, (size_t)count * (size_t)val_stride * sizeof(double));
     if (!ts || !vs) {
         if (ts) bobc_free(s->ctx, ts, (size_t)count * sizeof(float));
-        if (vs) bobc_free(s->ctx, vs, (size_t)count * 3u * sizeof(double));
+        if (vs) bobc_free(s->ctx, vs, (size_t)count * (size_t)val_stride * sizeof(double));
         return false;
     }
     memcpy(ts, times, (size_t)count * sizeof(float));
-    memcpy(vs, vals3, (size_t)count * 3u * sizeof(double));
+    memcpy(vs, vals, (size_t)count * (size_t)val_stride * sizeof(double));
     /* Sort keyframes by time and enforce strict monotonicity for glTF 2.0 spec compliance */
+    double kv[BOBC_MAX_MORPH_TARGETS];
     for (uint32_t i = 1u; i < count; ++i) {
         float kt = ts[i];
-        double kv[3] = { vs[i*3u+0], vs[i*3u+1], vs[i*3u+2] };
+        for (uint32_t c = 0u; c < val_stride; ++c) kv[c] = vs[(size_t)i * val_stride + c];
         uint32_t j = i;
         while (j > 0u && ts[j - 1u] > kt) {
             ts[j] = ts[j - 1u];
-            vs[j*3u+0] = vs[(j-1u)*3u+0];
-            vs[j*3u+1] = vs[(j-1u)*3u+1];
-            vs[j*3u+2] = vs[(j-1u)*3u+2];
+            for (uint32_t c = 0u; c < val_stride; ++c) {
+                vs[(size_t)j * val_stride + c] = vs[(size_t)(j - 1u) * val_stride + c];
+            }
             j--;
         }
         ts[j] = kt;
-        vs[j*3u+0] = kv[0]; vs[j*3u+1] = kv[1]; vs[j*3u+2] = kv[2];
+        for (uint32_t c = 0u; c < val_stride; ++c) vs[(size_t)j * val_stride + c] = kv[c];
     }
     for (uint32_t i = 1u; i < count; ++i) {
         if (ts[i] <= ts[i - 1u]) ts[i] = ts[i - 1u] + 1e-4f;
@@ -97,8 +101,16 @@ bool bobc_scene_add_anim_track(
     tr->times = ts;
     tr->vals = vs;
     tr->count = count;
+    tr->val_stride = val_stride;
     tr->relative = relative;
     return true;
+}
+
+bool bobc_scene_add_anim_track(
+    bobc_scene_t *s, const char *clip, const char *target, bobc_anim_path_t path,
+    const float *times, const double *vals3, uint32_t count, bool relative)
+{
+    return bobc_scene_add_anim_track_ex(s, clip, target, path, times, vals3, count, 3u, relative);
 }
 
 bool bobc_scene_add_drop(bobc_scene_t *s, const bobc_drop_spec_t *spec) {

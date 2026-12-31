@@ -1408,6 +1408,84 @@ static void test_phase14_dispersion_specular_and_instancing_roundtrip(void) {
     bobc_ctx_destroy(ctx);
 }
 
+static void test_phase15_morph_targets(void) {
+    printf("Testing Phase 15: glTF 2.0 Morph Targets, weights animation & QEM LOD preservation...\n");
+    bobc_ctx_t *ctx = bobc_ctx_create(NULL, NULL);
+    assert(ctx != NULL);
+    bobc_doc_t *doc = bobc_doc_create(ctx);
+    assert(doc != NULL);
+
+    const char *src =
+        "_base = revolve([(0.34, 0.0), (0.30, 0.25), (0.24, 0.55), (0.21, 0.55), (0.27, 0.25), (0.31, 0.0)], segs=24)\n"
+        "_open = revolve([(0.34, 0.0), (0.33, 0.25), (0.32, 0.55), (0.29, 0.55), (0.30, 0.25), (0.31, 0.0)], segs=24)\n"
+        "_vec  = _base | deform(\"bend\", axis=\"z\", angle=14)\n"
+        "nozzle = _base | morph_target(_open, name=\"afterburner_open\", weight=0.25)\n"
+        "  | morph_target(_vec, name=\"thrust_vector_up\", weight=0.0)\n"
+        "  | rot(0, 90, 0) | move(0.0, 0.0, 0.40) | smooth(40)\n"
+        "  | mat(\"titanium\", color=(0.56, 0.58, 0.62), metallic=0.92, roughness=0.28)\n"
+        "anim_track(\"nozzle\", clip=\"spool\", weights=[(0.0, [0.0, 0.0]), (1.0, [1.0, 0.0]), (2.0, [0.5, 0.8]), (3.0, [0.0, 0.0])])\n"
+        "camera(at=(0.9, -1.3, 0.7), look=(0.25, 0.0, 0.40), fov=36)\n";
+
+    assert(bobc_doc_set_source(doc, src, strlen(src)) == BOBC_OK);
+    bobc_eval_opts_t ev = bobc_eval_opts_default();
+    assert(bobc_doc_eval(doc, &ev, NULL) == BOBC_OK);
+    const bobc_scene_t *scene = bobc_doc_scene(doc);
+    assert(scene != NULL && bobc_scene_part_count(scene) == 1);
+    const bobc_mesh_t *nm = scene->parts[0].mesh;
+    assert(nm != NULL && nm->morph_count == 2u && nm->morphs != NULL);
+    assert(strcmp(nm->morphs[0].name, "afterburner_open") == 0);
+    assert(strcmp(nm->morphs[1].name, "thrust_vector_up") == 0);
+    assert(fabsf(nm->morphs[0].default_weight - 0.25f) < 1e-4f);
+
+    /* Export GLB and verify glTF 2.0 morph target JSON + weights animation channel */
+    mem_sink_t glb = {0};
+    bobc_writer_t gw = { &glb, mem_write_fn, 0, 0 };
+    bobc_export_opts_t eo = bobc_export_opts_default();
+    eo.format = BOBC_FMT_GLB;
+    eo.scene_all = true;
+    assert(bobc_scene_export(ctx, scene, &eo, &gw) == BOBC_OK);
+    uint32_t jlen = bobc_read_le32(glb.buf + 12);
+    char *jcopy = (char *)malloc((size_t)jlen + 1);
+    assert(jcopy != NULL);
+    memcpy(jcopy, glb.buf + 20, jlen);
+    jcopy[jlen] = '\0';
+    assert(strstr(jcopy, "\"targets\":[{\"POSITION\":") != NULL);
+    assert(strstr(jcopy, "\"weights\":[0.25,0]") != NULL);
+    assert(strstr(jcopy, "\"targetNames\":[\"afterburner_open\",\"thrust_vector_up\"]") != NULL);
+    assert(strstr(jcopy, "\"path\":\"weights\"") != NULL);
+    /* 4 keyframes * 2 morph targets = 8 SCALAR weights */
+    assert(strstr(jcopy, "\"count\":8,\"type\":\"SCALAR\"") != NULL);
+    free(jcopy);
+    free(glb.buf);
+
+    /* Verify QEM LOD decimation preserves both morph targets with non-zero deltas */
+    bobc_mesh_t *lod = bobc_op_decimate(ctx, nm, 0.55, 0u);
+    assert(lod != NULL && lod->tri_count < nm->tri_count && lod->morph_count == 2u && lod->morphs != NULL);
+    assert(strcmp(lod->morphs[0].name, "afterburner_open") == 0);
+    assert(strcmp(lod->morphs[1].name, "thrust_vector_up") == 0);
+    double max_d = 0.0;
+    for (uint32_t v = 0; v < lod->vert_count; ++v) {
+        double d = fabs((double)lod->morphs[0].dx[v]) + fabs((double)lod->morphs[0].dy[v]) + fabs((double)lod->morphs[0].dz[v]);
+        if (d > max_d) max_d = d;
+    }
+    assert(max_d > 0.01);
+    bobc_mesh_release(lod);
+
+    /* Render Draft + Path-Trace with active morph default weight under ASan/UBSan */
+    uint8_t *rgba = (uint8_t *)calloc(64u * 64u * 4u, 1);
+    assert(rgba != NULL);
+    bobc_render_opts_t ro = bobc_render_opts_default();
+    ro.width = 64; ro.height = 64; ro.spp = 4; ro.denoise = false;
+    ro.mode = BOBC_RENDER_DRAFT;
+    assert(bobc_render_rgba8(ctx, scene, &ro, NULL, rgba) == BOBC_OK);
+    ro.mode = BOBC_RENDER_PATHTRACE;
+    assert(bobc_render_rgba8(ctx, scene, &ro, NULL, rgba) == BOBC_OK);
+    free(rgba);
+
+    bobc_doc_destroy(doc);
+    bobc_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_first_milestone_and_error_recovery();
     test_kernel_closed_and_glb_bounds();
@@ -1429,6 +1507,7 @@ int main(void) {
     test_phase12_volume_and_iridescence();
     test_phase13_gpu_instancing();
     test_phase14_dispersion_specular_and_instancing_roundtrip();
+    test_phase15_morph_targets();
     printf("ALL UNIT TESTS PASSED!\n");
     return 0;
 }

@@ -237,6 +237,14 @@ void bobc_mesh_release(bobc_mesh_t *m) {
     if (m->bone_weight) bobc_free(ctx, m->bone_weight, (size_t)m->vert_count * 4u * sizeof(float));
     if (m->bound_rig) bobc_free(ctx, m->bound_rig, sizeof(bobc_rig_t));
     if (m->instances) bobc_free(ctx, m->instances, (size_t)m->instance_count * sizeof(bobc_instance_t));
+    if (m->morphs) {
+        for (uint32_t k = 0; k < m->morph_count; ++k) {
+            if (m->morphs[k].dx) bobc_free(ctx, m->morphs[k].dx, (size_t)m->vert_cap * sizeof(float));
+            if (m->morphs[k].dy) bobc_free(ctx, m->morphs[k].dy, (size_t)m->vert_cap * sizeof(float));
+            if (m->morphs[k].dz) bobc_free(ctx, m->morphs[k].dz, (size_t)m->vert_cap * sizeof(float));
+        }
+        bobc_free(ctx, m->morphs, (size_t)m->morph_count * sizeof(bobc_morph_target_t));
+    }
     bobc_free(ctx, m, sizeof(bobc_mesh_t));
 }
 
@@ -310,6 +318,25 @@ bobc_mesh_t *bobc_mesh_clone(const bobc_mesh_t *m) {
         if (c->instances) {
             memcpy(c->instances, m->instances, (size_t)m->instance_count * sizeof(bobc_instance_t));
             c->instance_count = m->instance_count;
+        }
+    }
+    if (m->morph_count > 0u && m->morphs && c->vert_cap > 0u) {
+        c->morphs = (bobc_morph_target_t *)bobc_calloc(c->ctx, m->morph_count, sizeof(bobc_morph_target_t));
+        if (c->morphs) {
+            c->morph_count = m->morph_count;
+            for (uint32_t k = 0; k < m->morph_count; ++k) {
+                memcpy(c->morphs[k].name, m->morphs[k].name, sizeof(c->morphs[k].name));
+                c->morphs[k].default_weight = m->morphs[k].default_weight;
+                c->morphs[k].dx = (float *)bobc_calloc(c->ctx, c->vert_cap, sizeof(float));
+                c->morphs[k].dy = (float *)bobc_calloc(c->ctx, c->vert_cap, sizeof(float));
+                c->morphs[k].dz = (float *)bobc_calloc(c->ctx, c->vert_cap, sizeof(float));
+                if (c->morphs[k].dx && c->morphs[k].dy && c->morphs[k].dz && m->vert_count > 0u &&
+                    m->morphs[k].dx && m->morphs[k].dy && m->morphs[k].dz) {
+                    memcpy(c->morphs[k].dx, m->morphs[k].dx, (size_t)m->vert_count * sizeof(float));
+                    memcpy(c->morphs[k].dy, m->morphs[k].dy, (size_t)m->vert_count * sizeof(float));
+                    memcpy(c->morphs[k].dz, m->morphs[k].dz, (size_t)m->vert_count * sizeof(float));
+                }
+            }
         }
     }
     c->mat = m->mat;
@@ -397,6 +424,31 @@ bool bobc_mesh_reserve_verts(bobc_mesh_t *m, uint32_t need) {
         bobc_free(m->ctx, m->vc_b, old_f);
         m->vc_r = ncr; m->vc_g = ncg; m->vc_b = ncb;
     }
+    if (m->morph_count > 0u && m->morphs) {
+        for (uint32_t k = 0; k < m->morph_count; ++k) {
+            float *ndx = (float *)bobc_calloc(m->ctx, ncap, sizeof(float));
+            float *ndy = ndx ? (float *)bobc_calloc(m->ctx, ncap, sizeof(float)) : NULL;
+            float *ndz = ndy ? (float *)bobc_calloc(m->ctx, ncap, sizeof(float)) : NULL;
+            if (ndx && ndy && ndz) {
+                if (m->vert_count > 0u && m->morphs[k].dx && m->morphs[k].dy && m->morphs[k].dz) {
+                    size_t cp_f = (size_t)m->vert_count * sizeof(float);
+                    memcpy(ndx, m->morphs[k].dx, cp_f);
+                    memcpy(ndy, m->morphs[k].dy, cp_f);
+                    memcpy(ndz, m->morphs[k].dz, cp_f);
+                }
+                if (m->morphs[k].dx) bobc_free(m->ctx, m->morphs[k].dx, old_f);
+                if (m->morphs[k].dy) bobc_free(m->ctx, m->morphs[k].dy, old_f);
+                if (m->morphs[k].dz) bobc_free(m->ctx, m->morphs[k].dz, old_f);
+                m->morphs[k].dx = ndx;
+                m->morphs[k].dy = ndy;
+                m->morphs[k].dz = ndz;
+            } else {
+                if (ndx) bobc_free(m->ctx, ndx, new_f);
+                if (ndy) bobc_free(m->ctx, ndy, new_f);
+                if (ndz) bobc_free(m->ctx, ndz, new_f);
+            }
+        }
+    }
     m->vx = nx; m->vy = ny; m->vz = nz;
     m->vert_cap = ncap;
     return true;
@@ -451,6 +503,13 @@ uint32_t bobc_mesh_add_vert(bobc_mesh_t *m, double x, double y, double z) {
     m->vz[idx] = z;
     if (m->uv_u && m->uv_v) { m->uv_u[idx] = 0.0f; m->uv_v[idx] = 0.0f; }
     if (m->vc_r && m->vc_g && m->vc_b) { m->vc_r[idx] = 1.0f; m->vc_g[idx] = 1.0f; m->vc_b[idx] = 1.0f; }
+    if (m->morph_count > 0u && m->morphs) {
+        for (uint32_t k = 0; k < m->morph_count; ++k) {
+            if (m->morphs[k].dx) m->morphs[k].dx[idx] = 0.0f;
+            if (m->morphs[k].dy) m->morphs[k].dy[idx] = 0.0f;
+            if (m->morphs[k].dz) m->morphs[k].dz[idx] = 0.0f;
+        }
+    }
     m->bbox_valid = false;
     m->content_hash = 0;
     return idx;
@@ -506,6 +565,18 @@ void bobc_mesh_rehash(bobc_mesh_t *m) {
         h = bobc_hash_mix64(h, m->instance_count);
         h = bobc_hash_mix64(h, bobc_fnv1a64(m->instances, (size_t)m->instance_count * sizeof(bobc_instance_t)));
     }
+    if (m->morph_count > 0u && m->morphs) {
+        h = bobc_hash_mix64(h, m->morph_count);
+        for (uint32_t k = 0; k < m->morph_count; ++k) {
+            h = bobc_hash_mix64(h, bobc_fnv1a64(m->morphs[k].name, strlen(m->morphs[k].name)));
+            h = bobc_hash_mix64(h, bobc_fnv1a64(&m->morphs[k].default_weight, sizeof(float)));
+            if (m->vert_count > 0u && m->morphs[k].dx && m->morphs[k].dy && m->morphs[k].dz) {
+                h = bobc_hash_mix64(h, bobc_fnv1a64(m->morphs[k].dx, (size_t)m->vert_count * sizeof(float)));
+                h = bobc_hash_mix64(h, bobc_fnv1a64(m->morphs[k].dy, (size_t)m->vert_count * sizeof(float)));
+                h = bobc_hash_mix64(h, bobc_fnv1a64(m->morphs[k].dz, (size_t)m->vert_count * sizeof(float)));
+            }
+        }
+    }
     m->content_hash = h ? h : 1ULL;
 }
 
@@ -524,6 +595,19 @@ void bobc_mesh_transform(bobc_mesh_t *m, const double mat[12]) {
     bobc_simd_transform_verts(
         m->ctx ? m->ctx->simd_tier : BOBC_SIMD_SCALAR,
         m->vx, m->vy, m->vz, m->vert_count, mat);
+    if (m->morph_count > 0u && m->morphs) {
+        for (uint32_t k = 0; k < m->morph_count; ++k) {
+            if (!m->morphs[k].dx || !m->morphs[k].dy || !m->morphs[k].dz) continue;
+            for (uint32_t v = 0; v < m->vert_count; ++v) {
+                double dx = (double)m->morphs[k].dx[v];
+                double dy = (double)m->morphs[k].dy[v];
+                double dz = (double)m->morphs[k].dz[v];
+                m->morphs[k].dx[v] = (float)(mat[0] * dx + mat[1] * dy + mat[2]  * dz);
+                m->morphs[k].dy[v] = (float)(mat[4] * dx + mat[5] * dy + mat[6]  * dz);
+                m->morphs[k].dz[v] = (float)(mat[8] * dx + mat[9] * dy + mat[10] * dz);
+            }
+        }
+    }
     double det = mat[0] * (mat[5] * mat[10] - mat[6] * mat[9])
                - mat[1] * (mat[4] * mat[10] - mat[6] * mat[8])
                + mat[2] * (mat[4] * mat[9]  - mat[5] * mat[8]);
@@ -614,6 +698,15 @@ void bobc_mesh_weld(bobc_mesh_t *m, double tol) {
             if (m->uv_u && m->uv_v) { m->uv_u[nid] = m->uv_u[i]; m->uv_v[nid] = m->uv_v[i]; }
             if (m->vc_r && m->vc_g && m->vc_b) {
                 m->vc_r[nid] = m->vc_r[i]; m->vc_g[nid] = m->vc_g[i]; m->vc_b[nid] = m->vc_b[i];
+            }
+            if (m->morph_count > 0u && m->morphs) {
+                for (uint32_t k = 0; k < m->morph_count; ++k) {
+                    if (m->morphs[k].dx && m->morphs[k].dy && m->morphs[k].dz) {
+                        m->morphs[k].dx[nid] = m->morphs[k].dx[i];
+                        m->morphs[k].dy[nid] = m->morphs[k].dy[i];
+                        m->morphs[k].dz[nid] = m->morphs[k].dz[i];
+                    }
+                }
             }
             remap[i] = nid;
             uint32_t slot = (uint32_t)(hash_i64_3(gx, gy, gz) & mask);

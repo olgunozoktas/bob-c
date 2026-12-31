@@ -287,6 +287,17 @@ typedef struct bobc_instance {
     float scale[3];   /* Z-up non-uniform scale */
 } bobc_instance_t;
 
+#define BOBC_MAX_MORPH_TARGETS 16u
+
+/* glTF 2.0 Morph Target / Blend Shape (deltas in Bob-C Z-up coords, arrays length vert_cap) */
+typedef struct bobc_morph_target {
+    char name[48];
+    float *dx;
+    float *dy;
+    float *dz;
+    float default_weight;
+} bobc_morph_target_t;
+
 /* Reference-counted SoA Mesh */
 struct bobc_mesh {
     bobc_ctx_t *ctx;
@@ -322,6 +333,10 @@ struct bobc_mesh {
     /* Optional GPU instancing array (EXT_mesh_gpu_instancing) */
     bobc_instance_t *instances;
     uint32_t instance_count;
+
+    /* Optional glTF 2.0 Morph Targets / Blend Shapes (deltas in Bob-C Z-up coords, length vert_cap) */
+    struct bobc_morph_target *morphs;
+    uint32_t morph_count;
 
     /* Cached bounding box & invariants */
     double bbox_min[3];
@@ -580,7 +595,8 @@ typedef struct bobc_drop_spec {
 typedef enum {
     BOBC_ANIM_PATH_TRANSLATION = 0,
     BOBC_ANIM_PATH_ROTATION    = 1,
-    BOBC_ANIM_PATH_SCALE       = 2
+    BOBC_ANIM_PATH_SCALE       = 2,
+    BOBC_ANIM_PATH_WEIGHTS     = 3
 } bobc_anim_path_t;
 
 typedef struct bobc_anim_track {
@@ -588,8 +604,9 @@ typedef struct bobc_anim_track {
     char target[128];
     bobc_anim_path_t path;
     float *times;
-    double *vals;    /* count * 3 doubles in Bob-C Z-up coords / deg / scale */
+    double *vals;      /* count * val_stride doubles (3 for TRS, n_weights for WEIGHTS) */
     uint32_t count;
+    uint32_t val_stride;
     bool relative;
 } bobc_anim_track_t;
 
@@ -644,6 +661,9 @@ bool bobc_scene_add_drop(bobc_scene_t *s, const bobc_drop_spec_t *spec);
 bool bobc_scene_add_anim_track(
     bobc_scene_t *s, const char *clip, const char *target, bobc_anim_path_t path,
     const float *times, const double *vals3, uint32_t count, bool relative);
+bool bobc_scene_add_anim_track_ex(
+    bobc_scene_t *s, const char *clip, const char *target, bobc_anim_path_t path,
+    const float *times, const double *vals, uint32_t count, uint32_t val_stride, bool relative);
 void bobc_scene_solve_physics(bobc_scene_t *s, double sim_t, bool settle_still);
 bool bobc_scene_autofix(
     bobc_ctx_t *ctx, bobc_scene_t *s, double ground_tol,

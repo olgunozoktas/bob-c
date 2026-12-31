@@ -307,7 +307,8 @@ static int export_lod_chain(bobc_ctx_t *ctx, const bobc_scene_t *scene, const bo
             }
             for (size_t ai = 0; ai < scene->anim_track_count; ++ai) {
                 const bobc_anim_track_t *tr = &scene->anim_tracks[ai];
-                bobc_scene_add_anim_track(lsc, tr->clip, tr->target, tr->path, tr->times, tr->vals, tr->count, tr->relative);
+                bobc_scene_add_anim_track_ex(lsc, tr->clip, tr->target, tr->path, tr->times, tr->vals, tr->count,
+                                             tr->val_stride ? tr->val_stride : 3u, tr->relative);
             }
             uint64_t orig_tris = 0, out_tris = 0;
             size_t fallback_parts = 0, written_parts = 0;

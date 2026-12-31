@@ -98,9 +98,52 @@ bobc_mesh_t *bobc_op_join(bobc_ctx_t *ctx, bobc_mesh_t *const *meshes, uint32_t 
         if (out->vc_r && out->vc_g && out->vc_b) out->has_vcol = true;
     }
 
+    /* Collect unique morph target names across all joined meshes (preserves morphs across split+decimate+join) */
+    char mnames[BOBC_MAX_MORPH_TARGETS][48];
+    float mweights[BOBC_MAX_MORPH_TARGETS];
+    uint32_t mcount = 0u;
+    for (uint32_t i = 0; i < count; ++i) {
+        const bobc_mesh_t *m = meshes[i];
+        if (!m || m->morph_count == 0u || !m->morphs) continue;
+        for (uint32_t k = 0; k < m->morph_count && mcount < BOBC_MAX_MORPH_TARGETS; ++k) {
+            bool exists = false;
+            for (uint32_t j = 0; j < mcount; ++j) {
+                if (strcmp(mnames[j], m->morphs[k].name) == 0) { exists = true; break; }
+            }
+            if (!exists) {
+                memcpy(mnames[mcount], m->morphs[k].name, 48);
+                mweights[mcount] = m->morphs[k].default_weight;
+                mcount++;
+            }
+        }
+    }
+    if (mcount > 0u && out->vert_cap > 0u) {
+        out->morphs = (bobc_morph_target_t *)bobc_calloc(ctx, mcount, sizeof(bobc_morph_target_t));
+        if (out->morphs) {
+            out->morph_count = mcount;
+            for (uint32_t k = 0; k < mcount; ++k) {
+                memcpy(out->morphs[k].name, mnames[k], 48);
+                out->morphs[k].default_weight = mweights[k];
+                out->morphs[k].dx = (float *)bobc_calloc(ctx, out->vert_cap, sizeof(float));
+                out->morphs[k].dy = (float *)bobc_calloc(ctx, out->vert_cap, sizeof(float));
+                out->morphs[k].dz = (float *)bobc_calloc(ctx, out->vert_cap, sizeof(float));
+            }
+        }
+    }
+
     for (uint32_t i = 0; i < count; ++i) {
         const bobc_mesh_t *m = meshes[i];
         if (!m || m->vert_count == 0) continue;
+        int32_t m_map[BOBC_MAX_MORPH_TARGETS];
+        for (uint32_t k = 0; k < out->morph_count; ++k) {
+            m_map[k] = -1;
+            for (uint32_t j = 0; j < m->morph_count; ++j) {
+                if (m->morphs && strcmp(out->morphs[k].name, m->morphs[j].name) == 0) {
+                    m_map[k] = (int32_t)j;
+                    break;
+                }
+            }
+        }
         uint32_t vbase = out->vert_count;
         for (uint32_t v = 0; v < m->vert_count; ++v) {
             uint32_t nv = bobc_mesh_add_vert(out, m->vx[v], m->vy[v], m->vz[v]);
@@ -116,6 +159,16 @@ bobc_mesh_t *bobc_op_join(bobc_ctx_t *ctx, bobc_mesh_t *const *meshes, uint32_t 
                     out->vc_b[nv] = m->vc_b[v];
                 } else {
                     out->vc_r[nv] = 1.0f; out->vc_g[nv] = 1.0f; out->vc_b[nv] = 1.0f;
+                }
+            }
+            for (uint32_t k = 0; k < out->morph_count; ++k) {
+                if (m_map[k] >= 0 && out->morphs[k].dx && out->morphs[k].dy && out->morphs[k].dz) {
+                    uint32_t j = (uint32_t)m_map[k];
+                    if (m->morphs[j].dx && m->morphs[j].dy && m->morphs[j].dz) {
+                        out->morphs[k].dx[nv] = m->morphs[j].dx[v];
+                        out->morphs[k].dy[nv] = m->morphs[j].dy[v];
+                        out->morphs[k].dz[nv] = m->morphs[j].dz[v];
+                    }
                 }
             }
         }
@@ -1656,7 +1709,9 @@ static bobc_mesh_t *decimate_qem_component(bobc_ctx_t *ctx, const bobc_mesh_t *c
         if (flip) continue;
 
         /* Commit edge collapse: v -> u at optimal position e.pos */
-        if ((work->has_uvs && work->uv_u && work->uv_v) || (work->has_vcol && work->vc_r && work->vc_g && work->vc_b)) {
+        if ((work->has_uvs && work->uv_u && work->uv_v) ||
+            (work->has_vcol && work->vc_r && work->vc_g && work->vc_b) ||
+            (work->morph_count > 0u && work->morphs)) {
             bobc_v3 pu0 = v3(work->vx[u], work->vy[u], work->vz[u]);
             bobc_v3 pv0 = v3(work->vx[v], work->vy[v], work->vz[v]);
             bobc_v3 d = v3_sub(pv0, pu0);
@@ -1670,6 +1725,15 @@ static bobc_mesh_t *decimate_qem_component(bobc_ctx_t *ctx, const bobc_mesh_t *c
                 work->vc_r[u] = (float)((1.0 - alpha) * (double)work->vc_r[u] + alpha * (double)work->vc_r[v]);
                 work->vc_g[u] = (float)((1.0 - alpha) * (double)work->vc_g[u] + alpha * (double)work->vc_g[v]);
                 work->vc_b[u] = (float)((1.0 - alpha) * (double)work->vc_b[u] + alpha * (double)work->vc_b[v]);
+            }
+            if (work->morph_count > 0u && work->morphs) {
+                for (uint32_t mk = 0; mk < work->morph_count; ++mk) {
+                    if (work->morphs[mk].dx && work->morphs[mk].dy && work->morphs[mk].dz) {
+                        work->morphs[mk].dx[u] = (float)((1.0 - alpha) * (double)work->morphs[mk].dx[u] + alpha * (double)work->morphs[mk].dx[v]);
+                        work->morphs[mk].dy[u] = (float)((1.0 - alpha) * (double)work->morphs[mk].dy[u] + alpha * (double)work->morphs[mk].dy[v]);
+                        work->morphs[mk].dz[u] = (float)((1.0 - alpha) * (double)work->morphs[mk].dz[u] + alpha * (double)work->morphs[mk].dz[v]);
+                    }
+                }
             }
         }
         work->vx[u] = e.pos.x;
@@ -1767,6 +1831,22 @@ static bobc_mesh_t *decimate_qem_component(bobc_ctx_t *ctx, const bobc_mesh_t *c
             if (out->vc_r && out->vc_g && out->vc_b) out->has_vcol = true;
             else copy_vc = false;
         }
+        bool copy_morph = (work->morph_count > 0u && work->morphs != NULL);
+        if (copy_morph) {
+            out->morphs = (bobc_morph_target_t *)bobc_calloc(ctx, work->morph_count, sizeof(bobc_morph_target_t));
+            if (out->morphs) {
+                out->morph_count = work->morph_count;
+                for (uint32_t mk = 0; mk < work->morph_count; ++mk) {
+                    memcpy(out->morphs[mk].name, work->morphs[mk].name, 48);
+                    out->morphs[mk].default_weight = work->morphs[mk].default_weight;
+                    out->morphs[mk].dx = (float *)bobc_calloc(ctx, out->vert_cap, sizeof(float));
+                    out->morphs[mk].dy = (float *)bobc_calloc(ctx, out->vert_cap, sizeof(float));
+                    out->morphs[mk].dz = (float *)bobc_calloc(ctx, out->vert_cap, sizeof(float));
+                }
+            } else {
+                copy_morph = false;
+            }
+        }
 
         for (uint32_t v = 0; v < vc; ++v) vmap[v] = UINT32_MAX;
         for (uint32_t t = 0; t < tc; ++t) {
@@ -1786,6 +1866,16 @@ static bobc_mesh_t *decimate_qem_component(bobc_ctx_t *ctx, const bobc_mesh_t *c
                         out->vc_r[vmap[ov]] = work->vc_r[ov];
                         out->vc_g[vmap[ov]] = work->vc_g[ov];
                         out->vc_b[vmap[ov]] = work->vc_b[ov];
+                    }
+                    if (copy_morph && vmap[ov] < out->vert_cap) {
+                        for (uint32_t mk = 0; mk < out->morph_count; ++mk) {
+                            if (out->morphs[mk].dx && out->morphs[mk].dy && out->morphs[mk].dz &&
+                                work->morphs[mk].dx && work->morphs[mk].dy && work->morphs[mk].dz) {
+                                out->morphs[mk].dx[vmap[ov]] = work->morphs[mk].dx[ov];
+                                out->morphs[mk].dy[vmap[ov]] = work->morphs[mk].dy[ov];
+                                out->morphs[mk].dz[vmap[ov]] = work->morphs[mk].dz[ov];
+                            }
+                        }
                     }
                 }
                 nv_ids[k] = vmap[ov];
@@ -2668,6 +2758,7 @@ bool bobc_op_split_components(bobc_ctx_t *ctx, const bobc_mesh_t *m, bobc_mesh_t
     for (uint32_t i = 0; i < vc; ++i) vmap[i] = UINT32_MAX;
     bool copy_uv = (m->has_uvs && m->uv_u && m->uv_v);
     bool copy_vc = (m->has_vcol && m->vc_r && m->vc_g && m->vc_b);
+    bool copy_morph = (m->morph_count > 0u && m->morphs != NULL);
     for (uint32_t c = 0; c < ncomp; ++c) {
         parts[c] = bobc_mesh_new(ctx, 32, 32);
         if (parts[c]) {
@@ -2684,6 +2775,19 @@ bool bobc_op_split_components(bobc_ctx_t *ctx, const bobc_mesh_t *m, bobc_mesh_t
                 parts[c]->vc_g = (float *)bobc_alloc(ctx, (size_t)parts[c]->vert_cap * sizeof(float));
                 parts[c]->vc_b = (float *)bobc_alloc(ctx, (size_t)parts[c]->vert_cap * sizeof(float));
                 if (parts[c]->vc_r && parts[c]->vc_g && parts[c]->vc_b) parts[c]->has_vcol = true;
+            }
+            if (copy_morph) {
+                parts[c]->morphs = (bobc_morph_target_t *)bobc_calloc(ctx, m->morph_count, sizeof(bobc_morph_target_t));
+                if (parts[c]->morphs) {
+                    parts[c]->morph_count = m->morph_count;
+                    for (uint32_t mk = 0; mk < m->morph_count; ++mk) {
+                        memcpy(parts[c]->morphs[mk].name, m->morphs[mk].name, 48);
+                        parts[c]->morphs[mk].default_weight = m->morphs[mk].default_weight;
+                        parts[c]->morphs[mk].dx = (float *)bobc_calloc(ctx, parts[c]->vert_cap, sizeof(float));
+                        parts[c]->morphs[mk].dy = (float *)bobc_calloc(ctx, parts[c]->vert_cap, sizeof(float));
+                        parts[c]->morphs[mk].dz = (float *)bobc_calloc(ctx, parts[c]->vert_cap, sizeof(float));
+                    }
+                }
             }
         }
     }
@@ -2705,6 +2809,16 @@ bool bobc_op_split_components(bobc_ctx_t *ctx, const bobc_mesh_t *m, bobc_mesh_t
                         parts[comp]->vc_r[vmap[ov]] = m->vc_r[ov];
                         parts[comp]->vc_g[vmap[ov]] = m->vc_g[ov];
                         parts[comp]->vc_b[vmap[ov]] = m->vc_b[ov];
+                    }
+                    if (copy_morph && parts[comp]->morphs) {
+                        for (uint32_t mk = 0; mk < parts[comp]->morph_count; ++mk) {
+                            if (parts[comp]->morphs[mk].dx && parts[comp]->morphs[mk].dy && parts[comp]->morphs[mk].dz &&
+                                m->morphs[mk].dx && m->morphs[mk].dy && m->morphs[mk].dz) {
+                                parts[comp]->morphs[mk].dx[vmap[ov]] = m->morphs[mk].dx[ov];
+                                parts[comp]->morphs[mk].dy[vmap[ov]] = m->morphs[mk].dy[ov];
+                                parts[comp]->morphs[mk].dz[vmap[ov]] = m->morphs[mk].dz[ov];
+                            }
+                        }
                     }
                 }
             }

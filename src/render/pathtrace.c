@@ -171,6 +171,29 @@ static bool pt_accel_build(pt_accel_t *a, bobc_ctx_t *ctx, const bobc_scene_t *s
     for (size_t pi = 0; pi < scene->part_count; ++pi) {
         const bobc_mesh_t *m = scene->parts[pi].mesh;
         if (!m || m->mat.color[3] <= 0.001f) continue;
+        bobc_mesh_t *morph_tmp = NULL;
+        if (m->morph_count > 0u && m->morphs) {
+            bool active_morph = false;
+            for (uint32_t mk = 0; mk < m->morph_count; ++mk) {
+                if (fabs((double)m->morphs[mk].default_weight) > 1e-6) { active_morph = true; break; }
+            }
+            if (active_morph) {
+                morph_tmp = bobc_mesh_clone(m);
+                if (morph_tmp) {
+                    for (uint32_t mk = 0; mk < morph_tmp->morph_count; ++mk) {
+                        double w = (double)morph_tmp->morphs[mk].default_weight;
+                        if (fabs(w) <= 1e-6 || !morph_tmp->morphs[mk].dx || !morph_tmp->morphs[mk].dy || !morph_tmp->morphs[mk].dz) continue;
+                        for (uint32_t v = 0; v < morph_tmp->vert_count; ++v) {
+                            morph_tmp->vx[v] += w * (double)morph_tmp->morphs[mk].dx[v];
+                            morph_tmp->vy[v] += w * (double)morph_tmp->morphs[mk].dy[v];
+                            morph_tmp->vz[v] += w * (double)morph_tmp->morphs[mk].dz[v];
+                        }
+                    }
+                    morph_tmp->bbox_valid = false;
+                    m = morph_tmp;
+                }
+            }
+        }
         bobc_v3 *cnorm = bobc_mesh_compute_corner_normals(ctx, m, false);
         bool instanced = (m->instance_count > 0u && m->instances != NULL);
         uint32_t inst_n = instanced ? m->instance_count : 1u;
@@ -259,6 +282,7 @@ static bool pt_accel_build(pt_accel_t *a, bobc_ctx_t *ctx, const bobc_scene_t *s
             }
         }
         if (cnorm) bobc_free(ctx, cnorm, (size_t)m->tri_count * 3u * sizeof(bobc_v3));
+        if (morph_tmp) bobc_mesh_release(morph_tmp);
     }
     pt_bvh_build(a, 0, total);
 

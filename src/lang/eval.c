@@ -906,6 +906,52 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
             if (ts) bobc_free(ev->ctx, ts, (size_t)kc * sizeof(float));
             if (vs) bobc_free(ev->ctx, vs, (size_t)kc * 3u * sizeof(double));
         }
+        /* Optional glTF 2.0 morph target weights channel: weights=[(t0, w0_or_list), ...] */
+        const val_t *wlst = arg_kw(&eff, "weights", "morph_weights");
+        if (wlst && wlst->kind == VAL_LIST && wlst->u.list.count >= 2u) {
+            uint32_t kc = (uint32_t)wlst->u.list.count;
+            uint32_t stride = 1u;
+            for (uint32_t k = 0; k < kc; ++k) {
+                const val_t *item = &wlst->u.list.items[k];
+                if (item->kind != VAL_LIST || item->u.list.count < 2u) continue;
+                if (item->u.list.count == 2u && item->u.list.items[1].kind == VAL_LIST) {
+                    uint32_t n = (uint32_t)item->u.list.items[1].u.list.count;
+                    if (n > stride) stride = n;
+                } else if (item->u.list.count > 2u) {
+                    uint32_t n = (uint32_t)(item->u.list.count - 1u);
+                    if (n > stride) stride = n;
+                }
+            }
+            if (stride > BOBC_MAX_MORPH_TARGETS) stride = BOBC_MAX_MORPH_TARGETS;
+            float *ts = (float *)bobc_alloc(ev->ctx, (size_t)kc * sizeof(float));
+            double *vs = (double *)bobc_calloc(ev->ctx, (size_t)kc * (size_t)stride, sizeof(double));
+            if (ts && vs) {
+                uint32_t valid_n = 0u;
+                for (uint32_t k = 0; k < kc; ++k) {
+                    const val_t *item = &wlst->u.list.items[k];
+                    if (item->kind != VAL_LIST || item->u.list.count < 2u) continue;
+                    double t_sec = val_as_num(&item->u.list.items[0], 0.0);
+                    ts[valid_n] = (float)(t_sec < 0.0 ? 0.0 : t_sec);
+                    if (item->u.list.count == 2u && item->u.list.items[1].kind == VAL_LIST) {
+                        const val_t *wl = &item->u.list.items[1];
+                        for (uint32_t j = 0; j < stride && j < wl->u.list.count; ++j) {
+                            vs[(size_t)valid_n * stride + j] = val_as_num(&wl->u.list.items[j], 0.0);
+                        }
+                    } else {
+                        for (uint32_t j = 0; j < stride && (j + 1u) < item->u.list.count; ++j) {
+                            vs[(size_t)valid_n * stride + j] = val_as_num(&item->u.list.items[j + 1u], 0.0);
+                        }
+                    }
+                    valid_n++;
+                }
+                if (valid_n >= 2u) {
+                    bobc_scene_add_anim_track_ex(ev->scene, clip, tv->u.str, BOBC_ANIM_PATH_WEIGHTS,
+                                                 ts, vs, valid_n, stride, false);
+                }
+            }
+            if (ts) bobc_free(ev->ctx, ts, (size_t)kc * sizeof(float));
+            if (vs) bobc_free(ev->ctx, vs, (size_t)kc * (size_t)stride * sizeof(double));
+        }
         return val_none();
     }
     if (strcmp(name, "ground") == 0) {
@@ -2386,6 +2432,60 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
         }
         double contrast = val_as_num(arg_kw(&eff, "contrast", "gamma"), 1.0);
         return val_mesh(bobc_op_vcol_gradient(ev->ctx, mv->u.mesh, ax, c_lo, c_hi, contrast));
+    }
+    if (strcmp(name, "morph_target") == 0 || strcmp(name, "blend_shape") == 0) {
+        const val_t *bv = arg_get(&eff, 0, NULL, NULL);
+        const val_t *tv = arg_get(&eff, 1, "target", "shape");
+        if (!bv || bv->kind != VAL_MESH || !bv->u.mesh) return val_none();
+        bobc_mesh_t *out = bobc_mesh_clone(bv->u.mesh);
+        if (!out) return val_none();
+        if (!tv || tv->kind != VAL_MESH || !tv->u.mesh) return val_mesh(out);
+        const bobc_mesh_t *tgt = tv->u.mesh;
+        if (tgt->vert_count != out->vert_count || out->vert_count == 0u) {
+            char wmsg[160];
+            snprintf(wmsg, sizeof(wmsg), "morph_target skipped: vertex count mismatch (%u vs %u)",
+                     out->vert_count, tgt->vert_count);
+            bobc_scene_add_warning(ev->scene, wmsg);
+            return val_mesh(out);
+        }
+        if (out->morph_count >= BOBC_MAX_MORPH_TARGETS) {
+            bobc_scene_add_warning(ev->scene, "morph_target skipped: max 16 morph targets per mesh");
+            return val_mesh(out);
+        }
+        const val_t *nv = arg_get(&eff, 2, "name", NULL);
+        double def_w = val_as_num(arg_kw(&eff, "weight", "default_weight"), 0.0);
+        uint32_t new_n = out->morph_count + 1u;
+        bobc_morph_target_t *nm = (bobc_morph_target_t *)bobc_realloc(
+            ev->ctx, out->morphs,
+            (size_t)out->morph_count * sizeof(bobc_morph_target_t),
+            (size_t)new_n * sizeof(bobc_morph_target_t));
+        if (!nm) return val_mesh(out);
+        out->morphs = nm;
+        bobc_morph_target_t *mt = &out->morphs[out->morph_count];
+        memset(mt, 0, sizeof(*mt));
+        if (nv && nv->kind == VAL_STR && nv->u.str && nv->u.str[0]) {
+            snprintf(mt->name, sizeof(mt->name), "%s", nv->u.str);
+        } else {
+            snprintf(mt->name, sizeof(mt->name), "morph_%u", out->morph_count);
+        }
+        mt->default_weight = (float)def_w;
+        mt->dx = (float *)bobc_calloc(ev->ctx, out->vert_cap, sizeof(float));
+        mt->dy = (float *)bobc_calloc(ev->ctx, out->vert_cap, sizeof(float));
+        mt->dz = (float *)bobc_calloc(ev->ctx, out->vert_cap, sizeof(float));
+        if (mt->dx && mt->dy && mt->dz) {
+            for (uint32_t vi = 0; vi < out->vert_count; ++vi) {
+                mt->dx[vi] = (float)(tgt->vx[vi] - out->vx[vi]);
+                mt->dy[vi] = (float)(tgt->vy[vi] - out->vy[vi]);
+                mt->dz[vi] = (float)(tgt->vz[vi] - out->vz[vi]);
+            }
+            out->morph_count = new_n;
+            out->content_hash = 0;
+        } else {
+            if (mt->dx) bobc_free(ev->ctx, mt->dx, (size_t)out->vert_cap * sizeof(float));
+            if (mt->dy) bobc_free(ev->ctx, mt->dy, (size_t)out->vert_cap * sizeof(float));
+            if (mt->dz) bobc_free(ev->ctx, mt->dz, (size_t)out->vert_cap * sizeof(float));
+        }
+        return val_mesh(out);
     }
     if (strcmp(name, "gpu_scatter") == 0) {
         const val_t *pv = arg_get(&eff, 0, NULL, NULL);

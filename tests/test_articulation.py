@@ -203,18 +203,43 @@ def verify_and_sample_animation(gltf, bin_data, clip_name, sample_t, expected_ta
         ni = ch["target"]["node"]
         path = ch["target"]["path"]
         assert 0 <= ni < len(nodes), f"invalid animation target node {ni}"
-        assert path in ("translation", "rotation", "scale"), f"invalid path {path}"
+        assert path in ("translation", "rotation", "scale", "weights"), f"invalid path {path}"
         nname = nodes[ni].get("name", f"node_{ni}")
         found_targets.add(nname)
 
         t_acc, times = unpack_accessor_f32(gltf, bin_data, smp["input"])
         v_acc, vals = unpack_accessor_f32(gltf, bin_data, smp["output"])
-        assert len(times) == len(vals) and len(times) >= 2
+        assert len(times) >= 2
         assert "min" in t_acc and "max" in t_acc, f"clip '{clip_name}'/{nname}: time accessor missing required min/max"
         assert abs(t_acc["min"][0] - times[0]) < 1e-4 and abs(t_acc["max"][0] - times[-1]) < 1e-4
         for k in range(len(times) - 1):
             assert times[k + 1] > times[k], f"clip '{clip_name}'/{nname}: non-monotonic times {times[k]} >= {times[k+1]}"
 
+        if path == "weights":
+            assert v_acc["type"] == "SCALAR", f"clip '{clip_name}'/{nname}: weights output must be SCALAR"
+            assert "mesh" in nodes[ni], f"clip '{clip_name}'/{nname}: weights target node has no mesh"
+            m_targets = gltf["meshes"][nodes[ni]["mesh"]]["primitives"][0].get("targets", [])
+            n_morphs = len(m_targets)
+            assert n_morphs >= 1 and len(vals) == len(times) * n_morphs, (
+                f"clip '{clip_name}'/{nname}: weights len {len(vals)} != {len(times)} * {n_morphs}"
+            )
+            if sample_t <= times[0]:
+                sv = tuple(vals[:n_morphs])
+            elif sample_t >= times[-1]:
+                sv = tuple(vals[-n_morphs:])
+            else:
+                idx = 0
+                while idx + 1 < len(times) and times[idx + 1] < sample_t:
+                    idx += 1
+                u = (sample_t - times[idx]) / (times[idx + 1] - times[idx])
+                sv = tuple(
+                    vals[idx * n_morphs + c] + (vals[(idx + 1) * n_morphs + c] - vals[idx * n_morphs + c]) * u
+                    for c in range(n_morphs)
+                )
+            overrides.setdefault(nname, {})[path] = sv
+            continue
+
+        assert len(times) == len(vals)
         if path == "rotation":
             assert v_acc["type"] == "VEC4"
             for k, q in enumerate(vals):
@@ -1211,10 +1236,109 @@ def check_spectrometer_glb(glb_path: Path):
           f"ground_y={b_feet[1]:.4f}m EXT={len(exts)} disp={disp_mats} spec={spec_mats} gpu_inst={total_gpu_inst} sweep={viewer_sweep:.3f}m")
 
 
+def check_turbofan_glb(glb_path: Path):
+    """Verify Hero #16 (Cutaway Jet Turbofan): glTF 2.0 Morph Targets + 'weights' animation
+    + QEM LOD morph preservation + ALL 12 glTF extensions + 88 GPU instances + 360-deg fan spin."""
+    gltf, bin_data = parse_glb(glb_path)
+    nodes = gltf.get("nodes", [])
+    names = {n.get("name"): i for i, n in enumerate(nodes)}
+    for req in ["test_stand", "fan_nacelle_shell", "fan_rotor", "spinner_tip",
+                "compressor_stages", "combustor_casing", "turbine_glow_core",
+                "exhaust_nozzle", "flange_bolts", "bypass_stator_vanes",
+                "hydraulic_sight_glass", "acoustic_liner"]:
+        assert req in names, f"{glb_path}: missing node '{req}'"
+
+    # Verify ALL 12 official glTF 2.0 extensions + embedded camera
+    exts = set(gltf.get("extensionsUsed", []))
+    for req_ext in [
+        "EXT_mesh_gpu_instancing",
+        "KHR_materials_clearcoat",
+        "KHR_materials_transmission",
+        "KHR_materials_ior",
+        "KHR_materials_volume",
+        "KHR_materials_iridescence",
+        "KHR_materials_dispersion",
+        "KHR_materials_specular",
+        "KHR_materials_anisotropy",
+        "KHR_materials_sheen",
+        "KHR_materials_emissive_strength",
+        "KHR_lights_punctual",
+    ]:
+        assert req_ext in exts, f"{glb_path}: missing extension '{req_ext}' (got {sorted(exts)})"
+    assert len(gltf.get("cameras", [])) >= 1, f"{glb_path}: missing embedded camera"
+
+    # Verify 88 GPU instances preserved across LOD0/LOD1/LOD2 (64 flange bolts + 24 bypass stator vanes)
+    total_gpu_inst = 0
+    for nm, min_n in [("flange_bolts", 64), ("bypass_stator_vanes", 24)]:
+        nd = nodes[names[nm]]
+        ig = nd.get("extensions", {}).get("EXT_mesh_gpu_instancing", {})
+        attrs = ig.get("attributes", {})
+        assert "TRANSLATION" in attrs and "ROTATION" in attrs and "SCALE" in attrs, f"{glb_path}: {nm} incomplete GPU instancing"
+        t_acc, t_vals = unpack_accessor_f32(gltf, bin_data, attrs["TRANSLATION"])
+        assert len(t_vals) == min_n, f"{glb_path}: {nm} expected {min_n} GPU instances, got {len(t_vals)}"
+        total_gpu_inst += len(t_vals)
+    assert total_gpu_inst == 88
+
+    # Verify glTF 2.0 Morph Targets on exhaust_nozzle (preserved across LOD0/LOD1/LOD2!)
+    noz_nd = nodes[names["exhaust_nozzle"]]
+    noz_mesh = gltf["meshes"][noz_nd["mesh"]]
+    noz_prim = noz_mesh["primitives"][0]
+    targets = noz_prim.get("targets", [])
+    assert len(targets) == 2, f"{glb_path}: expected 2 morph targets on exhaust_nozzle, got {len(targets)}"
+    assert noz_mesh.get("extras", {}).get("targetNames") == ["afterburner_open", "thrust_vector_up"], (
+        f"{glb_path}: wrong targetNames {noz_mesh.get('extras')}"
+    )
+    assert len(noz_mesh.get("weights", [])) == 2 and abs(noz_mesh["weights"][0] - 0.30) < 1e-3
+    base_pos_acc = gltf["accessors"][noz_prim["attributes"]["POSITION"]]
+    max_morph_deltas = []
+    for ti, tgt in enumerate(targets):
+        assert "POSITION" in tgt
+        m_acc, m_deltas = unpack_accessor_f32(gltf, bin_data, tgt["POSITION"])
+        assert m_acc["type"] == "VEC3" and m_acc["count"] == base_pos_acc["count"]
+        assert "min" in m_acc and "max" in m_acc, f"{glb_path}: morph target {ti} missing required min/max"
+        md = max(math.sqrt(d[0]*d[0] + d[1]*d[1] + d[2]*d[2]) for d in m_deltas)
+        assert md > 0.04, f"{glb_path}: morph target {ti} delta too small ({md:.4f}m)"
+        max_morph_deltas.append(md)
+
+    # Verify COLOR_0 vertex AO
+    vcol_meshes = sum(
+        1 for mesh in gltf.get("meshes", [])
+        if any("COLOR_0" in p.get("attributes", {}) for p in mesh.get("primitives", []))
+    )
+    assert vcol_meshes >= 5, f"{glb_path}: expected >= 5 COLOR_0 AO meshes, got {vcol_meshes}"
+
+    # Verify exact ground seating on test_stand
+    rest_x = compute_world_transforms(gltf)
+    rest_v = {nm: get_node_world_verts(gltf, bin_data, rest_x[nm][0], rest_x[nm][2])
+              for nm in ["test_stand", "fan_rotor", "spinner_tip"]}
+    b_stand, _, _ = bbox_and_center(rest_v["test_stand"])
+    tol = 0.005 if "_LOD" in glb_path.name else 0.002
+    assert abs(b_stand[1]) < tol, f"{glb_path}: test_stand ground Y={b_stand[1]:.5f}m"
+
+    # Verify 'turbofan_spool' clip: 360-deg fan_rotor spin + 'weights' animation on exhaust_nozzle!
+    posed_t, n_ch = verify_and_sample_animation(
+        gltf, bin_data, "turbofan_spool", 0.5,
+        ["fan_rotor", "exhaust_nozzle"],
+    )
+    assert n_ch == 2
+    assert max_vert_delta(rest_v["test_stand"], get_node_world_verts(gltf, bin_data, posed_t["test_stand"][0], posed_t["test_stand"][2])) == 0.0
+    fan_delta = max_vert_delta(rest_v["fan_rotor"], get_node_world_verts(gltf, bin_data, posed_t["fan_rotor"][0], posed_t["fan_rotor"][2]))
+    assert fan_delta > 0.30, f"{glb_path}: fan_rotor spin too small ({fan_delta:.4f}m)"
+
+    total_tris = sum(
+        gltf["accessors"][p["indices"]]["count"] // 3
+        for m in gltf.get("meshes", [])
+        for p in m.get("primitives", [])
+    )
+    print(f"  [PASS] {glb_path.name:34s} nodes={len(nodes):2d} tris={total_tris:5d} "
+          f"ground_y={b_stand[1]:.4f}m EXT={len(exts)} morphs=2(d={max_morph_deltas[0]:.3f}m/{max_morph_deltas[1]:.3f}m) "
+          f"gpu_inst={total_gpu_inst} fan={fan_delta:.3f}m")
+
+
 def main():
     args = sys.argv[1:]
     if not args:
-        print("usage: test_articulation.py [--tractor <glb...>] [--lamp <glb...>] [--robot <glb...>] [--espresso <glb...>] [--watch <glb...>] [--skinned <glb...>] [--rover <glb...>] [--tourer <glb...>] [--camera <glb...>] [--telescope <glb...>] [--microscope <glb...>] [--windmill <glb...>] [--spectrometer <glb...>]")
+        print("usage: test_articulation.py [--tractor <glb...>] [--lamp <glb...>] [--robot <glb...>] [--espresso <glb...>] [--watch <glb...>] [--skinned <glb...>] [--rover <glb...>] [--tourer <glb...>] [--camera <glb...>] [--telescope <glb...>] [--microscope <glb...>] [--windmill <glb...>] [--spectrometer <glb...>] [--turbofan <glb...>]")
         sys.exit(2)
     i = 0
     while i < len(args):
@@ -1284,6 +1408,11 @@ def main():
             i += 1
             while i < len(args) and not args[i].startswith("--"):
                 check_spectrometer_glb(Path(args[i]))
+                i += 1
+        elif args[i] == "--turbofan":
+            i += 1
+            while i < len(args) and not args[i].startswith("--"):
+                check_turbofan_glb(Path(args[i]))
                 i += 1
         else:
             check_tractor_glb(Path(args[i]))

@@ -155,6 +155,15 @@ static void render_viewport(
                 bobc_v3 pa = v3(m->vx[ia], m->vy[ia], m->vz[ia]);
                 bobc_v3 pb = v3(m->vx[ib], m->vy[ib], m->vz[ib]);
                 bobc_v3 pc = v3(m->vx[ic], m->vy[ic], m->vz[ic]);
+                if (m->morph_count > 0u && m->morphs) {
+                    for (uint32_t mk = 0; mk < m->morph_count; ++mk) {
+                        double w = (double)m->morphs[mk].default_weight;
+                        if (fabs(w) <= 1e-6 || !m->morphs[mk].dx || !m->morphs[mk].dy || !m->morphs[mk].dz) continue;
+                        pa.x += w * (double)m->morphs[mk].dx[ia]; pa.y += w * (double)m->morphs[mk].dy[ia]; pa.z += w * (double)m->morphs[mk].dz[ia];
+                        pb.x += w * (double)m->morphs[mk].dx[ib]; pb.y += w * (double)m->morphs[mk].dy[ib]; pb.z += w * (double)m->morphs[mk].dz[ib];
+                        pc.x += w * (double)m->morphs[mk].dx[ic]; pc.y += w * (double)m->morphs[mk].dy[ic]; pc.z += w * (double)m->morphs[mk].dz[ic];
+                    }
+                }
                 if (instanced) {
                     pa = v3(imat[0]*pa.x + imat[1]*pa.y + imat[2]*pa.z + imat[3],
                             imat[4]*pa.x + imat[5]*pa.y + imat[6]*pa.z + imat[7],
