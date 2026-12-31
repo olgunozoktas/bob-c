@@ -679,6 +679,7 @@ struct bobc_scene {
     bool has_ground_mat;
     bobc_render_opts_t render_cfg;
     bool has_render_cfg;
+    bool quantize_glb;
 
     uint32_t anim_frames;
     double anim_fps;
@@ -767,6 +768,7 @@ typedef struct bobc_part_visibility {
 bobc_status_t bobc_scene_visibility(bobc_ctx_t *ctx, const bobc_scene_t *scene, bobc_view_preset_t view, uint32_t w, uint32_t h, bobc_part_visibility_t *out_vis);
 bobc_mesh_t **bobc_scene_apply_anim_pose(bobc_ctx_t *ctx, bobc_scene_t *scene, const char *clip_name, double t_sec);
 void bobc_scene_restore_anim_pose(bobc_ctx_t *ctx, bobc_scene_t *scene, bobc_mesh_t **saved_meshes);
+double bobc_scene_clip_duration(const bobc_scene_t *scene, const char *clip_name);
 bobc_status_t bobc_render_draft_rgba8(bobc_ctx_t *ctx, const bobc_scene_t *scene, const bobc_render_opts_t *opts, bobc_job_t *job, uint8_t *out_rgba8);
 bobc_status_t bobc_render_pathtrace_rgba8(bobc_ctx_t *ctx, const bobc_scene_t *scene, const bobc_render_opts_t *opts, bobc_job_t *job, uint8_t *out_rgba8);
 bobc_status_t bobc_export_svg_blueprint(bobc_ctx_t *ctx, const bobc_scene_t *scene, const bobc_export_opts_t *opts, bobc_writer_t *writer);

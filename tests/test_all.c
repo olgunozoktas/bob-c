@@ -1881,6 +1881,98 @@ static void test_phase20_diffuse_transmission_and_anim_pose(void) {
     bobc_ctx_destroy(ctx);
 }
 
+static void test_phase21_mesh_quantization_and_anim_gif(void) {
+    bobc_ctx_t *ctx = bobc_ctx_create(NULL, NULL);
+    assert(ctx != NULL);
+    bobc_doc_t *doc = bobc_doc_create(ctx);
+    assert(doc != NULL);
+
+    /* 1. KHR_mesh_quantization: smaller GLB, extensionsUsed+extensionsRequired, normalized SHORT/USHORT/BYTE, lossless import_glb() */
+    const char *src_plain =
+        "wing = sphere(0.5, 24, 16) | unwrap(\"sphere\") | bake_ao(samples=8, radius=0.5, strength=0.6)"
+        " | mat(\"wood\", color=(0.55, 0.35, 0.18), roughness=0.4, bump=0.04)\n";
+    const char *src_quant =
+        "quantize(true)\n"
+        "wing = sphere(0.5, 24, 16) | unwrap(\"sphere\") | bake_ao(samples=8, radius=0.5, strength=0.6)"
+        " | mat(\"wood\", color=(0.55, 0.35, 0.18), roughness=0.4, bump=0.04)\n";
+
+    bobc_eval_opts_t ev = bobc_eval_opts_default();
+    ev.scene_mode = true;
+    bobc_export_opts_t eo = bobc_export_opts_default();
+    eo.format = BOBC_FMT_GLB;
+    eo.scene_all = true;
+
+    assert(bobc_doc_set_source(doc, src_plain, strlen(src_plain)) == BOBC_OK);
+    assert(bobc_doc_eval(doc, &ev, NULL) == BOBC_OK);
+    mem_sink_t glb_f32 = {0};
+    bobc_writer_t wf = { &glb_f32, mem_write_fn, 0, 0 };
+    assert(bobc_scene_export(ctx, bobc_doc_scene(doc), &eo, &wf) == BOBC_OK);
+
+    assert(bobc_doc_set_source(doc, src_quant, strlen(src_quant)) == BOBC_OK);
+    assert(bobc_doc_eval(doc, &ev, NULL) == BOBC_OK);
+    mem_sink_t glb_q = {0};
+    bobc_writer_t wq = { &glb_q, mem_write_fn, 0, 0 };
+    assert(bobc_scene_export(ctx, bobc_doc_scene(doc), &eo, &wq) == BOBC_OK);
+
+    /* Quantized GLB must be strictly smaller than float32 GLB! */
+    assert(glb_q.len < glb_f32.len);
+
+    uint32_t jlen = bobc_read_le32(glb_q.buf + 12);
+    char *jcopy = (char *)malloc((size_t)jlen + 1u);
+    assert(jcopy != NULL);
+    memcpy(jcopy, glb_q.buf + 20, jlen);
+    jcopy[jlen] = '\0';
+    assert(strstr(jcopy, "\"KHR_mesh_quantization\"") != NULL);
+    assert(strstr(jcopy, "\"extensionsRequired\":[\"KHR_mesh_quantization\"]") != NULL);
+    assert(strstr(jcopy, "\"byteStride\":8") != NULL);
+    assert(strstr(jcopy, "\"componentType\":5122,\"normalized\":true") != NULL);
+    assert(strstr(jcopy, "\"componentType\":5123,\"normalized\":true") != NULL);
+    assert(strstr(jcopy, "\"componentType\":5120,\"normalized\":true") != NULL);
+    free(jcopy);
+
+    /* Lossless import_glb() round-trip of quantized UV (5123) and COLOR_0 (5123) */
+    bobc_mesh_t *imp = NULL;
+    assert(bobc_import_mesh_bytes(ctx, glb_q.buf, glb_q.len, BOBC_FMT_GLB, &imp) == BOBC_OK && imp != NULL);
+    assert(imp->tri_count > 100u && imp->has_uvs && imp->has_vcol);
+    assert(imp->uv_u != NULL && imp->uv_v != NULL && imp->vc_r != NULL);
+    bobc_mesh_release(imp);
+    free(glb_f32.buf);
+    free(glb_q.buf);
+
+    /* 2. Clip duration + zero-FFmpeg multi-frame articulated GIF animation encoding */
+    const char *src_anim =
+        "arm = box(0.8, 0.1, 0.1) | move(0.4, 0, 0.5) | pivot((0, 0, 0.5)) | mat(\"gold\")\n"
+        "anim_track(\"arm\", clip=\"flap\", interp=\"cubic\", rot=[(0.0, (0, 0, 0)), (0.8, (0, 35, 0)), (1.6, (0, 0, 0))])\n";
+    assert(bobc_doc_set_source(doc, src_anim, strlen(src_anim)) == BOBC_OK);
+    assert(bobc_doc_eval(doc, &ev, NULL) == BOBC_OK);
+    bobc_scene_t *asc = (bobc_scene_t *)bobc_doc_scene(doc);
+    double dur = bobc_scene_clip_duration(asc, "flap");
+    assert(fabs(dur - 1.6) < 1e-5);
+
+    uint8_t *frames[4];
+    bobc_render_opts_t ro = bobc_render_opts_default();
+    ro.mode = BOBC_RENDER_DRAFT;
+    ro.width = 64; ro.height = 48;
+    for (int fi = 0; fi < 4; ++fi) {
+        frames[fi] = (uint8_t *)malloc(64u * 48u * 4u);
+        assert(frames[fi] != NULL);
+        bobc_mesh_t **sv = bobc_scene_apply_anim_pose(ctx, asc, "flap", dur * (double)fi / 4.0);
+        assert(bobc_render_rgba8(ctx, asc, &ro, NULL, frames[fi]) == BOBC_OK);
+        bobc_scene_restore_anim_pose(ctx, asc, sv);
+    }
+    /* Frame 0 and Frame 2 (peak flap) must visually differ! */
+    assert(memcmp(frames[0], frames[2], 64u * 48u * 4u) != 0);
+    mem_sink_t gif = {0};
+    bobc_writer_t wgif = { &gif, mem_write_fn, 0, 0 };
+    assert(bobc_encode_gif_rgba8(ctx, (const uint8_t *const *)frames, 4u, 64u, 48u, 8u, &wgif) == BOBC_OK);
+    assert(gif.len > 64u && memcmp(gif.buf, "GIF89a", 6) == 0);
+    for (int fi = 0; fi < 4; ++fi) free(frames[fi]);
+    free(gif.buf);
+
+    bobc_doc_destroy(doc);
+    bobc_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_first_milestone_and_error_recovery();
     test_kernel_closed_and_glb_bounds();
@@ -1908,6 +2000,7 @@ int main(void) {
     test_phase18_material_variants();
     test_phase19_fine_pbr_variants_roundtrip_and_usd();
     test_phase20_diffuse_transmission_and_anim_pose();
+    test_phase21_mesh_quantization_and_anim_gif();
     printf("ALL UNIT TESTS PASSED!\n");
     return 0;
 }

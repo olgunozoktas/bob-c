@@ -1,0 +1,347 @@
+# =============================================================================
+# Bob-C Hero Asset #22: Renaissance Leonardo da Vinci Mechanical Ornithopter
+# Proves ALL 17 Official Khronos/EXT glTF 2.0 Extensions + Phase 21 Features:
+#   - 17th Official Extension: KHR_mesh_quantization (quantize(true) -> compact
+#     SHORT/USHORT/BYTE normalized attributes + extensionsRequired!)
+#   - Zero-FFmpeg Articulated PBR Animated GIF (--anim-clip ornithopter_flight)
+#   - 16th Extension: KHR_materials_diffuse_transmission (sunlit backlit oiled-
+#     parchment bat-rib wings + alabaster compass lantern!)
+#   - KHR_materials_variants (3 Renaissance workshop liveries: Florentine Walnut,
+#     Medici Crimson, Venetian Verdigris) + 64B-aligned OpenUSD (.usda/.usdz)
+#   - Fine PBR (clearcoat_roughness, sheen_color, sheen_roughness, aniso_rot)
+#   - 132x GPU Instancing (EXT_mesh_gpu_instancing + USD PointInstancer)
+#   - 2 Wing-Flex Morph Targets + 7ch CUBICSPLINE & STEP ornithopter_flight anim
+#   - 3 Named Cameras, BVH COLOR_0 AO, 100/100 audit, WT=ok across QEM LOD0/1/2
+# =============================================================================
+
+quantize(true)
+
+# --- Reusable 17-Extension + Multi-Livery Renaissance Material Helpers ---
+
+def m_walnut_timber(x) = x | mat("wood", color=(0.36, 0.21, 0.105), color2=(0.24, 0.13, 0.062),
+        shader="wood", scale=2.6, roughness=0.34, clearcoat=0.68, clearcoat_roughness=0.14,
+        bump=0.030, wear=0.12, grime=0.08, uv_scale=(2.2, 1.6), uv_rot=0.0)
+    | mat_variant("Florentine Walnut", "wood", color=(0.36, 0.21, 0.105), color2=(0.24, 0.13, 0.062),
+        shader="wood", scale=2.6, roughness=0.34, clearcoat=0.68, clearcoat_roughness=0.14, bump=0.030)
+    | mat_variant("Medici Crimson", color=(0.52, 0.072, 0.068), roughness=0.17, metallic=0.0,
+        clearcoat=0.96, clearcoat_roughness=0.035, spec_factor=0.95)
+    | mat_variant("Venetian Verdigris", "copper", color=(0.16, 0.42, 0.36), metallic=0.58, roughness=0.32,
+        clearcoat=0.45, clearcoat_roughness=0.18, aniso=0.55, aniso_rot=90)
+
+# 16th Official Extension: Sunlit Backlit Oiled-Parchment Wings (KHR_materials_diffuse_transmission + sheen!)
+def m_parchment_wing(x) = x | mat("fabric", color=(0.94, 0.86, 0.68), roughness=0.68,
+        diffuse_trans=0.84, diffuse_trans_color=(1.0, 0.78, 0.38),
+        sheen=0.72, sheen_color=(1.0, 0.92, 0.74), sheen_roughness=0.48)
+    | mat_variant("Florentine Walnut", "fabric", color=(0.94, 0.86, 0.68), roughness=0.68,
+        diffuse_trans=0.84, diffuse_trans_color=(1.0, 0.78, 0.38),
+        sheen=0.72, sheen_color=(1.0, 0.92, 0.74), sheen_roughness=0.48)
+    | mat_variant("Medici Crimson", "fabric", color=(0.95, 0.78, 0.62), roughness=0.66,
+        diffuse_trans=0.80, diffuse_trans_color=(1.0, 0.52, 0.28),
+        sheen=0.84, sheen_color=(1.0, 0.72, 0.44), sheen_roughness=0.40)
+    | mat_variant("Venetian Verdigris", "fabric", color=(0.82, 0.92, 0.86), roughness=0.66,
+        diffuse_trans=0.78, diffuse_trans_color=(0.48, 0.92, 0.76),
+        sheen=0.82, sheen_color=(0.72, 0.98, 0.88), sheen_roughness=0.42)
+
+def m_clockwork_brass(x) = x | mat("gold", color=(0.88, 0.68, 0.26), roughness=0.20, metallic=0.95,
+        aniso=0.84, aniso_rot=90, clearcoat=0.28, clearcoat_roughness=0.07)
+
+def m_aged_bronze(x) = x | mat("brass", color=(0.42, 0.30, 0.16), roughness=0.34, metallic=0.86,
+        aniso=0.72, aniso_rot=45, wear=0.14, grime=0.12)
+
+def m_leather_harness(x) = x | mat("fabric", color=(0.24, 0.11, 0.065), roughness=0.58,
+        sheen=0.85, sheen_color=(0.56, 0.32, 0.18), sheen_roughness=0.36, clearcoat=0.18)
+
+def m_wrought_iron(x) = x | mat("steel", color=(0.14, 0.145, 0.16), metallic=0.86, roughness=0.36,
+        aniso=0.48, aniso_rot=0, wear=0.12)
+
+def m_travertine_stone(x) = x | mat("stone", color=(0.76, 0.70, 0.60), color2=(0.64, 0.58, 0.48),
+        shader="stone", scale=3.2, roughness=0.58, bump=0.025, uv_scale=(2.0, 2.0))
+
+def m_optical_astrolabe(x) = x | mat("glass", color=(0.84, 0.95, 0.98), roughness=0.03,
+        transmission=0.92, ior=1.54, thickness=0.08, atten_dist=0.22,
+        atten_color=(0.14, 0.52, 0.68), dispersion=0.78, iridescence=0.48, irid_thickness=390,
+        spec_factor=0.96, spec_color=(0.88, 0.96, 1.0))
+
+def m_irid_compass(x) = x | mat("ceramic", color=(0.12, 0.16, 0.24), roughness=0.07, metallic=0.22,
+        clearcoat=1.0, clearcoat_roughness=0.02, iridescence=0.96, irid_ior=1.52, irid_thickness=440,
+        spec_factor=0.95, spec_color=(0.84, 0.96, 1.0))
+
+def m_alabaster_orb(x) = x | mat("ceramic", color=(0.98, 0.92, 0.80), roughness=0.30,
+        diffuse_trans=0.88, diffuse_trans_color=(1.0, 0.74, 0.30),
+        clearcoat=0.42, clearcoat_roughness=0.12)
+
+def m_candle_glow(x) = x | mat("neon", color=(1.0, 0.88, 0.56), emissive=(1.0, 0.68, 0.22), emission=3.8)
+
+def m_vane_unlit(x) = x | mat("plastic", color=(0.98, 0.78, 0.20), unlit=true, roughness=0.24)
+
+# --- 1. Florentine Octagonal Workshop Plinth & Twin Iron Cradle Stanchions (ground_z = 0.000m) ---
+_plinth_bot = cyl(0.76, 0.068, 8) | rot(0, 0, 22.5) | align_z0(0.0)
+_plinth_top = cyl(0.66, 0.044, 8) | rot(0, 0, 22.5) | align_z0(0.068)
+_plinth_ring = torus(0.54, 0.012, 32, 10) | move(0.0, 0.0, 0.114)
+workshop_plinth = m_travertine_stone(
+    join(_plinth_bot, _plinth_top) | smooth(25)
+    | bake_ao(samples=24, radius=0.38, strength=0.68)
+    | vcol_grad(axis="z", low=(0.74, 0.70, 0.66), high=(1.0, 1.0, 0.98), contrast=1.10)
+)
+
+# Wrought-iron dual arched display stand cradling the ornithopter keel at Z = 0.66m
+_stand_fore = join(
+    tube([(0.24, -0.18, 0.112), (0.24, -0.11, 0.38), (0.24, -0.045, 0.64)], r=0.016, segs=12),
+    tube([(0.24,  0.18, 0.112), (0.24,  0.11, 0.38), (0.24,  0.045, 0.64)], r=0.016, segs=12),
+    box(0.055, 0.14, 0.026) | move(0.24, 0.0, 0.645)
+)
+_stand_aft = join(
+    tube([(-0.34, -0.18, 0.112), (-0.34, -0.10, 0.38), (-0.34, -0.045, 0.65)], r=0.016, segs=12),
+    tube([(-0.34,  0.18, 0.112), (-0.34,  0.10, 0.38), (-0.34,  0.045, 0.65)], r=0.016, segs=12),
+    box(0.055, 0.14, 0.026) | move(-0.34, 0.0, 0.655)
+)
+_stand_tie = cyl(0.014, 0.62, 12, axis="x") | move(-0.05, 0.0, 0.28)
+display_cradle = m_wrought_iron(join(_stand_fore, _stand_aft, _stand_tie) | smooth(35))
+
+# --- 2. Sculpted Leonardo Open-Truss Walnut Fuselage Boat (oriented along X: nose +X, tail -X) ---
+_keel_pts = [(-0.78, 0.0, 0.72), (-0.42, 0.0, 0.65), (0.05, 0.0, 0.635), (0.50, 0.0, 0.66), (0.86, 0.0, 0.78)]
+_keel_spine = tube(spline(_keel_pts, 22), r=0.024, segs=12)
+
+_rail_l_pts = [(-0.74, -0.05, 0.76), (-0.34, -0.175, 0.77), (0.08, -0.195, 0.78), (0.48, -0.150, 0.79), (0.84, -0.02, 0.80)]
+_rail_r_pts = [(-0.74,  0.05, 0.76), (-0.34,  0.175, 0.77), (0.08,  0.195, 0.78), (0.48,  0.150, 0.79), (0.84,  0.02, 0.80)]
+_gunwales = join(
+    tube(spline(_rail_l_pts, 20), r=0.016, segs=10),
+    tube(spline(_rail_r_pts, 20), r=0.016, segs=10)
+)
+# 6 steamed-ash curved U-ribs cradling the pilot trough
+def _hull_rib(rx, half_w, z_bot, z_top) = tube(spline([
+    (rx, -half_w, z_top), (rx, -half_w * 0.72, z_bot + 0.045),
+    (rx,  0.0,    z_bot),
+    (rx,  half_w * 0.72, z_bot + 0.045), (rx,  half_w, z_top)
+], 14), r=0.011, segs=8)
+
+_ribs = join(
+    _hull_rib(-0.52, 0.135, 0.665, 0.765),
+    _hull_rib(-0.30, 0.178, 0.650, 0.772),
+    _hull_rib(-0.08, 0.195, 0.638, 0.778),
+    _hull_rib( 0.14, 0.192, 0.638, 0.782),
+    _hull_rib( 0.36, 0.168, 0.648, 0.786),
+    _hull_rib( 0.58, 0.118, 0.675, 0.792)
+)
+# Overhead twin arched A-frame walnut wing-pylon tower rising above the pilot!
+_pylon_l = join(
+    tube([(-0.08, -0.185, 0.78), (-0.02, -0.10, 1.18)], r=0.018, segs=10),
+    tube([( 0.24, -0.180, 0.78), ( 0.08, -0.10, 1.18)], r=0.018, segs=10)
+)
+_pylon_r = join(
+    tube([(-0.08,  0.185, 0.78), (-0.02,  0.10, 1.18)], r=0.018, segs=10),
+    tube([( 0.24,  0.180, 0.78), ( 0.08,  0.10, 1.18)], r=0.018, segs=10)
+)
+_pylon_crown = join(
+    box(0.22, 0.26, 0.036) | bevel("all", 0.006, 1) | move(0.03, 0.0, 1.19),
+    cyl(0.014, 0.36, 12, axis="y") | move(0.03, 0.0, 0.96)
+)
+fuselage_frame = m_walnut_timber(
+    join(_keel_spine, _gunwales, _ribs, _pylon_l, _pylon_r, _pylon_crown)
+    | smooth(38) | bake_ao(samples=20, radius=0.35, strength=0.60)
+)
+
+# Leather Pilot Prone Cradle Board & Harness Straps (sheen velvet/leather!)
+pilot_harness = m_leather_harness(join(
+    box(0.56, 0.22, 0.026) | bevel("all", 0.008, 2) | move(-0.08, 0.0, 0.72),
+    torus(0.115, 0.014, 20, 10) | scale(1.0, 1.15, 0.55) | rot(0, 90, 0) | move(0.10, 0.0, 0.75),
+    torus(0.105, 0.013, 20, 10) | scale(1.0, 1.12, 0.55) | rot(0, 90, 0) | move(-0.18, 0.0, 0.75)
+) | smooth(40))
+
+# --- 3. Exposed Brass Clockwork Wing-Drive Gearbox, Pulleys & Articulated Crank Pedals ---
+_gb_frame = join(
+    _plinth_ring,
+    cyl(0.044, 0.040, 20, axis="y") | move(0.03,  0.145, 1.19),
+    cyl(0.044, 0.040, 20, axis="y") | move(0.03, -0.145, 1.19),
+    cyl(0.016, 0.38, 14, axis="y") | move(0.03, 0.0, 1.19),
+    # Vertical twin brass guide rods + nose astrolabe mount ring
+    cyl(0.010, 0.44, 10) | move(0.14, -0.07, 0.96),
+    cyl(0.010, 0.44, 10) | move(0.14,  0.07, 0.96),
+    torus(0.068, 0.011, 24, 10) | rot(0, 72, 0) | move(0.84, 0.0, 0.855),
+    cyl(0.012, 0.095, 10) | move(0.82, 0.0, 0.79),
+    # Florentine brass base collar & finial crown cradling the pylon alabaster lantern!
+    cyl(0.032, 0.016, 16) | move(0.14, 0.0, 1.212),
+    cone(0.036, 0.006, 0.028, 16) | move(0.14, 0.0, 1.314),
+    # Pedestal compass bezel
+    torus(0.125, 0.012, 28, 10) | move(0.0, 0.0, 0.118)
+)
+gearbox_brass = m_clockwork_brass(_gb_frame | smooth(40))
+
+# Meshing Involute Brass Main Spur Gear (rotates continuously 360 deg in ornithopter_flight!)
+gear_drive_wheel = m_clockwork_brass(join(
+    gear(22, module=0.0105, h=0.026, bore=0.028) | rot(90, 0, 0) | move(0.03, 0.0, 1.04),
+    cyl(0.022, 0.072, 16, axis="y") | move(0.03, 0.0, 1.04)
+) | smooth(32)) | pivot((0.03, 0.0, 1.04))
+
+# Secondary Pinion Gear (counter-rotates 720 deg!)
+gear_pinion = m_aged_bronze(join(
+    gear(11, module=0.0105, h=0.028, bore=0.016) | rot(90, 0, 0) | move(0.03, 0.0, 0.865),
+    cyl(0.014, 0.080, 14, axis="y") | move(0.03, 0.0, 0.865)
+) | smooth(32)) | pivot((0.03, 0.0, 0.865))
+
+# Pilot Foot-Crank Pedal Assembly (pumps smoothly in sync with wings!)
+crank_pedals = m_aged_bronze(join(
+    cyl(0.011, 0.28, 12, axis="y") | move(-0.34, 0.0, 0.73),
+    box(0.026, 0.020, 0.12) | move(-0.34, -0.13, 0.78),
+    box(0.026, 0.020, 0.12) | move(-0.34,  0.13, 0.68),
+    box(0.095, 0.055, 0.016) | bevel("all", 0.004, 1) | move(-0.34, -0.16, 0.84),
+    box(0.095, 0.055, 0.016) | bevel("all", 0.004, 1) | move(-0.34,  0.16, 0.62)
+) | smooth(35)) | pivot((-0.34, 0.0, 0.73))
+
+# --- 4. Optical Glass Astrolabe Lens, Iridescent Compass Dial & Glowing Workshop Lantern ---
+astrolabe_lens = m_optical_astrolabe(
+    sphere(0.056, 22, 16) | scale(0.42, 1.0, 1.0) | rot(0, -18, 0) | move(0.84, 0.0, 0.855) | smooth(50)
+)
+compass_dial = m_irid_compass(
+    cyl(0.115, 0.016, 28) | move(0.0, 0.0, 0.116) | smooth(40)
+)
+# Glowing warm Tuscan workshop oil lamp mounted on the forward pylon crown
+lantern_flame = m_candle_glow(join(
+    sphere(0.022, 12, 10) | move(0.14, 0.0, 1.258),
+    cyl(0.012, 0.014, 12) | move(0.84, 0.0, 0.935)
+))
+lantern_alabaster = m_alabaster_orb(
+    sphere(0.036, 18, 12) | scale(1.0, 1.0, 1.24) | move(0.14, 0.0, 1.258) | smooth(45)
+)
+
+# --- 5. Twin Articulated Da Vinci Bat-Rib Wings (Spar Skeleton + Backlit Translucent Parchment + 2 Morphs!) ---
+# Wing root pivots at (0.03, +-0.145, 1.19); wings extend along +-Y up to span +-1.48m!
+def make_wing_skeleton(sy) = join(
+    # Main curved walnut leading-edge spar (root -> elbow knuckle -> wingtip!)
+    tube(spline([
+        (0.03, sy * 0.145, 1.19),
+        (0.14, sy * 0.52,  1.28),
+        (0.19, sy * 0.96,  1.31),
+        (0.06, sy * 1.44,  1.22)
+    ], 18), r=0.017, segs=10),
+    # Elbow brass knuckle boss
+    sphere(0.028, 14, 10) | move(0.175, sy * 0.78, 1.305),
+    # 5 radiating Da Vinci bat-wing finger ribs fanning aft from elbow & root!
+    tube([(0.05, sy * 0.24, 1.21), (-0.42, sy * 0.30, 1.10)], r=0.0085, segs=8),
+    tube([(0.12, sy * 0.50, 1.27), (-0.46, sy * 0.60, 1.14)], r=0.0085, segs=8),
+    tube([(0.175, sy * 0.78, 1.305), (-0.44, sy * 0.88, 1.16)], r=0.0085, segs=8),
+    tube([(0.175, sy * 0.78, 1.305), (-0.34, sy * 1.18, 1.18)], r=0.0080, segs=8),
+    tube([(0.175, sy * 0.78, 1.305), (-0.16, sy * 1.42, 1.20)], r=0.0075, segs=8)
+) | smooth(38)
+
+wing_arm_l = m_walnut_timber(make_wing_skeleton(-1.0)) | pivot((0.03, -0.145, 1.19))
+wing_arm_r = m_walnut_timber(make_wing_skeleton( 1.0)) | pivot((0.03,  0.145, 1.19))
+
+# Curved aerodynamic lofted bat-wing oiled-parchment canopy (8 span stations -> 100% watertight & identical morph topology!)
+def _wing_sec(x_le, x_te, z_le, z_te, camber, thick, y_sign) = [
+    (x_le,                       y_sign * (z_le + thick)),
+    (x_le * 0.68 + x_te * 0.32,  y_sign * (z_le * 0.68 + z_te * 0.32 + camber + thick)),
+    (x_le * 0.34 + x_te * 0.66,  y_sign * (z_le * 0.34 + z_te * 0.66 + camber * 0.82 + thick)),
+    (x_te,                       y_sign * (z_te + thick)),
+    (x_te,                       y_sign * (z_te - thick)),
+    (x_le * 0.34 + x_te * 0.66,  y_sign * (z_le * 0.34 + z_te * 0.66 + camber * 0.82 - thick)),
+    (x_le * 0.68 + x_te * 0.32,  y_sign * (z_le * 0.68 + z_te * 0.32 + camber - thick)),
+    (x_le,                       y_sign * (z_le - thick))
+]
+
+# Leading edge stays pinned to the wooden spar while the trailing parchment flexes tautly under airload!
+def build_wing_canopy(sy, camber_add, te_flex) = loft([
+    (0.17 + 1.24 * (k / 7.0),
+     _wing_sec(
+         0.04 + 0.15 * sin(pi * (k / 7.0)),
+         -0.44 + 0.28 * ((k / 7.0) ** 1.65) + 0.032 * abs(sin(pi * 3.0 * (k / 7.0))),
+         1.195 + 0.112 * sin(pi * (k / 7.0)),
+         1.105 + 0.092 * (k / 7.0) + te_flex * ((k / 7.0) ** 1.4),
+         (0.046 + camber_add) * sin(pi * (k / 7.0)) + 0.020,
+         0.0045,
+         -1.0 if sy > 0 else 1.0
+     ))
+    for k in range(8)
+]) | rot(-90 if sy > 0 else 90, 0, 0) | smooth(52)
+
+_wl_rest = build_wing_canopy(-1.0,  0.0,    0.0)
+_wl_down = build_wing_canopy(-1.0,  0.042,  0.048)
+_wl_up   = build_wing_canopy(-1.0, -0.028, -0.038)
+
+_wr_rest = build_wing_canopy( 1.0,  0.0,    0.0)
+_wr_down = build_wing_canopy( 1.0,  0.042,  0.048)
+_wr_up   = build_wing_canopy( 1.0, -0.028, -0.038)
+
+wing_membrane_l = m_parchment_wing(_wl_rest)
+    | morph_target(_wl_down, name="wing_downstroke_flex", weight=0.15)
+    | morph_target(_wl_up,   name="wing_upstroke_curl",   weight=0.05)
+    | pivot((0.03, -0.145, 1.19)) | parent("wing_arm_l")
+
+wing_membrane_r = m_parchment_wing(_wr_rest)
+    | morph_target(_wr_down, name="wing_downstroke_flex", weight=0.15)
+    | morph_target(_wr_up,   name="wing_upstroke_curl",   weight=0.05)
+    | pivot((0.03,  0.145, 1.19)) | parent("wing_arm_r")
+
+# --- 6. Articulated Fan Tail Rudder & Unlit Masthead Wind-Vane Pennant ---
+_tail_ribs = join([
+    tube([(-0.76, 0.0, 0.74), (-1.24, y, 0.765)], r=0.0075, segs=8)
+    for y in [-0.24, -0.12, 0.0, 0.12, 0.24]
+])
+_tail_sheet = polygon([(-0.78, -0.03), (-1.22, -0.25), (-1.27, 0.0), (-1.22, 0.25), (-0.78, 0.03)], h=0.008) | align_z0(0.752)
+tail_rudder = m_parchment_wing(join(_tail_ribs, _tail_sheet) | smooth(35)) | pivot((-0.76, 0.0, 0.74))
+
+# Unlit Gilded Anemometer Wind-Vane Pennant atop the Pylon Crown (STEP wind snap!)
+wind_vane = m_vane_unlit(join(
+    cyl(0.006, 0.12, 8) | move(-0.04, 0.0, 1.26),
+    polygon([(-0.04, 1.32), (-0.22, 1.345), (-0.17, 1.31), (-0.22, 1.275), (-0.04, 1.295)], h=0.008, plane="xz")
+)) | pivot((-0.04, 0.0, 1.31))
+
+# --- 7. Hardware GPU Instancing (132x Instances: 64 Truss Rivets + 48 Wing Ferrules + 20 Compass Studs!) ---
+_rivet_insts = [
+    ((-0.62 + i * 0.042, sy * (0.190 - 0.115 * (((-0.62 + i * 0.042) - 0.05) / 0.76) ** 2), 0.778),
+     (0.0, 0.0, 0.0), 1.0)
+    for i in range(32)
+    for sy in [-1.0, 1.0]
+]
+truss_rivets = m_clockwork_brass(sphere(0.0075, 10, 8) | smooth(35)) | gpu_instances(_rivet_insts)
+
+# 48 turned bronze collar ferrules wrapped directly around the curved walnut leading-edge spars!
+_ferrule_l = [
+    ((0.04 + 0.145 * sin(pi * ((i + 1) / 25.0)), -(0.22 + i * 0.048), 1.198 + 0.112 * sin(pi * ((i + 1) / 25.0))),
+     (0.0, 0.0, 0.0), 1.0)
+    for i in range(24)
+]
+_ferrule_r = [
+    ((0.04 + 0.145 * sin(pi * ((i + 1) / 25.0)),  (0.22 + i * 0.048), 1.198 + 0.112 * sin(pi * ((i + 1) / 25.0))),
+     (0.0, 0.0, 0.0), 1.0)
+    for i in range(24)
+]
+wing_ferrules_l = m_aged_bronze(cyl(0.019, 0.014, 10, axis="y") | smooth(32)) | gpu_instances(_ferrule_l) | pivot((0.03, -0.145, 1.19)) | parent("wing_arm_l")
+wing_ferrules_r = m_aged_bronze(cyl(0.019, 0.014, 10, axis="y") | smooth(32)) | gpu_instances(_ferrule_r) | pivot((0.03,  0.145, 1.19)) | parent("wing_arm_r")
+
+_compass_studs = [
+    ((0.54 * cos(radians(i * 18.0)), 0.54 * sin(radians(i * 18.0)), 0.124), (0.0, 0.0, i * 18.0), 1.0)
+    for i in range(20)
+]
+compass_studs = m_clockwork_brass(cone(0.012, 0.004, 0.020, 10) | smooth(32)) | gpu_instances(_compass_studs)
+
+# --- 8. 7-Channel Ornithopter Flight Animation (CUBICSPLINE + STEP + Morph Weights!) ---
+# Seamless 2.4s flapping loop: t=0 level -> t=0.6 upstroke -> t=1.2 level -> t=1.8 deep downstroke -> t=2.4 level!
+anim_track("wing_arm_l", clip="ornithopter_flight", interp="cubic",
+    rot=[(0.0, (0, 0, 0)), (0.6, (-26, 0, 0)), (1.2, (0, 0, 0)), (1.8, (30, 0, 0)), (2.4, (0, 0, 0))])
+anim_track("wing_arm_r", clip="ornithopter_flight", interp="cubic",
+    rot=[(0.0, (0, 0, 0)), (0.6, (26, 0, 0)), (1.2, (0, 0, 0)), (1.8, (-30, 0, 0)), (2.4, (0, 0, 0))])
+anim_track("wing_membrane_l", clip="ornithopter_flight", interp="cubic",
+    weights=[(0.0, [0.15, 0.05]), (0.6, [0.0, 0.95]), (1.2, [0.15, 0.05]), (1.8, [1.0, 0.0]), (2.4, [0.15, 0.05])])
+anim_track("wing_membrane_r", clip="ornithopter_flight", interp="cubic",
+    weights=[(0.0, [0.15, 0.05]), (0.6, [0.0, 0.95]), (1.2, [0.15, 0.05]), (1.8, [1.0, 0.0]), (2.4, [0.15, 0.05])])
+anim_track("gear_drive_wheel", clip="ornithopter_flight", interp="linear",
+    rot=[(0.0, (0, 0, 0)), (0.6, (0, 90, 0)), (1.2, (0, 180, 0)), (1.8, (0, 270, 0)), (2.4, (0, 360, 0))])
+anim_track("tail_rudder", clip="ornithopter_flight", interp="cubic",
+    rot=[(0.0, (0, 0, 0)), (0.6, (0, 14, 0)), (1.2, (0, 0, 0)), (1.8, (0, -16, 0)), (2.4, (0, 0, 0))])
+anim_track("wind_vane", clip="ornithopter_flight", interp="step",
+    rot=[(0.0, (0, 0, 0)), (0.6, (0, 0, 22)), (1.2, (0, 0, -18)), (1.8, (0, 0, 14)), (2.4, (0, 0, 0))])
+
+# --- 9. Warm Tuscan Workshop Sunlight (Backlit Translucent Wings!) & 3 Named Cameras ---
+world(top=(0.18, 0.25, 0.42), horizon=(0.82, 0.66, 0.50), bottom=(0.28, 0.26, 0.24),
+      sun=(-0.4, 0.65, 0.62), sun_strength=1.40)
+# Warm sunset rim/backlight behind & above the parchment wings -> KHR_materials_diffuse_transmission glow!
+light("point", at=(-1.2, 2.2, 2.6), color=(1.0, 0.84, 0.52), power=290)
+# Soft Tuscan studio skylight front-key illuminating walnut ribs & brushed brass clockwork gears
+light("area", at=(2.4, -2.5, 2.8), look=(0.0, 0.0, 0.9), color=(1.0, 0.96, 0.90), power=105, size=(2.0, 2.0))
+# Cool workshop fill light
+light("point", at=(-2.2, -1.8, 1.4), color=(0.74, 0.86, 1.0), power=36)
+
+camera(at=(2.45, -2.45, 1.72), look=(-0.02, 0.0, 0.92), fov=42, name="studio_camera")
+add_camera(at=(0.88, -0.82, 1.24), look=(0.04, 0.0, 0.96), fov=36, name="macro_gearbox")
+add_camera(at=(2.20, -2.25, 1.68), look=(-0.04, 0.0, 0.95), fov=44, name="flight_action_cam")

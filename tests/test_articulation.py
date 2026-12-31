@@ -1938,10 +1938,147 @@ def check_galleon_glb(glb_path: Path):
           f"ground_y={b_plinth[1]:.4f}m EXT={len(exts)} vars={len(root_vars)} cams={len(cams)} gpu_inst={total_gpu_inst} yard={yard_d:.3f}m{usd_tag}")
 
 
+def check_ornithopter_glb(glb_path: Path):
+    """Verify Hero Asset #22 (Da Vinci Mechanical Ornithopter) proving ALL 17 Official Khronos/EXT
+    glTF 2.0 extensions (including Phase 21 KHR_mesh_quantization + extensionsRequired!), 3 liveries,
+    132 GPU instances, 2 wing-flex morph targets, 3 named cameras, 7ch CUBICSPLINE+STEP+LINEAR
+    flapping flight animation, and 64-byte-aligned OpenUSD .usdz export."""
+    gltf, bin_data = parse_glb(glb_path)
+    nodes = gltf.get("nodes", [])
+    name_to_idx = {nd.get("name"): i for i, nd in enumerate(nodes)}
+    for req in (
+        "workshop_plinth", "display_cradle", "fuselage_frame", "pilot_harness",
+        "gearbox_brass", "gear_drive_wheel", "gear_pinion", "crank_pedals",
+        "astrolabe_lens", "compass_dial", "lantern_flame", "lantern_alabaster",
+        "wing_arm_l", "wing_arm_r", "wing_membrane_l", "wing_membrane_r",
+        "tail_rudder", "wind_vane", "truss_rivets", "wing_ferrules_l", "wing_ferrules_r", "compass_studs",
+    ):
+        assert req in name_to_idx, f"{glb_path}: missing ornithopter node '{req}'"
+
+    # Verify ALL 17 Official Khronos/EXT glTF 2.0 Extensions + extensionsRequired!
+    exts = set(gltf.get("extensionsUsed", []))
+    req_ext_list = set(gltf.get("extensionsRequired", []))
+    assert "KHR_mesh_quantization" in req_ext_list, f"{glb_path}: missing KHR_mesh_quantization in extensionsRequired"
+    for need in (
+        "KHR_mesh_quantization",
+        "KHR_materials_diffuse_transmission",
+        "KHR_materials_variants",
+        "EXT_mesh_gpu_instancing",
+        "KHR_materials_clearcoat",
+        "KHR_materials_transmission",
+        "KHR_materials_ior",
+        "KHR_materials_volume",
+        "KHR_materials_iridescence",
+        "KHR_materials_dispersion",
+        "KHR_materials_specular",
+        "KHR_materials_anisotropy",
+        "KHR_materials_sheen",
+        "KHR_materials_emissive_strength",
+        "KHR_materials_unlit",
+        "KHR_texture_transform",
+        "KHR_lights_punctual",
+    ):
+        assert need in exts, f"{glb_path}: missing extension '{need}' (got {sorted(exts)})"
+
+    # Verify quantized NORMAL (5122 normalized, byteStride=8), TANGENT (5120 normalized), and COLOR_0 (5123 normalized)
+    accs = gltf.get("accessors", [])
+    bvs = gltf.get("bufferViews", [])
+    q_nrm = q_tan = q_col = 0
+    for mesh in gltf.get("meshes", []):
+        for p in mesh.get("primitives", []):
+            attrs = p.get("attributes", {})
+            na = accs[attrs["NORMAL"]]
+            assert na["componentType"] == 5122 and na.get("normalized") is True
+            assert bvs[na["bufferView"]].get("byteStride") == 8
+            q_nrm += 1
+            if "TANGENT" in attrs:
+                ta = accs[attrs["TANGENT"]]
+                assert ta["componentType"] == 5120 and ta.get("normalized") is True
+                q_tan += 1
+            if "COLOR_0" in attrs:
+                ca = accs[attrs["COLOR_0"]]
+                assert ca["componentType"] == 5123 and ca.get("normalized") is True
+                q_col += 1
+    assert q_nrm >= 20 and q_tan >= 4 and q_col >= 2, f"{glb_path}: quantized attrs nrm={q_nrm} tan={q_tan} col={q_col}"
+
+    # Verify 3 Renaissance workshop liveries
+    root_vars = gltf.get("extensions", {}).get("KHR_materials_variants", {}).get("variants", [])
+    var_names = [v.get("name") for v in root_vars]
+    assert var_names == ["Florentine Walnut", "Medici Crimson", "Venetian Verdigris"], f"{glb_path}: variants={var_names}"
+
+    # Verify 3 named cameras
+    cams = gltf.get("cameras", [])
+    cam_names = [c.get("name") for c in cams]
+    assert cam_names == ["studio_camera", "macro_gearbox", "flight_action_cam"], f"{glb_path}: cameras={cam_names}"
+
+    # Verify 132 GPU instances (64 truss rivets + 24 left ferrules + 24 right ferrules + 20 compass studs)
+    total_gpu_inst = 0
+    for iname in ("truss_rivets", "wing_ferrules_l", "wing_ferrules_r", "compass_studs"):
+        nd = nodes[name_to_idx[iname]]
+        attrs = nd.get("extensions", {}).get("EXT_mesh_gpu_instancing", {}).get("attributes", {})
+        assert "TRANSLATION" in attrs and "ROTATION" in attrs and "SCALE" in attrs
+        total_gpu_inst += gltf["accessors"][attrs["TRANSLATION"]]["count"]
+    assert total_gpu_inst == 132, f"{glb_path}: expected 132 GPU instances, got {total_gpu_inst}"
+
+    # Verify 2 wing-flex morph targets on both wings
+    for wname in ("wing_membrane_l", "wing_membrane_r"):
+        wm = gltf["meshes"][nodes[name_to_idx[wname]]["mesh"]]
+        assert len(wm["primitives"][0].get("targets", [])) == 2
+        assert wm.get("extras", {}).get("targetNames") == ["wing_downstroke_flex", "wing_upstroke_curl"]
+
+    # Verify exact ground seating on workshop_plinth
+    rest_x = compute_world_transforms(gltf)
+    plinth_v = get_node_world_verts(gltf, bin_data, rest_x["workshop_plinth"][0], rest_x["workshop_plinth"][2])
+    b_plinth, _, _ = bbox_and_center(plinth_v)
+    tol = 0.006 if "_LOD" in glb_path.name else 0.002
+    assert abs(b_plinth[1]) < tol, f"{glb_path}: workshop_plinth ground Y={b_plinth[1]:.5f}m"
+
+    # Verify 7-channel CUBICSPLINE + LINEAR + STEP ornithopter_flight animation at t=1.8s (peak downstroke!)
+    posed_t, n_ch = verify_and_sample_animation(
+        gltf, bin_data, "ornithopter_flight", 1.8,
+        ["wing_arm_l", "wing_arm_r", "gear_drive_wheel", "tail_rudder", "wind_vane"],
+    )
+    assert n_ch == 7, f"{glb_path}: expected 7 channels, got {n_ch}"
+    wing_rest = get_node_world_verts(gltf, bin_data, rest_x["wing_membrane_l"][0], rest_x["wing_membrane_l"][2])
+    wing_posed = get_node_world_verts(gltf, bin_data, posed_t["wing_membrane_l"][0], posed_t["wing_membrane_l"][2])
+    wing_d = max_vert_delta(wing_rest, wing_posed)
+    assert wing_d > 0.45, f"{glb_path}: wing_membrane_l downstroke sweep too small ({wing_d:.4f}m)"
+
+    # Independently verify 64-byte-aligned davinci_ornithopter.usdz on LOD0
+    usd_tag = ""
+    usdz_path = glb_path.with_suffix(".usdz")
+    if "_LOD" not in glb_path.name and usdz_path.exists():
+        raw_z = usdz_path.read_bytes()
+        nlen = struct.unpack_from("<H", raw_z, 26)[0]
+        xlen = struct.unpack_from("<H", raw_z, 28)[0]
+        doff = 30 + nlen + xlen
+        assert (doff % 64) == 0, f"{usdz_path}: payload offset {doff} not 64-byte aligned!"
+        with zipfile.ZipFile(usdz_path, "r") as zf:
+            assert "scene.usda" in zf.namelist()
+            usda_txt = zf.read("scene.usda").decode("utf-8")
+            for tok in (
+                "#usda 1.0", "defaultPrim = \"World\"", "UsdPreviewSurface",
+                "def Xform \"wing_arm_l\"", "def Xform \"wing_membrane_l\"",
+                "xformOp:orient.timeSamples", "def PointInstancer \"truss_rivets_Instancer\"",
+                "def Camera \"studio_camera\"", "def Camera \"flight_action_cam\"",
+                "variantSet \"livery\"", "\"Medici Crimson\"", "\"Venetian Verdigris\"",
+            ):
+                assert tok in usda_txt, f"{usdz_path}: missing OpenUSD token '{tok}'"
+        usd_tag = " USDZ=64B-ok"
+
+    total_tris = sum(
+        gltf["accessors"][p["indices"]]["count"] // 3
+        for m in gltf.get("meshes", [])
+        for p in m.get("primitives", [])
+    )
+    print(f"  [PASS] {glb_path.name:34s} nodes={len(nodes):2d} tris={total_tris:5d} "
+          f"ground_y={b_plinth[1]:.4f}m EXT={len(exts)} QNT=ok vars={len(root_vars)} cams={len(cams)} gpu_inst={total_gpu_inst} flap={wing_d:.3f}m{usd_tag}")
+
+
 def main():
     args = sys.argv[1:]
     if not args:
-        print("usage: test_articulation.py [--tractor <glb...>] [--lamp <glb...>] [--robot <glb...>] [--espresso <glb...>] [--watch <glb...>] [--skinned <glb...>] [--rover <glb...>] [--tourer <glb...>] [--camera <glb...>] [--telescope <glb...>] [--microscope <glb...>] [--windmill <glb...>] [--spectrometer <glb...>] [--turbofan <glb...>] [--orrery <glb...>] [--piano <glb...>] [--locomotive <glb...>] [--pagoda <glb...>] [--galleon <glb...>]")
+        print("usage: test_articulation.py [--tractor <glb...>] [--lamp <glb...>] [--robot <glb...>] [--espresso <glb...>] [--watch <glb...>] [--skinned <glb...>] [--rover <glb...>] [--tourer <glb...>] [--camera <glb...>] [--telescope <glb...>] [--microscope <glb...>] [--windmill <glb...>] [--spectrometer <glb...>] [--turbofan <glb...>] [--orrery <glb...>] [--piano <glb...>] [--locomotive <glb...>] [--pagoda <glb...>] [--galleon <glb...>] [--ornithopter <glb...>]")
         sys.exit(2)
     i = 0
     while i < len(args):
@@ -2041,6 +2178,11 @@ def main():
             i += 1
             while i < len(args) and not args[i].startswith("--"):
                 check_galleon_glb(Path(args[i]))
+                i += 1
+        elif args[i] == "--ornithopter":
+            i += 1
+            while i < len(args) and not args[i].startswith("--"):
+                check_ornithopter_glb(Path(args[i]))
                 i += 1
         else:
             check_tractor_glb(Path(args[i]))

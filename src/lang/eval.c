@@ -1388,6 +1388,11 @@ static val_t eval_call_name(eval_t *ev, const char *name, const call_args_t *arg
         }
         return val_none();
     }
+    if (strcmp(name, "quantize") == 0) {
+        const val_t *qv = arg_get(&eff, 0, "enable", "enabled");
+        if (ev->scene) ev->scene->quantize_glb = qv ? val_truthy(qv) : true;
+        return val_none();
+    }
     if (strcmp(name, "light") == 0 || strcmp(name, "lamp") == 0 || strcmp(name, "sun") == 0) {
         bobc_light_t lt;
         memset(&lt, 0, sizeof(lt));

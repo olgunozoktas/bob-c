@@ -252,7 +252,7 @@ static bobc_status_t import_glb(bobc_ctx_t *ctx, const uint8_t *data, size_t len
     if (!bin || blen == 0) { *out = m; return BOBC_OK; }
 
     /* Parse bufferViews (up to 256) */
-    uint32_t bv_off[256] = {0}, bv_len[256] = {0}, nbv = 0;
+    uint32_t bv_off[256] = {0}, bv_len[256] = {0}, bv_stride[256] = {0}, nbv = 0;
     const char *bvs = strstr(jstr, "\"bufferViews\"");
     if (bvs && bvs < jend) {
         const char *bv_end = find_json_array_end(bvs, jend);
@@ -260,10 +260,11 @@ static bobc_status_t import_glb(bobc_ctx_t *ctx, const uint8_t *data, size_t len
         while (nbv < 256 && (p = strchr(p, '{')) != NULL && p < bv_end) {
             const char *q = strchr(p, '}');
             if (!q || q > bv_end) break;
-            uint32_t o = 0, l = 0;
+            uint32_t o = 0, l = 0, st_b = 0;
             find_json_u32(p, q, "byteOffset", &o);
+            find_json_u32(p, q, "byteStride", &st_b);
             if (find_json_u32(p, q, "byteLength", &l)) {
-                bv_off[nbv] = o; bv_len[nbv] = l; nbv++;
+                bv_off[nbv] = o; bv_len[nbv] = l; bv_stride[nbv] = st_b; nbv++;
             }
             p = q + 1;
         }
@@ -539,19 +540,33 @@ static bobc_status_t import_glb(bobc_ctx_t *ctx, const uint8_t *data, size_t len
                             double gz = wm[2][0]*f[0] + wm[2][1]*f[1] + wm[2][2]*f[2] + wm[2][3];
                             bobc_mesh_add_vert(m, gx, -gz, gy);
                         }
-                        if (uv_a < nacc && acc_bv[uv_a] < nbv && acc_ct[uv_a] == 5126 && acc_cnt[uv_a] == pcnt) {
+                        if (uv_a < nacc && acc_bv[uv_a] < nbv && acc_cnt[uv_a] == pcnt &&
+                            (acc_ct[uv_a] == 5126 || acc_ct[uv_a] == 5123 || acc_ct[uv_a] == 5121)) {
                             if (!m->uv_u && m->vert_cap > 0u) {
                                 m->uv_u = (float *)bobc_calloc(ctx, m->vert_cap, sizeof(float));
                                 m->uv_v = (float *)bobc_calloc(ctx, m->vert_cap, sizeof(float));
                             }
-                            uint64_t uoff = (uint64_t)bv_off[acc_bv[uv_a]] + (uint64_t)acc_off[uv_a];
-                            if (m->uv_u && m->uv_v && uoff + (uint64_t)pcnt * 8ULL <= blen) {
+                            uint32_t ubv = acc_bv[uv_a];
+                            uint32_t u_cbytes = (acc_ct[uv_a] == 5126) ? 4u : ((acc_ct[uv_a] == 5123) ? 2u : 1u);
+                            size_t u_stride = bv_stride[ubv] >= (u_cbytes * 2u) ? (size_t)bv_stride[ubv] : (size_t)(u_cbytes * 2u);
+                            uint64_t uoff = (uint64_t)bv_off[ubv] + (uint64_t)acc_off[uv_a];
+                            if (m->uv_u && m->uv_v && pcnt > 0u &&
+                                uoff + (uint64_t)(pcnt - 1u) * (uint64_t)u_stride + (uint64_t)(u_cbytes * 2u) <= blen) {
                                 const uint8_t *up = bin + uoff;
                                 for (uint32_t i = 0; i < pcnt; ++i) {
-                                    float uv[2];
-                                    memcpy(uv, up + (size_t)i * 8u, 8);
-                                    m->uv_u[vbase + i] = uv[0];
-                                    m->uv_v[vbase + i] = uv[1];
+                                    const uint8_t *el = up + (size_t)i * u_stride;
+                                    if (u_cbytes == 4u) {
+                                        float uv[2];
+                                        memcpy(uv, el, 8);
+                                        m->uv_u[vbase + i] = uv[0];
+                                        m->uv_v[vbase + i] = uv[1];
+                                    } else if (u_cbytes == 2u) {
+                                        m->uv_u[vbase + i] = (float)bobc_read_le16(el + 0) / 65535.0f;
+                                        m->uv_v[vbase + i] = (float)bobc_read_le16(el + 2) / 65535.0f;
+                                    } else {
+                                        m->uv_u[vbase + i] = (float)el[0] / 255.0f;
+                                        m->uv_v[vbase + i] = (float)el[1] / 255.0f;
+                                    }
                                 }
                                 has_uv = true;
                             }

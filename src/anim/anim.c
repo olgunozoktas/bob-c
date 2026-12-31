@@ -592,3 +592,16 @@ void bobc_scene_restore_anim_pose(bobc_ctx_t *ctx, bobc_scene_t *scene, bobc_mes
     }
     bobc_free(ctx, saved_meshes, np * sizeof(bobc_mesh_t *));
 }
+
+double bobc_scene_clip_duration(const bobc_scene_t *scene, const char *clip_name) {
+    if (!scene || scene->anim_track_count == 0u || !scene->anim_tracks) return 0.0;
+    const char *clip = (clip_name && clip_name[0]) ? clip_name : scene->anim_tracks[0].clip;
+    double dur = 0.0;
+    for (size_t ti = 0; ti < scene->anim_track_count; ++ti) {
+        const bobc_anim_track_t *tr = &scene->anim_tracks[ti];
+        if (strcmp(tr->clip, clip) != 0 || tr->count == 0u || !tr->times) continue;
+        double end_t = (double)tr->times[tr->count - 1u];
+        if (end_t > dur) dur = end_t;
+    }
+    return dur;
+}

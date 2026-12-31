@@ -906,7 +906,7 @@ static bobc_status_t export_glb(
     bool used_ext_volume = false, used_ext_iridescence = false;
     bool used_ext_dispersion = false, used_ext_specular = false;
     bool used_ext_aniso = false, used_ext_sheen = false, used_ext_emissive_strength = false, used_ext_lights = false;
-    bool used_ext_gpu_instancing = false, used_ext_diffuse_trans = false, used_ext_unlit = false, used_ext_tex_transform = false, used_ext_variants = false;
+    bool used_ext_gpu_instancing = false, used_ext_diffuse_trans = false, used_ext_unlit = false, used_ext_tex_transform = false, used_ext_variants = false, used_ext_quantization = false;
     glb_mat_emit_ctx_t mat_ctx = {
         ctx, &bin, &imgs_json, &texs_json, &bvs_json, &mats_json,
         &bv_idx, &tex_emitted, &mat_emitted, tex_dedup, &tex_dedup_n,
@@ -1167,12 +1167,21 @@ static bobc_status_t export_glb(
             need_tangent = false;
         }
 
-        uint32_t pos_len = vc * 12u;
-        uint32_t nrm_len = vc * 12u;
-        uint32_t uv_len  = vc * 8u;
-        uint32_t vcol_len = has_vcol ? (vc * 16u) : 0u;
-        uint32_t jnt_len = has_skin ? (vc * 8u) : 0u;
-        uint32_t wgt_len = has_skin ? (vc * 16u) : 0u;
+        bool do_quant = scene->quantize_glb && vc > 0u;
+        bool q_uv = false;
+        if (do_quant) {
+            q_uv = true;
+            for (uint32_t k = 0; k < vc * 2u; ++k) {
+                if (uvs[k] < -1e-5f || uvs[k] > 1.00001f) { q_uv = false; break; }
+            }
+        }
+        uint32_t pos_len  = vc * 12u;
+        uint32_t nrm_len  = do_quant ? (vc * 8u) : (vc * 12u);
+        uint32_t uv_len   = (do_quant && q_uv) ? (vc * 4u) : (vc * 8u);
+        uint32_t vcol_len = has_vcol ? (do_quant ? (vc * 8u) : (vc * 16u)) : 0u;
+        uint32_t qtan_len = need_tangent ? (do_quant ? (vc * 4u) : tan_len) : 0u;
+        uint32_t jnt_len  = has_skin ? (vc * 8u) : 0u;
+        uint32_t wgt_len  = has_skin ? (vc * 16u) : 0u;
         bool use_u16 = (vc <= 65534u); /* Avoid 0xFFFF WebGL primitive-restart sentinel */
         uint32_t idx_len = use_u16 ? (ic * 2u) : (ic * 4u);
         uint16_t *idx16 = NULL;
@@ -1190,7 +1199,7 @@ static bobc_status_t export_glb(
         bool ok = true;
         while (ok && (bin.len & 3u)) { uint8_t z = 0; ok = bobc_buf_append(&bin, &z, 1); }
         size_t part_bin_need = (size_t)pos_len + (size_t)nrm_len + (size_t)uv_len + (size_t)vcol_len +
-                               (size_t)tan_len + (size_t)jnt_len + (size_t)wgt_len + (size_t)idx_len +
+                               (size_t)qtan_len + (size_t)jnt_len + (size_t)wgt_len + (size_t)idx_len +
                                (size_t)morph_n * (size_t)pos_len + 16u;
         if (ok && (bin.len > 4000000000u || part_bin_need > 4000000000u - bin.len)) {
             if (idx16) bobc_free(ctx, idx16, (size_t)ic * 2u);
@@ -1210,21 +1219,97 @@ static bobc_status_t export_glb(
         if (ok) ok = bobc_buf_append(&bin, pos, pos_len);
 
         uint32_t nrm_off = (uint32_t)bin.len;
-        if (ok) ok = bobc_buf_append(&bin, nrm, nrm_len);
+        if (ok) {
+            if (do_quant) {
+                int16_t *qn = (int16_t *)bobc_alloc(ctx, (size_t)nrm_len);
+                if (!qn) {
+                    ok = false;
+                } else {
+                    for (uint32_t v = 0; v < vc; ++v) {
+                        for (uint32_t c = 0; c < 3u; ++c) {
+                            double val = bobc_clamp((double)nrm[v*3u + c], -1.0, 1.0) * 32767.0;
+                            int iv = (int)(val >= 0.0 ? (val + 0.5) : (val - 0.5));
+                            if (iv > 32767) iv = 32767;
+                            if (iv < -32767) iv = -32767;
+                            qn[v*4u + c] = (int16_t)iv;
+                        }
+                        qn[v*4u + 3u] = 0;
+                    }
+                    ok = bobc_buf_append(&bin, qn, nrm_len);
+                    bobc_free(ctx, qn, (size_t)nrm_len);
+                    used_ext_quantization = true;
+                }
+            } else {
+                ok = bobc_buf_append(&bin, nrm, nrm_len);
+            }
+        }
 
         uint32_t uv_off = (uint32_t)bin.len;
-        if (ok) ok = bobc_buf_append(&bin, uvs, uv_len);
+        if (ok) {
+            if (do_quant && q_uv) {
+                uint16_t *qu = (uint16_t *)bobc_alloc(ctx, (size_t)uv_len);
+                if (!qu) {
+                    ok = false;
+                } else {
+                    for (uint32_t k = 0; k < vc * 2u; ++k) {
+                        double val = bobc_clamp((double)uvs[k], 0.0, 1.0) * 65535.0;
+                        int iv = (int)(val + 0.5);
+                        if (iv < 0) iv = 0;
+                        if (iv > 65535) iv = 65535;
+                        qu[k] = (uint16_t)iv;
+                    }
+                    ok = bobc_buf_append(&bin, qu, uv_len);
+                    bobc_free(ctx, qu, (size_t)uv_len);
+                }
+            } else {
+                ok = bobc_buf_append(&bin, uvs, uv_len);
+            }
+        }
 
         uint32_t vcol_off = 0u;
         if (has_vcol && ok) {
             vcol_off = (uint32_t)bin.len;
-            ok = bobc_buf_append(&bin, vcol, vcol_len);
+            if (do_quant) {
+                uint16_t *qc = (uint16_t *)bobc_alloc(ctx, (size_t)vcol_len);
+                if (!qc) {
+                    ok = false;
+                } else {
+                    for (uint32_t k = 0; k < vc * 4u; ++k) {
+                        double val = bobc_clamp((double)vcol[k], 0.0, 1.0) * 65535.0;
+                        int iv = (int)(val + 0.5);
+                        if (iv < 0) iv = 0;
+                        if (iv > 65535) iv = 65535;
+                        qc[k] = (uint16_t)iv;
+                    }
+                    ok = bobc_buf_append(&bin, qc, vcol_len);
+                    bobc_free(ctx, qc, (size_t)vcol_len);
+                }
+            } else {
+                ok = bobc_buf_append(&bin, vcol, vcol_len);
+            }
         }
 
         uint32_t tan_off = 0u;
         if (need_tangent && ok) {
             tan_off = (uint32_t)bin.len;
-            ok = bobc_buf_append(&bin, tangents, tan_len);
+            if (do_quant) {
+                int8_t *qt = (int8_t *)bobc_alloc(ctx, (size_t)qtan_len);
+                if (!qt) {
+                    ok = false;
+                } else {
+                    for (uint32_t k = 0; k < vc * 4u; ++k) {
+                        double val = bobc_clamp((double)tangents[k], -1.0, 1.0) * 127.0;
+                        int iv = (int)(val >= 0.0 ? (val + 0.5) : (val - 0.5));
+                        if (iv > 127) iv = 127;
+                        if (iv < -127) iv = -127;
+                        qt[k] = (int8_t)iv;
+                    }
+                    ok = bobc_buf_append(&bin, qt, qtan_len);
+                    bobc_free(ctx, qt, (size_t)qtan_len);
+                }
+            } else {
+                ok = bobc_buf_append(&bin, tangents, tan_len);
+            }
         }
         uint32_t jnt_off = 0u, wgt_off = 0u;
         if (has_skin && ok) {
@@ -1298,17 +1383,20 @@ static bobc_status_t export_glb(
         uint32_t pos_acc = acc_idx++, nrm_acc = acc_idx++, uv_acc = acc_idx++;
         snprintf(tmp, sizeof(tmp),
             "{\"buffer\":0,\"byteOffset\":%u,\"byteLength\":%u,\"target\":34962},"
-            "{\"buffer\":0,\"byteOffset\":%u,\"byteLength\":%u,\"target\":34962},"
+            "{\"buffer\":0,\"byteOffset\":%u,\"byteLength\":%u%s,\"target\":34962},"
             "{\"buffer\":0,\"byteOffset\":%u,\"byteLength\":%u,\"target\":34962}",
-            pos_off, pos_len, nrm_off, nrm_len, uv_off, uv_len);
+            pos_off, pos_len,
+            nrm_off, nrm_len, do_quant ? ",\"byteStride\":8" : "",
+            uv_off, uv_len);
         if (!bobc_buf_append(&bvs_json, tmp, strlen(tmp))) { st = BOBC_ERR_OOM; goto cleanup; }
 
         snprintf(tmp, sizeof(tmp),
             "{\"bufferView\":%u,\"componentType\":5126,\"count\":%u,\"type\":\"VEC3\",\"min\":[%.7g,%.7g,%.7g],\"max\":[%.7g,%.7g,%.7g]},"
-            "{\"bufferView\":%u,\"componentType\":5126,\"count\":%u,\"type\":\"VEC3\"},"
-            "{\"bufferView\":%u,\"componentType\":5126,\"count\":%u,\"type\":\"VEC2\"}",
+            "{\"bufferView\":%u,\"componentType\":%u%s,\"count\":%u,\"type\":\"VEC3\"},"
+            "{\"bufferView\":%u,\"componentType\":%u%s,\"count\":%u,\"type\":\"VEC2\"}",
             pos_bv, vc, mn[0], mn[1], mn[2], mx[0], mx[1], mx[2],
-            nrm_bv, vc, uv_bv, vc);
+            nrm_bv, do_quant ? 5122u : 5126u, do_quant ? ",\"normalized\":true" : "", vc,
+            uv_bv, (do_quant && q_uv) ? 5123u : 5126u, (do_quant && q_uv) ? ",\"normalized\":true" : "", vc);
         if (!bobc_buf_append(&accs_json, tmp, strlen(tmp))) { st = BOBC_ERR_OOM; goto cleanup; }
 
         uint32_t vcol_acc = UINT32_MAX;
@@ -1317,16 +1405,18 @@ static bobc_status_t export_glb(
             vcol_acc = acc_idx++;
             snprintf(tmp, sizeof(tmp), ",{\"buffer\":0,\"byteOffset\":%u,\"byteLength\":%u,\"target\":34962}", vcol_off, vcol_len);
             if (!bobc_buf_append(&bvs_json, tmp, strlen(tmp))) { st = BOBC_ERR_OOM; goto cleanup; }
-            snprintf(tmp, sizeof(tmp), ",{\"bufferView\":%u,\"componentType\":5126,\"count\":%u,\"type\":\"VEC4\"}", vcol_bv, vc);
+            snprintf(tmp, sizeof(tmp), ",{\"bufferView\":%u,\"componentType\":%u%s,\"count\":%u,\"type\":\"VEC4\"}",
+                     vcol_bv, do_quant ? 5123u : 5126u, do_quant ? ",\"normalized\":true" : "", vc);
             if (!bobc_buf_append(&accs_json, tmp, strlen(tmp))) { st = BOBC_ERR_OOM; goto cleanup; }
         }
         uint32_t tan_acc = UINT32_MAX;
         if (need_tangent) {
             uint32_t tan_bv = bv_idx++;
             tan_acc = acc_idx++;
-            snprintf(tmp, sizeof(tmp), ",{\"buffer\":0,\"byteOffset\":%u,\"byteLength\":%u,\"target\":34962}", tan_off, tan_len);
+            snprintf(tmp, sizeof(tmp), ",{\"buffer\":0,\"byteOffset\":%u,\"byteLength\":%u,\"target\":34962}", tan_off, qtan_len);
             if (!bobc_buf_append(&bvs_json, tmp, strlen(tmp))) { st = BOBC_ERR_OOM; goto cleanup; }
-            snprintf(tmp, sizeof(tmp), ",{\"bufferView\":%u,\"componentType\":5126,\"count\":%u,\"type\":\"VEC4\"}", tan_bv, vc);
+            snprintf(tmp, sizeof(tmp), ",{\"bufferView\":%u,\"componentType\":%u%s,\"count\":%u,\"type\":\"VEC4\"}",
+                     tan_bv, do_quant ? 5120u : 5126u, do_quant ? ",\"normalized\":true" : "", vc);
             if (!bobc_buf_append(&accs_json, tmp, strlen(tmp))) { st = BOBC_ERR_OOM; goto cleanup; }
         }
         uint32_t jnt_acc = UINT32_MAX, wgt_acc = UINT32_MAX;
@@ -2174,7 +2264,8 @@ static bobc_status_t export_glb(
         used_ext_dispersion || used_ext_specular ||
         used_ext_aniso || used_ext_sheen || used_ext_emissive_strength ||
         used_ext_diffuse_trans || used_ext_unlit || used_ext_tex_transform ||
-        used_ext_lights || used_ext_gpu_instancing || used_ext_variants) {
+        used_ext_lights || used_ext_gpu_instancing || used_ext_variants ||
+        used_ext_quantization) {
         bool sep = false;
         if (!bobc_buf_append(&json, "],\"extensionsUsed\":[", 20)) { st = BOBC_ERR_OOM; goto cleanup; }
         if (used_ext_clearcoat) {
@@ -2263,6 +2354,14 @@ static bobc_status_t export_glb(
             static const char k_var[] = "\"KHR_materials_variants\"";
             if (sep && !bobc_buf_append(&json, ",", 1)) { st = BOBC_ERR_OOM; goto cleanup; }
             if (!bobc_buf_append(&json, k_var, sizeof(k_var) - 1u)) { st = BOBC_ERR_OOM; goto cleanup; }
+            sep = true;
+        }
+        if (used_ext_quantization) {
+            static const char k_qnt[] = "\"KHR_mesh_quantization\"";
+            if (sep && !bobc_buf_append(&json, ",", 1)) { st = BOBC_ERR_OOM; goto cleanup; }
+            if (!bobc_buf_append(&json, k_qnt, sizeof(k_qnt) - 1u)) { st = BOBC_ERR_OOM; goto cleanup; }
+            static const char k_req[] = "],\"extensionsRequired\":[\"KHR_mesh_quantization\"";
+            if (!bobc_buf_append(&json, k_req, sizeof(k_req) - 1u)) { st = BOBC_ERR_OOM; goto cleanup; }
         }
     }
 

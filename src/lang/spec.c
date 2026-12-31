@@ -65,8 +65,8 @@ static const char SPEC_SCULTA[] =
 
 static const char SPEC_CLI[] =
 "CLI & Agent-First MCP:\n"
-"  bobc eval [--json|--full] [--visibility] [--strict|--no-strict] [--critique] [--out f.TYPE]... [--lod 0.5,0.25] [--out-dir DIR] [--ext EXT]...\n"
-"            [--draw f.svg] [--callouts] [--fit SPEC] [--render f.png|.gif|.y4m] [--camera NAME] [--mat-variant NAME] [--anim-time SEC] [--anim-clip NAME] [--fast] [--aa] [--transparent] [--turntable] [--preview]\n"
+"  bobc eval [--json|--full] [--visibility] [--strict|--no-strict] [--critique] [--out f.TYPE]... [--quantize] [--lod 0.5,0.25] [--out-dir DIR] [--ext EXT]...\n"
+"            [--draw f.svg] [--callouts] [--fit SPEC] [--render f.png|.gif|.y4m] [--camera NAME] [--mat-variant NAME] [--anim-time SEC] [--anim-clip NAME] [--animate] [--fast] [--aa] [--transparent] [--turntable] [--preview]\n"
 "            [--view quad|iso|front|right|top] [--mode draft|wire|section|pbr] [--scene] [--merge] [--spp N] [--size WxH] [--frames N] [--fps F]\n"
 "            [--max-mem MB] [--set k=v]... [--variant \"a=1;b=2\"]... [file|-]\n"
 "  bobc verify [--min-wall W] [--max-size XxYxZ] [--no-overlap] [--require-visible] [--max-overhang PCT] [--min-vol V] [--max-vol V] [--json] [file|-]\n"
@@ -75,7 +75,7 @@ static const char SPEC_CLI[] =
 "  bobc diff [--json] OLD.pipe NEW.pipe\n"
 "  bobc sweep --param NAME --range MIN:MAX[:STEPS] [--target-vol V] [--part NAME] [--json] [file|-]\n"
 "  bobc serve FILE.pipe [--port 8080] [--view iso|quad|front|top|right] [--mode draft|wire|section|pbr]\n"
-"  bobc render --out f.png|.gif|.y4m [--camera NAME] [--mat-variant NAME] [--anim-time SEC] [--anim-clip NAME] [--fast] [--aa] [--transparent] [--turntable] [--frames N] [--fps F] [options] [file|-]\n"
+"  bobc render --out f.png|.gif|.y4m [--camera NAME] [--mat-variant NAME] [--anim-time SEC] [--anim-clip NAME] [--animate] [--fast] [--aa] [--transparent] [--turntable] [--frames N] [--fps F] [options] [file|-]\n"
 "  bobc draw --out f.svg [--callouts] [--fit H7] [file|-]\n"
 "  bobc lint [--critique] [--json] [file|-]\n"
 "  bobc inspect [--json] FILE.(glb|gltf|stl|obj|3mf|ply|off)\n"

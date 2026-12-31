@@ -210,6 +210,9 @@ typedef struct {
     bobc_format_t img_fmt;
     uint32_t frames;
     double fps;
+    bool orbit;
+    bool animate;
+    const char *anim_clip;
 } turntable_cb_ctx_t;
 
 static bobc_status_t render_turntable_cb(bobc_writer_t *w, void *ud) {
@@ -231,21 +234,35 @@ static bobc_status_t render_turntable_cb(bobc_writer_t *w, void *ud) {
     if (horiz_r < 1e-4) horiz_r = fabs(dz) > 1e-4 ? fabs(dz) : 3.0;
     double base_ang = atan2(dy, dx);
 
+    double clip_dur = (c->animate && c->scene->anim_track_count > 0u)
+        ? bobc_scene_clip_duration(c->scene, c->anim_clip)
+        : 0.0;
+
     uint8_t **fptrs = (uint8_t **)calloc(nf, sizeof(uint8_t *));
     if (!fptrs) return BOBC_ERR_OOM;
     bobc_status_t st = BOBC_OK;
     for (uint32_t fi = 0; fi < nf; ++fi) {
         fptrs[fi] = (uint8_t *)malloc(fbytes);
         if (!fptrs[fi]) { st = BOBC_ERR_OOM; break; }
-        double ang = base_ang + (2.0 * BOBC_PI * (double)fi) / (double)nf;
+        bobc_mesh_t **saved_pose = NULL;
+        if (c->animate && clip_dur > 1e-6) {
+            double t_fi = clip_dur * (double)fi / (double)nf;
+            saved_pose = bobc_scene_apply_anim_pose(c->ctx, (bobc_scene_t *)c->scene, c->anim_clip, t_fi);
+        }
         bobc_render_opts_t ro = c->ropts;
         ro.width = rw; ro.height = rh;
         ro.camera_override = base_cam;
         ro.camera_override.valid = true;
-        ro.camera_override.eye[0] = base_cam.look[0] + horiz_r * cos(ang);
-        ro.camera_override.eye[1] = base_cam.look[1] + horiz_r * sin(ang);
-        ro.camera_override.eye[2] = base_cam.look[2] + dz;
+        if (c->orbit) {
+            double ang = base_ang + (2.0 * BOBC_PI * (double)fi) / (double)nf;
+            ro.camera_override.eye[0] = base_cam.look[0] + horiz_r * cos(ang);
+            ro.camera_override.eye[1] = base_cam.look[1] + horiz_r * sin(ang);
+            ro.camera_override.eye[2] = base_cam.look[2] + dz;
+        }
         st = bobc_render_rgba8(c->ctx, c->scene, &ro, NULL, fptrs[fi]);
+        if (saved_pose) {
+            bobc_scene_restore_anim_pose(c->ctx, (bobc_scene_t *)c->scene, saved_pose);
+        }
         if (st != BOBC_OK) break;
     }
     if (st == BOBC_OK) {
@@ -296,6 +313,7 @@ static int export_lod_chain(bobc_ctx_t *ctx, const bobc_scene_t *scene, const bo
             bobc_scene_t *lsc = bobc_scene_new(ctx, (ep > sp) ? (ep - sp) : 1u);
             if (!lsc) return 1;
             lsc->unit = scene->unit;
+            lsc->quantize_glb = scene->quantize_glb;
             lsc->camera = scene->camera;
             lsc->extra_camera_count = scene->extra_camera_count;
             if (scene->extra_camera_count > 0u) {
@@ -1959,6 +1977,8 @@ int main(int argc, char **argv) {
     const char *scripts[64]; int n_scripts = 0;
     bool force_scalar = false;
     bool opt_turntable = false;
+    bool opt_animate = false;
+    bool opt_quantize = false;
     uint32_t opt_frames = 24u;
     double opt_fps = 15.0;
 
@@ -1978,6 +1998,8 @@ int main(int argc, char **argv) {
         else if (strcmp(a, "--aa") == 0) ropts.aa_2x = true;
         else if (strcmp(a, "--transparent") == 0) ropts.transparent = true;
         else if (strcmp(a, "--turntable") == 0) opt_turntable = true;
+        else if (strcmp(a, "--animate") == 0) opt_animate = true;
+        else if (strcmp(a, "--quantize") == 0) opt_quantize = true;
         else if (strcmp(a, "--max-mem") == 0 && i + 1 < argc) { ++i; }
         else if (strcmp(a, "--lod") == 0 && i + 1 < argc) opt_lod = argv[++i];
         else if (strcmp(a, "--frames") == 0 && i + 1 < argc) {
@@ -2130,6 +2152,7 @@ int main(int argc, char **argv) {
             }
 
             const bobc_scene_t *scene = bobc_doc_scene(doc);
+            if (opt_quantize && scene) ((bobc_scene_t *)scene)->quantize_glb = true;
             lod_info_t lod_infos[16];
             int lod_info_count = 0;
 
@@ -2299,8 +2322,10 @@ int main(int argc, char **argv) {
                         fprintf(stderr, "warning: named camera '%s' not found; using default camera\n", opt_cam_name);
                     }
                 }
+                bool is_multi_frame_vid = (rfmt == BOBC_FMT_GIF || rfmt == BOBC_FMT_Y4M) &&
+                    (opt_turntable || opt_animate || (opt_anim_clip && opt_anim_clip[0] && !opt_has_anim_time));
                 bobc_mesh_t **saved_pose = NULL;
-                if (opt_has_anim_time && scene->anim_track_count > 0u) {
+                if (!is_multi_frame_vid && opt_has_anim_time && scene->anim_track_count > 0u) {
                     saved_pose = bobc_scene_apply_anim_pose(ctx, (bobc_scene_t *)scene, opt_anim_clip, opt_anim_time);
                 }
                 bobc_material_t *saved_mats = NULL;
@@ -2321,8 +2346,9 @@ int main(int argc, char **argv) {
                     }
                 }
                 bobc_status_t rst = BOBC_OK;
-                if (opt_turntable && (rfmt == BOBC_FMT_GIF || rfmt == BOBC_FMT_Y4M)) {
-                    turntable_cb_ctx_t tc = { ctx, scene, rro, rfmt, opt_frames, opt_fps };
+                if (is_multi_frame_vid) {
+                    bool do_anim = opt_animate || (opt_anim_clip && opt_anim_clip[0]);
+                    turntable_cb_ctx_t tc = { ctx, scene, rro, rfmt, opt_frames, opt_fps, opt_turntable, do_anim, opt_anim_clip };
                     rst = write_via_temp(render_out, render_turntable_cb, &tc);
                 } else {
                     export_cb_ctx_t ec = { ctx, scene, xopts, rro, rfmt };
